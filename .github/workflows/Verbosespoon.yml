@@ -4638,6 +4638,57 @@ jobs:
           console.log('Optional in-app viewport mode added with a persistent restore control.');
           GHOSTLEAF_VIEWPORT
 
+      - name: Keep recently closed entry until tab restoration succeeds
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'GHOSTLEAF_RECOVERY'
+          const fs = require('fs');
+          const file = 'lib/ui/browser_screen.dart';
+          let source = fs.readFileSync(file, 'utf8');
+          const start = source.indexOf('Future<void> _restoreClosedTab(');
+          const endMarker = '\n}\n\nFuture<void> _showRecentlyClosed';
+          const end = source.indexOf(endMarker, start);
+          if (start < 0 || end < 0 || source.indexOf('Future<void> _restoreClosedTab(', start + 1) >= 0) {
+            throw new Error('Recently-closed restoration method boundaries are ambiguous');
+          }
+          const replacement = `Future<void> _restoreClosedTab(String identityId, TabInfo tab) async {
+            if (!mounted || _c.activeId != identityId || _c.active?.temporary == true) return;
+            final recent = _recentlyClosedTabs[identityId];
+            if (recent == null || !recent.contains(tab)) return;
+            final previousTabIds = _c.tabs.map((candidate) => candidate.id).toSet();
+            await _c.newTab(url: tab.url);
+            if (!mounted) return;
+            final restored = _c.tabs.any((candidate) =>
+                !previousTabIds.contains(candidate.id) && candidate.url == tab.url);
+            if (!restored) {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('Could not reopen tab. It remains in Recently closed.'),
+                duration: Duration(seconds: 3),
+              ));
+              return;
+            }
+            recent.remove(tab);
+            if (recent.isEmpty) _recentlyClosedTabs.remove(identityId);
+            ScaffoldMessenger.of(context).hideCurrentSnackBar();
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Tab reopened'),
+              duration: Duration(seconds: 2),
+            ));
+          }`;
+          source = source.slice(0, start) + replacement + source.slice(end + 2);
+          for (const required of [
+            'final previousTabIds = _c.tabs.map((candidate) => candidate.id).toSet();',
+            'if (!restored)',
+            'It remains in Recently closed.',
+            'recent.remove(tab);'
+          ]) {
+            if (!source.includes(required)) throw new Error('Restoration postcondition missing: ' + required);
+          }
+          fs.writeFileSync(file, source);
+          console.log('Recently closed entries are retained unless a newly created tab is confirmed at the requested URL.');
+          GHOSTLEAF_RECOVERY
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
       - name: Run Dart tests
