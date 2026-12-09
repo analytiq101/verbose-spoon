@@ -3258,6 +3258,35 @@ jobs:
           const safeFallback = "{ id: 'ghostleaf-legacy-core', name: 'GhostLeaf Existing Core Baseline', enabled: false, source: '' }";
           if (!source.includes(safeFallback)) throw new Error('Empty fallback legacy list must remain disabled');
           fs.writeFileSync(path, source);
+
+          // Migrate previously persisted empty-but-enabled lists to disabled state.
+          const storagePath = 'android/app/src/main/assets/ghostleaf/ghostleaf-list-storage.js';
+          let storageSource = fs.readFileSync(storagePath, 'utf8');
+          const oldDefinition = "return Object.freeze({ id: item.id, name: item.name, enabled: item.enabled, source: item.source });";
+          const safeDefinition = "return Object.freeze({ id: item.id, name: item.name, enabled: item.enabled && item.source.trim().length > 0, source: item.source });";
+          if (storageSource.split(oldDefinition).length !== 2) throw new Error('Rule-list validation anchor must occur exactly once');
+          storageSource = storageSource.replace(oldDefinition, safeDefinition);
+          const oldLoad = `      const candidate = new Map();
+            if (payload !== undefined) {`;
+          const newLoad = `      const candidate = new Map();
+            let normalizedStoredLists = false;
+            if (payload !== undefined) {`;
+          if (storageSource.split(oldLoad).length !== 2) throw new Error('Rule-list load migration anchor must occur exactly once');
+          storageSource = storageSource.replace(oldLoad, newLoad);
+          const oldStoredLoop = `          const item = validateDefinition(raw);
+                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);
+                    candidate.set(item.id, item);`;
+          const newStoredLoop = `          const item = validateDefinition(raw);
+                    if (raw.enabled !== item.enabled) normalizedStoredLists = true;
+                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);
+                    candidate.set(item.id, item);`;
+          if (storageSource.split(oldStoredLoop).length !== 2) throw new Error('Stored rule-list normalization anchor must occur exactly once');
+          storageSource = storageSource.replace(oldStoredLoop, newStoredLoop);
+          const oldPersist = "if (payload === undefined && candidate.size) await persist(candidate);";
+          const newPersist = "if ((payload === undefined && candidate.size) || normalizedStoredLists) await persist(candidate);";
+          if (storageSource.split(oldPersist).length !== 2) throw new Error('Rule-list persistence anchor must occur exactly once');
+          storageSource = storageSource.replace(oldPersist, newPersist);
+          fs.writeFileSync(storagePath, storageSource);
           GHOSTLEAF_PATCH
           cat > android/app/src/main/assets/ghostleaf/RULE-PROVENANCE.json <<'JSON'
           {
@@ -3536,6 +3565,36 @@ jobs:
           expectDecision(runtimeRequestEvent.dispatch({
             url: 'https://runtime-ads.integration.test/ad.js', type: 'script', method: 'GET', thirdParty: true
           }), true, 'runtime must connect stored rules to the live WebRequest event');
+
+          // Existing profiles may contain an empty legacy list persisted by an earlier build.
+          // Loading must disable it and durably migrate the stored record before runtime use.
+          const migrationKey = runtimeContext.GhostLeafListStorage.DEFAULT_KEY;
+          const migrationPersisted = {
+            [migrationKey]: {
+              schemaVersion: 1,
+              engineVersion: runtimeContext.GhostLeafFilterEngine.VERSION,
+              lists: [
+                { id: 'legacy-empty', name: 'Legacy empty list', enabled: true, source: '' },
+                { id: 'valid-list', name: 'Valid list', enabled: true, source: 'BLOCK_DOMAIN valid.integration.test' }
+              ]
+            }
+          };
+          const migrationBrowser = {
+            storage: { local: {
+              async get(key) { return Object.prototype.hasOwnProperty.call(migrationPersisted, key) ? { [key]: migrationPersisted[key] } : {}; },
+              async set(values) { Object.assign(migrationPersisted, values); }
+            } }
+          };
+          const migrationStorage = runtimeContext.GhostLeafListStorage.createStorageAdapter(
+            migrationBrowser.storage.local, runtimeContext.GhostLeafFilterEngine
+          );
+          const migrated = await migrationStorage.load([]);
+          assert.equal(migrated.lists.find((item) => item.id === 'legacy-empty').enabled, false,
+            'previously persisted empty lists must be disabled during upgrade');
+          assert.equal(migrated.lists.find((item) => item.id === 'valid-list').enabled, true,
+            'migration must preserve populated enabled lists');
+          assert.equal(migrationPersisted[migrationKey].lists.find((item) => item.id === 'legacy-empty').enabled, false,
+            'disabled state must be durably persisted, not only changed in memory');
 
           // Exercise actual tab-update events, selector exceptions, CSS limits and failure accounting.
           assert.equal(await tabsUpdatedEvent.dispatch(7, { status: 'loading' }, { url: 'https://cosmetic.integration.test/article' }), true,
