@@ -4689,6 +4689,70 @@ jobs:
           fs.writeFileSync(file, source);
           console.log('Recently closed entries are retained unless a newly created tab is confirmed at the requested URL.');
           GHOSTLEAF_RECOVERY
+      - name: Serialize recently closed tab restoration and guard identity changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'GHOSTLEAF_RESTORE_SERIAL'
+          const fs = require('node:fs');
+          const file = 'lib/ui/browser_screen.dart';
+          let source = fs.readFileSync(file, 'utf8');
+          const listAnchor = '  final Map<String, List<TabInfo>> _recentlyClosedTabs = <String, List<TabInfo>>{};';
+          if (source.split(listAnchor).length !== 2) throw new Error('Recently-closed state anchor mismatch');
+          source = source.replace(listAnchor, listAnchor + "\n  // Prevent duplicate reopen requests for the same closed tab.\n  final Set<String> _restoringClosedTabs = <String>{};");
+          const start = source.indexOf('Future<void> _restoreClosedTab(');
+          const endMarker = '\n}\n\nFuture<void> _showRecentlyClosed';
+          const end = source.indexOf(endMarker, start);
+          if (start < 0 || end < 0 || source.indexOf('Future<void> _restoreClosedTab(', start + 1) >= 0) {
+            throw new Error('Recently-closed restoration method boundaries are ambiguous');
+          }
+          const replacement = `Future<void> _restoreClosedTab(String identityId, TabInfo tab) async {
+            if (!mounted || _c.activeId != identityId || _c.active?.temporary == true) return;
+            final recent = _recentlyClosedTabs[identityId];
+            if (recent == null || !recent.contains(tab)) return;
+            final restoreKey = identityId + '::' + tab.id;
+            if (!_restoringClosedTabs.add(restoreKey)) return;
+            try {
+              if (!mounted || _c.activeId != identityId || _c.active?.temporary == true) return;
+              final previousTabIds = _c.tabs.map((candidate) => candidate.id).toSet();
+              await _c.newTab(url: tab.url);
+              if (!mounted || _c.activeId != identityId || _c.active?.temporary == true) return;
+              final restored = _c.tabs.any((candidate) =>
+                  !previousTabIds.contains(candidate.id) && candidate.url == tab.url);
+              if (!restored) {
+                ScaffoldMessenger.of(context).hideCurrentSnackBar();
+                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                  content: Text('Could not reopen tab. It remains in Recently closed.'),
+                  duration: Duration(seconds: 3),
+                ));
+                return;
+              }
+              recent.remove(tab);
+              if (recent.isEmpty) _recentlyClosedTabs.remove(identityId);
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('Tab reopened'),
+                duration: Duration(seconds: 2),
+              ));
+            } finally {
+              _restoringClosedTabs.remove(restoreKey);
+            }
+          }`;
+          source = source.slice(0, start) + replacement + source.slice(end + 2);
+          for (const required of [
+            'final Set<String> _restoringClosedTabs = <String>{};',
+            "final restoreKey = identityId + '::' + tab.id;",
+            'if (!_restoringClosedTabs.add(restoreKey)) return;',
+            'finally {',
+            '_restoringClosedTabs.remove(restoreKey);',
+            '_c.activeId != identityId',
+            'recent.remove(tab);'
+          ]) {
+            if (!source.includes(required)) throw new Error('Restoration serialization postcondition missing: ' + required);
+          }
+          fs.writeFileSync(file, source);
+          console.log('Concurrent reopen requests are serialized per identity/tab; restoration aborts safely if the active identity changes, and the recovery entry is retained unless a new tab is confirmed.');
+          GHOSTLEAF_RESTORE_SERIAL
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
       - name: Run Dart tests
