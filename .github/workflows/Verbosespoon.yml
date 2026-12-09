@@ -3753,8 +3753,8 @@ jobs:
           assert.equal(active.length, 1, 'exactly one legacy baseline must be generated');
           assert.equal(active[0].enabled, true);
           assert.equal(active[0].source, defaults.lists.find((item) => item.id === 'ghostleaf-legacy-core').source);
-          const lines = active[0].source.split('\\n');
-          assert.ok(lines.length > 0 && lines.every((line) => /^BLOCK_DOMAIN [a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(line)),
+          const lines = active[0].source.split(/\r?\n/);
+          assert.ok(lines.length > 0 && lines.every((line) => /^BLOCK_DOMAIN [a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:[.][a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(line)),
             'legacy rules must contain only exact normalized domain-block entries');
           const hosts = lines.map((line) => line.slice('BLOCK_DOMAIN '.length));
           assert.equal(new Set(hosts).size, hosts.length, 'legacy host entries must be unique');
