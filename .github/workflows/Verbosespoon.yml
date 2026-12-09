@@ -3266,17 +3266,14 @@ jobs:
           const safeDefinition = "return Object.freeze({ id: item.id, name: item.name, enabled: item.enabled && item.source.trim().length > 0, source: item.source });";
           if (storageSource.split(oldDefinition).length !== 2) throw new Error('Rule-list validation anchor must occur exactly once');
           storageSource = storageSource.replace(oldDefinition, safeDefinition);
-          const oldLoad = `      const candidate = new Map();
-            if (payload !== undefined) {`;
-          const newLoad = `      const candidate = new Map();
-            let normalizedStoredLists = false;
-            if (payload !== undefined) {`;
-          if (storageSource.split(oldLoad).length !== 2) throw new Error('Rule-list load migration anchor must occur exactly once');
-          storageSource = storageSource.replace(oldLoad, newLoad);
-          const oldStoredLoop = "          const item = validateDefinition(raw);\n                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);\n                    candidate.set(item.id, item);";
-          const newStoredLoop = "          const item = validateDefinition(raw);\n                    if (raw.enabled !== item.enabled) normalizedStoredLists = true;\n                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);\n                    candidate.set(item.id, item);";
-          if (storageSource.split(oldStoredLoop).length !== 2) throw new Error('Stored rule-list normalization anchor must occur exactly once');
-          storageSource = storageSource.replace(oldStoredLoop, newStoredLoop);
+          const oldLoad = /(const candidate = new Map\\(\\);)(\\s*)(if \\(payload !== undefined\\) \\{)/;
+          if ((storageSource.match(oldLoad) || []).length !== 1) throw new Error('Rule-list load migration anchor must occur exactly once');
+          storageSource = storageSource.replace(oldLoad, (match, declaration, spacing, condition) =>
+            declaration + spacing + 'let normalizedStoredLists = false;' + spacing + condition);
+          const oldStoredLoop = /(const item = validateDefinition\\(raw\\);)(\\s*)(if \\(candidate\\.has\\(item\\.id\\)\\) invalid\\(\`Duplicate stored rule-list id: \\$\\{item\\.id\\}\`\\);)(\\s*)(candidate\\.set\\(item\\.id, item\\);)/;
+          if ((storageSource.match(oldStoredLoop) || []).length !== 1) throw new Error('Stored rule-list normalization anchor must occur exactly once');
+          storageSource = storageSource.replace(oldStoredLoop, (match, item, spacing1, duplicate, spacing2, set) =>
+            item + spacing1 + 'if (raw.enabled !== item.enabled) normalizedStoredLists = true;' + spacing2 + duplicate + spacing2 + set);
           const oldPersist = "if (payload === undefined && candidate.size) await persist(candidate);";
           const newPersist = "if ((payload === undefined && candidate.size) || normalizedStoredLists) await persist(candidate);";
           if (storageSource.split(oldPersist).length !== 2) throw new Error('Rule-list persistence anchor must occur exactly once');
