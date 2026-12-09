@@ -4586,6 +4586,58 @@ jobs:
           console.log('Tab strip now has a one-tap close control. Regular HTTP(S) tabs are recoverable through Undo and Recently closed; private tabs are never stored or restored.');
           GHOSTLEAF_TAB_RECOVERY
 
+      - name: Add safe browser viewport maximize mode
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'GHOSTLEAF_VIEWPORT'
+          const fs = require('node:fs');
+          const file = 'lib/ui/browser_screen.dart';
+          let source = fs.readFileSync(file, 'utf8');
+          const stateAnchor = '  bool _showTabStrip = true;';
+          if (source.split(stateAnchor).length !== 2) throw new Error('Viewport state anchor mismatch');
+          source = source.replace(stateAnchor, stateAnchor + '\n  bool _immersiveViewport = false;');
+          const controlAnchor = "          IconButton(tooltip: 'Quick panic', visualDensity: VisualDensity.compact,";
+          if (source.split(controlAnchor).length !== 2) throw new Error('Viewport entry control anchor mismatch');
+          source = source.replace(controlAnchor, "          IconButton(tooltip: 'Maximize viewport', visualDensity: VisualDensity.compact,\n            icon: const Icon(Icons.fullscreen, size: 22), onPressed: () => setState(() => _immersiveViewport = true)),\n" + controlAnchor);
+          const topAnchor = '                _topBar(a),';
+          const bottomAnchor = '                _bottomBar(a, t),';
+          const bodyAnchor = '                Expanded(child: _body(a, t)),';
+          if (source.split(topAnchor).length !== 2 || source.split(bottomAnchor).length !== 2 || source.split(bodyAnchor).length !== 2) throw new Error('Viewport layout anchor mismatch');
+          source = source.replace(topAnchor, '                if (!_immersiveViewport) _topBar(a),');
+          source = source.replace(bottomAnchor, '                if (!_immersiveViewport) _bottomBar(a, t),');
+          const bodyReplacement = [
+            '                Expanded(',
+            '                  child: Stack(',
+            '                    fit: StackFit.expand,',
+            '                    children: [',
+            '                      _body(a, t),',
+            '                      if (_immersiveViewport)',
+            '                        Positioned(',
+            '                          top: 8,',
+            '                          right: 8,',
+            '                          child: Material(',
+            '                            color: Colors.black54,',
+            '                            shape: const CircleBorder(),',
+            '                            child: IconButton(',
+            "                              tooltip: 'Restore browser controls',",
+            '                              icon: const Icon(Icons.fullscreen_exit, color: Colors.white),',
+            '                              onPressed: () => setState(() => _immersiveViewport = false),',
+            '                            ),',
+            '                          ),',
+            '                        ),',
+            '                    ],',
+            '                  ),',
+            '                ),'
+          ].join('\n');
+          source = source.replace(bodyAnchor, bodyReplacement);
+          for (const required of ["bool _immersiveViewport = false;", "Maximize viewport", "Restore browser controls", "if (!_immersiveViewport) _topBar(a)", "if (!_immersiveViewport) _bottomBar(a, t)"]) {
+            if (!source.includes(required)) throw new Error('Viewport postcondition failed: ' + required);
+          }
+          fs.writeFileSync(file, source);
+          console.log('Optional in-app viewport mode added with a persistent restore control.');
+          GHOSTLEAF_VIEWPORT
+
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
       - name: Run Dart tests
