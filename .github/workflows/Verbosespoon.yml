@@ -3333,6 +3333,39 @@ jobs:
           console.log('Request-guard block and allow decisions now both terminate adapter evaluation.');
           GHOSTLEAF_GUARD_PATCH
 
+      - name: Add privacy-safe request-filter fault telemetry
+        run: |
+          set -euo pipefail
+          cd android/app/src/main/assets/ghostleaf
+          node <<'GHOSTLEAF_FILTER_FAULT_TELEMETRY'
+          const fs = require('node:fs');
+          const path = 'ghostleaf-webrequest-adapter.js';
+          let source = fs.readFileSync(path, 'utf8');
+          const counter = '    let guarded = 0;\n';
+          const counterReplacement = '    let guarded = 0;\n    let errors = 0;\n';
+          if (source.split(counter).length !== 2) throw new Error('Guard counter anchor mismatch');
+          source = source.replace(counter, counterReplacement);
+          const oldCatch = `      } catch (_) {
+                  // A filtering error must not crash the browser's request pipeline.
+                  return {};
+                }`;
+          const newCatch = `      } catch (_) {
+                  errors++;
+                  if (errors <= 3) {
+                    try { console.error('[GhostLeaf] Request filtering failed; request allowed for compatibility (count=' + errors + ').'); } catch (_) {}
+                  }
+                  return {};
+                }`;
+          if (source.split(oldCatch).length !== 2) throw new Error('Request-filter catch anchor mismatch');
+          source = source.replace(oldCatch, newCatch);
+          const oldStats = 'stats: () => Object.freeze({ guarded }),';
+          const newStats = 'stats: () => Object.freeze({ guarded, errors }),';
+          if (source.split(oldStats).length !== 2) throw new Error('Adapter stats anchor mismatch');
+          source = source.replace(oldStats, newStats);
+          fs.writeFileSync(path, source);
+          console.log('Request-filter failures are now counted and rate-limited in logs without recording URLs or exception text.');
+          GHOSTLEAF_FILTER_FAULT_TELEMETRY
+
       - name: Run GhostLeaf WebRequest, runtime, and cosmetic integration tests
         run: |
           set -euo pipefail
@@ -3441,6 +3474,7 @@ jobs:
           const resilient = adapterApi.createAdapter(engineBrowser, engine, [], { manager: throwingManager });
           expectDecision(resilient.handleRequest({ url: 'https://fault.integration.test/a.js', type: 'script', method: 'GET' }), false,
             'unexpected filtering faults must not crash the browser request callback');
+          assert.equal(resilient.stats().errors, 1, 'filtering faults must be observable in adapter health stats');
           assert.throws(() => adapterApi.createAdapter({}, engine, []), /webRequest/);
           assert.throws(() => adapterApi.createAdapter(engineBrowser, engine, [{ id: 'dup', source: '' }, { id: 'dup', source: '' }]), /Duplicate rule list/);
           assert.equal(adapter.dispose(), true);
