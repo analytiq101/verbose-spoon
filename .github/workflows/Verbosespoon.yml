@@ -2570,7 +2570,7 @@ jobs:
           perl -0pi -e 's{t\.approvedOnceUrl = u\n        navigate\(identityId, tabId, u\)}{t.phishingApproval.issue(u, android.os.SystemClock.elapsedRealtime())\n        try { navigate(identityId, tabId, u) } catch (e: Exception) {\n            t.phishingApproval.clear()\n            throw e\n        }} or die "approval setter not found\n"' "$FILE"
           perl -0pi -e 's{t\.approvedOnceUrl = null\n}{t.phishingApproval.clear()\n}g' "$FILE"
           grep -n -A5 -B2 'phishingApproval' "$FILE"
-          grep -q 'phishingApproval.consume(request.uri, System.currentTimeMillis())' "$FILE"
+          grep -q 'phishingApproval.consume(request.uri, android.os.SystemClock.elapsedRealtime())' "$FILE"
           grep -q 'phishingApproval.clear()' "$FILE"
       - name: Diagnose GeckoView filtering integration (read-only)
         shell: bash
