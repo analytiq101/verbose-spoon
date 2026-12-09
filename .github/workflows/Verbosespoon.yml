@@ -2420,6 +2420,35 @@ jobs:
                   else "Potential phishing frame blocked: " + reasons.joinToString(" ")
               }
           }
+          /**
+           * A tab-local, exact-URL approval that can be consumed by only one navigation attempt.
+           * A mismatched, expired, or clock-reversed attempt also consumes the pending approval.
+           */
+          internal class OneTimeNavigationApproval(private val ttlMs: Long = 10_000L) {
+              private var approvedUrl: String? = null
+              private var issuedAtMs: Long = 0L
+
+              @Synchronized
+              fun issue(url: String, nowMs: Long) {
+                  approvedUrl = url
+                  issuedAtMs = nowMs
+              }
+
+              @Synchronized
+              fun consume(candidateUrl: String, nowMs: Long): Boolean {
+                  val expectedUrl = approvedUrl
+                  val validTime = nowMs >= issuedAtMs && nowMs - issuedAtMs <= ttlMs
+                  clear()
+                  return expectedUrl != null && expectedUrl == candidateUrl && validTime
+              }
+
+              @Synchronized
+              fun clear() {
+                  approvedUrl = null
+                  issuedAtMs = 0L
+              }
+          }
+
           GHOSTLEAF_PHISHING_KOTLIN
 
           cat > android/app/src/test/java/com/ghostleaf/ghostleaf/NetworkAddressPolicyTest.kt <<'GHOSTLEAF_PHISHING_TESTS'
@@ -2499,6 +2528,30 @@ jobs:
                   assertNull(GhostleafNetworkPolicy.phishingFrameBlockReason("accounts.google.com"))
                   assertNull(GhostleafNetworkPolicy.phishingFrameBlockReason("example.com"))
               }
+
+              @Test fun phishingApprovalAllowsOnlyTheExactUrlAndOnlyOnce() {
+                  val approval = OneTimeNavigationApproval()
+                  val target = "https://paypal.attackerunknown/login"
+                  approval.issue(target, 1_000L)
+                  assertTrue(approval.consume(target, 10_000L))
+                  assertFalse(approval.consume(target, 10_001L))
+              }
+
+              @Test fun mismatchedNavigationConsumesPendingPhishingApproval() {
+                  val approval = OneTimeNavigationApproval()
+                  approval.issue("https://paypal.attackerunknown/login", 1_000L)
+                  assertFalse(approval.consume("https://paypal.attackerunknown/other", 1_001L))
+                  assertFalse(approval.consume("https://paypal.attackerunknown/login", 1_002L))
+              }
+
+              @Test fun phishingApprovalExpiresAndRejectsClockRollback() {
+                  val expired = OneTimeNavigationApproval()
+                  expired.issue("https://paypal.attackerunknown/login", 1_000L)
+                  assertFalse(expired.consume("https://paypal.attackerunknown/login", 11_001L))
+                  val rollback = OneTimeNavigationApproval()
+                  rollback.issue("https://paypal.attackerunknown/login", 1_000L)
+                  assertFalse(rollback.consume("https://paypal.attackerunknown/login", 999L))
+              }
           }
           GHOSTLEAF_PHISHING_TESTS
           test -s "$POLICY"
@@ -2507,16 +2560,18 @@ jobs:
           echo "Offline phishing policy installed and generated-source checks passed."
 
 
-      - name: Expire stale one-time phishing approvals
+      - name: Harden exact one-time phishing approvals
         shell: bash
         run: |
           set -euo pipefail
           FILE=android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt
-          perl -0pi -e 's{var approvedOnceUrl: String\? = null}{var approvedOnceUrl: String? = null\n    var approvedOnceAtMs: Long = 0L} or die "approval state field not found\n"' "$FILE"
-          perl -0pi -e 's{val approvedOnce = tab\.approvedOnceUrl == request\.uri\n\s*if \(approvedOnce\) tab\.approvedOnceUrl = null}{val approvalAgeMs = System.currentTimeMillis() - tab.approvedOnceAtMs\n                val approvedOnce = tab.approvedOnceUrl == request.uri && approvalAgeMs in 0..10_000\n                // Every navigation attempt consumes or invalidates the pending approval.\n                tab.approvedOnceUrl = null\n                tab.approvedOnceAtMs = 0L} or die "navigation approval check not found\n"' "$FILE"
-          perl -0pi -e 's{t\.approvedOnceUrl = u\n        navigate\(identityId, tabId, u\)}{t.approvedOnceUrl = u\n        t.approvedOnceAtMs = System.currentTimeMillis()\n        navigate(identityId, tabId, u)} or die "approval setter not found\n"' "$FILE"
-          perl -0pi -e 's{t\.approvedOnceUrl = null\n}{t.approvedOnceUrl = null\n            t.approvedOnceAtMs = 0L\n}' "$FILE"
-          grep -n -A4 -B2 'approvalAgeMs\|approvedOnceAtMs' "$FILE"
+          perl -0pi -e 's{var approvedOnceUrl: String\? = null}{val phishingApproval = OneTimeNavigationApproval()} or die "approval state field not found\n"' "$FILE"
+          perl -0pi -e 's{val approvedOnce = tab\.approvedOnceUrl == request\.uri\n\s*if \(approvedOnce\) tab\.approvedOnceUrl = null}{val approvedOnce = tab.phishingApproval.consume(request.uri, System.currentTimeMillis())} or die "navigation approval check not found\n"' "$FILE"
+          perl -0pi -e 's{t\.approvedOnceUrl = u\n        navigate\(identityId, tabId, u\)}{t.phishingApproval.issue(u, System.currentTimeMillis())\n        try { navigate(identityId, tabId, u) } catch (e: Exception) {\n            t.phishingApproval.clear()\n            throw e\n        }} or die "approval setter not found\n"' "$FILE"
+          perl -0pi -e 's{t\.approvedOnceUrl = null\n}{t.phishingApproval.clear()\n}g' "$FILE"
+          grep -n -A5 -B2 'phishingApproval' "$FILE"
+          grep -q 'phishingApproval.consume(request.uri, System.currentTimeMillis())' "$FILE"
+          grep -q 'phishingApproval.clear()' "$FILE"
       - name: Diagnose GeckoView filtering integration (read-only)
         shell: bash
         run: |
