@@ -4174,6 +4174,56 @@ jobs:
           console.log('Identity deletion now closes download admission, cancels and awaits native streams, and awaits Dart vault imports before Gecko storage cleanup.');
           GHOSTLEAF_DOWNLOAD_TEARDOWN
 
+      - name: Keep Dart identity download admission closed throughout deletion
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'GHOSTLEAF_DART_DELETE_GATE'
+          const fs = require('node:fs');
+          const file = 'lib/services/download_manager.dart';
+          let source = fs.readFileSync(file, 'utf8');
+          const fieldAnchor = '  final Set<String> _blockedIdentityIds = <String>{};';
+          if (source.split(fieldAnchor).length !== 2) throw new Error('Download identity gate field anchor mismatch');
+          source = source.replace(fieldAnchor, fieldAnchor + '\n  // Removal is a permanent admission barrier for this identity ID. Unlike lock/import gates,\n  // normal task completion must never clear it while native identity deletion is in progress.\n  final Set<String> _removingIdentityIds = <String>{};');
+          const admissionAnchor = "    if (_shuttingDown) throw StateError('Downloads are temporarily paused for a security operation.');";
+          if (source.split(admissionAnchor).length !== 2) throw new Error('Session download admission anchor mismatch');
+          source = source.replace(admissionAnchor, admissionAnchor + "\n    if (_removingIdentityIds.contains(identityId)) throw StateError('This identity is being removed.');");
+          const releaseAnchor = '    if (!active) _blockedIdentityIds.remove(identityId);';
+          if (source.split(releaseAnchor).length !== 2) throw new Error('Identity gate release anchor mismatch');
+          source = source.replace(releaseAnchor, '    if (!active && !_removingIdentityIds.contains(identityId)) _blockedIdentityIds.remove(identityId);');
+          const waitAnchor = '  Future<void> dropIdentityAndWait(String identityId) async {\n    dropIdentity(identityId);';
+          if (source.split(waitAnchor).length !== 2) throw new Error('Identity removal wait anchor mismatch');
+          source = source.replace(waitAnchor, '  Future<void> dropIdentityAndWait(String identityId) async {\n    _removingIdentityIds.add(identityId);\n    _blockedIdentityIds.add(identityId);\n    dropIdentity(identityId);');
+          const releaseMethodAnchor = '  Future<void> cancel(DownloadTask t) async {';
+          const releaseMethod = '  /// Reopens Dart-side admission only when native deletion rejected the request before removal.\n  void allowDownloadsAfterRemovalFailure(String identityId) {\n    _removingIdentityIds.remove(identityId);\n    _releaseIdentityGateIfIdle(identityId);\n    _changed();\n  }\n\n';
+          if (source.split(releaseMethodAnchor).length !== 2) throw new Error('Removal rollback insertion anchor mismatch');
+          source = source.replace(releaseMethodAnchor, releaseMethod + releaseMethodAnchor);
+          fs.writeFileSync(file, source);
+
+          const controllerPath = 'lib/services/identity_controller.dart';
+          let controller = fs.readFileSync(controllerPath, 'utf8');
+          const oldRemove = '  Future<void> remove(String id, {String? confirm}) async {\n    await downloads.dropIdentityAndWait(id);\n    await GeckoApi.deleteIdentity(id, confirm: confirm);\n    await _afterRemoval(id);\n  }';
+          const newRemove = '  Future<void> remove(String id, {String? confirm}) async {\n    await downloads.dropIdentityAndWait(id);\n    try {\n      await GeckoApi.deleteIdentity(id, confirm: confirm);\n    } catch (_) {\n      downloads.allowDownloadsAfterRemovalFailure(id);\n      rethrow;\n    }\n    await _afterRemoval(id);\n  }';
+          if (controller.split(oldRemove).length !== 2) throw new Error('Identity removal rollback anchor mismatch');
+          controller = controller.replace(oldRemove, newRemove);
+          fs.writeFileSync(controllerPath, controller);
+
+          const trackStart = source.indexOf('DownloadTask trackSession(');
+          const trackEnd = source.indexOf('\n  DownloadTask? _bySession', trackStart);
+          if (trackStart < 0 || trackEnd < 0) throw new Error('trackSession method boundaries missing');
+          const track = source.slice(trackStart, trackEnd);
+          if (!track.includes('_removingIdentityIds.contains(identityId)')) throw new Error('Session download admission is not guarded by removal barrier');
+          const releaseStart = source.indexOf('void _releaseIdentityGateIfIdle(');
+          const releaseEnd = source.indexOf('\n  }', releaseStart);
+          const release = source.slice(releaseStart, releaseEnd);
+          if (!release.includes('!_removingIdentityIds.contains(identityId)')) throw new Error('Task completion can still clear a deletion barrier');
+          const waitStart = source.indexOf('Future<void> dropIdentityAndWait(');
+          const waitEnd = source.indexOf('\n  }', waitStart);
+          if (!source.slice(waitStart, waitEnd).includes('_removingIdentityIds.add(identityId)')) throw new Error('Deletion does not set persistent Dart admission barrier');
+          if (!controller.includes('allowDownloadsAfterRemovalFailure(id)')) throw new Error('Failed native deletion does not restore Dart download admission');
+          console.log('Dart deletion admission remains closed through stream cancellation and vault import completion; task completion cannot reopen it; rejected deletion rolls the gate back.');
+          GHOSTLEAF_DART_DELETE_GATE
+
       - name: Close identity sessions before requesting Gecko storage wipe
         shell: bash
         run: |
