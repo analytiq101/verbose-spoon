@@ -3144,11 +3144,11 @@ jobs:
           legacy_source = '\n'.join('BLOCK_DOMAIN ' + h for h in hosts)
           lists = [
               {'id':'ghostleaf-legacy-core','name':'GhostLeaf Existing Core Baseline','enabled':True,'source':legacy_source},
-              {'id':'ghostleaf-ads','name':'GhostLeaf Ads','enabled':True,'source':''},
-              {'id':'ghostleaf-privacy','name':'GhostLeaf Privacy','enabled':True,'source':''},
-              {'id':'ghostleaf-annoyances','name':'GhostLeaf Annoyances','enabled':True,'source':''},
-              {'id':'ghostleaf-youtube','name':'GhostLeaf YouTube','enabled':True,'source':''},
-              {'id':'ghostleaf-exceptions','name':'GhostLeaf Exceptions','enabled':True,'source':''}
+              {'id':'ghostleaf-ads','name':'GhostLeaf Ads','enabled':False,'source':''},
+              {'id':'ghostleaf-privacy','name':'GhostLeaf Privacy','enabled':False,'source':''},
+              {'id':'ghostleaf-annoyances','name':'GhostLeaf Annoyances','enabled':False,'source':''},
+              {'id':'ghostleaf-youtube','name':'GhostLeaf YouTube','enabled':False,'source':''},
+              {'id':'ghostleaf-exceptions','name':'GhostLeaf Exceptions','enabled':False,'source':''}
           ]
           encoded_lists = json.dumps(lists, separators=(',', ':'))
           (root / 'legacy-core-rules.js').write_text('globalThis.GHOSTLEAF_DEFAULT_RULE_LISTS = ' + encoded_lists + ';\n', encoding='utf-8')
@@ -3163,17 +3163,20 @@ jobs:
               'requestSafety':'GET requests only; navigations, frames, media, WebSockets, objects, pings, CSP reports and non-GET requests are protected'
           }, indent=2) + '\n', encoding='utf-8')
           print(f'Preserved {len(hosts)} existing GhostLeaf host entries as a legacy baseline; no external lists used.')
+          if any(item['enabled'] and not item['source'].strip() for item in lists):
+              raise SystemExit('An empty placeholder rule list must not be marked enabled')
+          print('Verified: only populated rule lists are enabled; empty categories remain disabled placeholders.')
           manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
           (root / 'DEFAULT-RULE-LISTS.json').write_text(json.dumps({
               'schema': 'ghostleaf-default-lists-v1',
               'engineVersion': '0.7.0',
               'lists': [
                   {'id': 'ghostleaf-legacy-core', 'name': 'GhostLeaf Existing Core Baseline', 'enabled': True, 'source': legacy_source},
-                  {'id': 'ghostleaf-ads', 'name': 'GhostLeaf Ads', 'enabled': True, 'source': ''},
-                  {'id': 'ghostleaf-privacy', 'name': 'GhostLeaf Privacy', 'enabled': True, 'source': ''},
-                  {'id': 'ghostleaf-annoyances', 'name': 'GhostLeaf Annoyances', 'enabled': True, 'source': ''},
-                  {'id': 'ghostleaf-youtube', 'name': 'GhostLeaf YouTube', 'enabled': True, 'source': ''},
-                  {'id': 'ghostleaf-exceptions', 'name': 'GhostLeaf Exceptions', 'enabled': True, 'source': ''}
+                  {'id': 'ghostleaf-ads', 'name': 'GhostLeaf Ads', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-privacy', 'name': 'GhostLeaf Privacy', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-annoyances', 'name': 'GhostLeaf Annoyances', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-youtube', 'name': 'GhostLeaf YouTube', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-exceptions', 'name': 'GhostLeaf Exceptions', 'enabled': False, 'source': ''}
               ],
               'productionRulesIncluded': False,
               'legacyBaselineActive': True,
@@ -3224,11 +3227,11 @@ jobs:
                 ? globalThis.GHOSTLEAF_DEFAULT_RULE_LISTS
                 : [
                     { id: 'ghostleaf-legacy-core', name: 'GhostLeaf Existing Core Baseline', enabled: true, source: '' },
-                    { id: 'ghostleaf-ads', name: 'GhostLeaf Ads', enabled: true, source: '' },
-                    { id: 'ghostleaf-privacy', name: 'GhostLeaf Privacy', enabled: true, source: '' },
-                    { id: 'ghostleaf-annoyances', name: 'GhostLeaf Annoyances', enabled: true, source: '' },
-                    { id: 'ghostleaf-youtube', name: 'GhostLeaf YouTube', enabled: true, source: '' },
-                    { id: 'ghostleaf-exceptions', name: 'GhostLeaf Exceptions', enabled: true, source: '' }
+                    { id: 'ghostleaf-ads', name: 'GhostLeaf Ads', enabled: false, source: '' },
+                    { id: 'ghostleaf-privacy', name: 'GhostLeaf Privacy', enabled: false, source: '' },
+                    { id: 'ghostleaf-annoyances', name: 'GhostLeaf Annoyances', enabled: false, source: '' },
+                    { id: 'ghostleaf-youtube', name: 'GhostLeaf YouTube', enabled: false, source: '' },
+                    { id: 'ghostleaf-exceptions', name: 'GhostLeaf Exceptions', enabled: false, source: '' }
                   ];
               const runtime = GhostLeafFilterRuntime.createRuntime(browser, {
                 engine: GhostLeafFilterEngine, storage: GhostLeafListStorage,
