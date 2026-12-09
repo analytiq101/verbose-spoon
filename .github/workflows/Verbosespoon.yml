@@ -3607,6 +3607,60 @@ jobs:
           assert.equal(migrationPersisted[migrationKey].lists.find((item) => item.id === 'legacy-empty').enabled, false,
             'rejected enable attempts must not modify persisted state');
 
+          // Storage writes must complete before an updated rule manager becomes active.
+          const failureKey = runtimeContext.GhostLeafListStorage.DEFAULT_KEY;
+          const failurePersisted = {
+            [failureKey]: {
+              schemaVersion: 1,
+              engineVersion: runtimeContext.GhostLeafFilterEngine.VERSION,
+              lists: [
+                { id: 'stable-list', name: 'Stable list', enabled: true, source: 'BLOCK_DOMAIN stable.integration.test' }
+              ]
+            }
+          };
+          let rejectStorageWrites = false;
+          const failureStorage = runtimeContext.GhostLeafListStorage.createStorageAdapter({
+            async get(key) {
+              return Object.prototype.hasOwnProperty.call(failurePersisted, key) ? { [key]: failurePersisted[key] } : {};
+            },
+            async set(values) {
+              if (rejectStorageWrites) throw new Error('simulated storage quota failure');
+              Object.assign(failurePersisted, values);
+            }
+          }, runtimeContext.GhostLeafFilterEngine);
+          await failureStorage.load([]);
+          rejectStorageWrites = true;
+          await assert.rejects(
+            () => failureStorage.setListEnabled('stable-list', false),
+            /simulated storage quota failure/,
+            'failed persistence must reject the mutation'
+          );
+          assert.equal(failureStorage.snapshot().lists.find((item) => item.id === 'stable-list').enabled, true,
+            'failed persistence must preserve the active list definition');
+          assert.equal(failureStorage.getManagerFacade().decide('https://stable.integration.test/ad.js', 'script').action, 'block',
+            'failed persistence must preserve the previously active rule manager');
+          assert.equal(failurePersisted[failureKey].lists.find((item) => item.id === 'stable-list').enabled, true,
+            'failed persistence must not alter the stored list definition');
+
+          // Malformed persisted schemas must fail closed without marking storage loaded.
+          let malformedWrites = 0;
+          const malformedStorage = runtimeContext.GhostLeafListStorage.createStorageAdapter({
+            async get(key) {
+              return { [key]: { schemaVersion: 99, lists: [] } };
+            },
+            async set() { malformedWrites++; }
+          }, runtimeContext.GhostLeafFilterEngine);
+          await assert.rejects(
+            () => malformedStorage.load([]),
+            /unsupported or malformed schema/,
+            'unsupported persisted schemas must reject startup loading'
+          );
+          assert.equal(malformedStorage.snapshot().loaded, false,
+            'malformed persisted data must not mark storage loaded');
+          assert.equal(malformedStorage.snapshot().engine.activeRuleCount, 0,
+            'malformed persisted data must not activate any rules');
+          assert.equal(malformedWrites, 0, 'malformed persisted data must not be overwritten');
+
           // Exercise actual tab-update events, selector exceptions, CSS limits and failure accounting.
           assert.equal(await tabsUpdatedEvent.dispatch(7, { status: 'loading' }, { url: 'https://cosmetic.integration.test/article' }), true,
             'eligible HTTP page loads must inject cosmetic CSS');
