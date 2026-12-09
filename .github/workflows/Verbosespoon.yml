@@ -4418,6 +4418,9 @@ jobs:
           const fs = require('node:fs');
           const file = 'lib/ui/browser_screen.dart';
           let source = fs.readFileSync(file, 'utf8');
+          const closeCallCount = source.split('_c.closeTab(').length - 1;
+          if (closeCallCount !== 4) throw new Error('Expected four existing UI close-tab call sites, found ' + closeCallCount);
+          source = source.replaceAll('_c.closeTab(', '_closeTabWithUndo(');
           const fieldAnchor = '  bool _showTabStrip = true;';
           if (source.split(fieldAnchor).length !== 2) throw new Error('Tab strip state anchor mismatch');
           source = source.replace(fieldAnchor, fieldAnchor + "\n  // Recently closed regular tabs are kept in memory only; private identities are never recoverable.\n  final Map<String, List<TabInfo>> _recentlyClosedTabs = <String, List<TabInfo>>{};");
@@ -4434,15 +4437,16 @@ jobs:
               if (candidate.id == tabId) { tab = candidate; break; }
             }
             if (tab == null) return;
-            final uri = Uri.tryParse(tab.url);
+            final closedTab = tab;
+            final uri = Uri.tryParse(closedTab.url);
             final canRecover = !identity.temporary &&
                 uri != null && (uri.scheme == 'https' || uri.scheme == 'http');
             await _c.closeTab(tabId);
             if (!mounted || _c.tabs.any((candidate) => candidate.id == tabId)) return;
             if (canRecover) {
               final recent = _recentlyClosedTabs.putIfAbsent(identityId, () => <TabInfo>[]);
-              recent.removeWhere((candidate) => candidate.id == tab.id);
-              recent.insert(0, tab);
+              recent.removeWhere((candidate) => candidate.id == closedTab.id);
+              recent.insert(0, closedTab);
               if (recent.length > 10) recent.removeRange(10, recent.length);
               ScaffoldMessenger.of(context).hideCurrentSnackBar();
               ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -4450,7 +4454,7 @@ jobs:
                 duration: const Duration(seconds: 6),
                 action: SnackBarAction(
                   label: 'UNDO',
-                  onPressed: () => unawaited(_restoreClosedTab(identityId, tab!)),
+                  onPressed: () => unawaited(_restoreClosedTab(identityId, closedTab)),
                 ),
               ));
             } else if (identity.temporary) {
@@ -4527,9 +4531,9 @@ jobs:
           `;
           const tabsAnchor = '  Future<void> _showTabs() async {';
           if (source.split(tabsAnchor).length !== 2) throw new Error('Tabs screen insertion anchor mismatch');
-          source = source.replace(tabsAnchor, closeMethod + '\\n' + tabsAnchor);
+          source = source.replace(tabsAnchor, closeMethod + '\n' + tabsAnchor);
           const tabsHeaderAnchor = "                Expanded(child: Text('Tabs · ${_c.active?.name ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),";
-          const tabsHeaderReplacement = tabsHeaderAnchor + "\\n                if (_c.active?.temporary != true && (_recentlyClosedTabs[_c.activeId] ?? const <TabInfo>[]).isNotEmpty)\\n                  TextButton.icon(\\n                    onPressed: () { Navigator.pop(ctx); unawaited(_showRecentlyClosed()); },\\n                    icon: const Icon(Icons.history), label: Text('Recently closed (${_recentlyClosedTabs[_c.activeId]!.length})'),\\n                  ),";
+          const tabsHeaderReplacement = tabsHeaderAnchor + "\n                if (_c.active?.temporary != true && (_recentlyClosedTabs[_c.activeId] ?? const <TabInfo>[]).isNotEmpty)\n                  TextButton.icon(\n                    onPressed: () { Navigator.pop(ctx); unawaited(_showRecentlyClosed()); },\n                    icon: const Icon(Icons.history), label: Text('Recently closed (\${_recentlyClosedTabs[_c.activeId]!.length})'),\n                  ),";
           if (source.split(tabsHeaderAnchor).length !== 2) throw new Error('Tabs header recovery action anchor mismatch');
           source = source.replace(tabsHeaderAnchor, tabsHeaderReplacement);
           const oldStrip = `              return GestureDetector(
@@ -4577,9 +4581,6 @@ jobs:
               );`;
           if (source.split(oldStrip).length !== 2) throw new Error('Tab strip close-button replacement anchor mismatch');
           source = source.replace(oldStrip, newStrip);
-          const closeCallCount = (source.match(/_c\\.closeTab\\(/g) || []).length;
-          if (closeCallCount !== 4) throw new Error('Expected four existing UI close-tab call sites, found ' + closeCallCount);
-          source = source.replaceAll('_c.closeTab(', '_closeTabWithUndo(');
           if (!source.includes("label: 'UNDO'") || !source.includes('Recently closed') ||
               !source.includes("tooltip: 'Close tab'") ||
               !source.includes('!identity.temporary') ||
