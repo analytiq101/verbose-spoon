@@ -4536,10 +4536,13 @@ jobs:
           const tabsHeaderReplacement = tabsHeaderAnchor + "\n                if (_c.active?.temporary != true && (_recentlyClosedTabs[_c.activeId] ?? const <TabInfo>[]).isNotEmpty)\n                  TextButton.icon(\n                    onPressed: () { Navigator.pop(ctx); unawaited(_showRecentlyClosed()); },\n                    icon: const Icon(Icons.history), label: Text('Recently closed (\${_recentlyClosedTabs[_c.activeId]!.length})'),\n                  ),";
           if (source.split(tabsHeaderAnchor).length !== 2) throw new Error('Tabs header recovery action anchor mismatch');
           source = source.replace(tabsHeaderAnchor, tabsHeaderReplacement);
-          const stripPattern = /return GestureDetector\(\s*onTap: \(\) => unawaited\(_selectTabWithoutAddressFocus\(tab\.id\)\),[\s\S]*?^\s*\);/gm;
-          const stripMatches = [...source.matchAll(stripPattern)];
-          if (stripMatches.length !== 1) throw new Error('Expected one tab-strip item to replace, found ' + stripMatches.length);
-          const newStrip = `              return SizedBox(
+          const tapAnchor = 'onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),';
+          const tapAt = source.indexOf(tapAnchor);
+          if (tapAt < 0 || source.indexOf(tapAnchor, tapAt + 1) >= 0) throw new Error('Tab strip tap anchor mismatch');
+          const returnAt = source.lastIndexOf('return GestureDetector(', tapAt);
+          const closeAt = source.indexOf(');', tapAt);
+          if (returnAt < 0 || closeAt < 0) throw new Error('Tab strip item boundaries not found');
+          const newStrip = `return SizedBox(
       width: 64,
       height: 42,
       child: Row(children: [
@@ -4572,7 +4575,7 @@ jobs:
         ),
       ]),
     );`;
-          source = source.replace(stripPattern, newStrip);
+          source = source.slice(0, returnAt) + newStrip + source.slice(closeAt + 2);
           if (!source.includes("label: 'UNDO'") || !source.includes('Recently closed') ||
               !source.includes("tooltip: 'Close tab'") ||
               !source.includes('!identity.temporary') ||
