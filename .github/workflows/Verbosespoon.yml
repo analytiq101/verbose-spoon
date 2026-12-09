@@ -3723,6 +3723,48 @@ jobs:
           grep -q "method !== 'GET'" ghostleaf-webrequest-adapter.js
           echo 'Integrated engine assets and policy boundaries verified.'
 
+      - name: Verify legacy rule baseline provenance and integrity
+        run: |
+          set -euo pipefail
+          cd android/app/src/main/assets/ghostleaf
+          node <<'GHOSTLEAF_BASELINE_AUDIT'
+          const assert = require('node:assert/strict');
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const legacyContext = {};
+          legacyContext.globalThis = legacyContext;
+          vm.runInNewContext(fs.readFileSync('legacy-core-rules.js', 'utf8'), legacyContext, { timeout: 1000 });
+          const generated = legacyContext.GHOSTLEAF_DEFAULT_RULE_LISTS;
+          const defaults = JSON.parse(fs.readFileSync('DEFAULT-RULE-LISTS.json', 'utf8'));
+          const provenance = JSON.parse(fs.readFileSync('LEGACY-BASELINE-PROVENANCE.json', 'utf8'));
+          const integrated = JSON.parse(fs.readFileSync('RULE-PROVENANCE.json', 'utf8'));
+          assert.ok(Array.isArray(generated), 'generated default rules must be an array');
+          assert.equal(defaults.schema, 'ghostleaf-default-lists-v1');
+          assert.equal(provenance.schema, 'ghostleaf-legacy-baseline-provenance-v1');
+          assert.equal(provenance.source, 'lib/security/security_shield.dart:kTrackerDomains');
+          assert.equal(provenance.legacyBaselineActive, true);
+          assert.equal(integrated.legacyBaselineActive, true);
+          assert.equal(defaults.productionRulesIncluded, false);
+          assert.equal(integrated.productionRulesIncluded, false);
+          assert.deepEqual(provenance.thirdPartyFilterLists, []);
+          assert.deepEqual(integrated.thirdPartyFilterLists, []);
+          const active = generated.filter((item) => item.id === 'ghostleaf-legacy-core');
+          assert.equal(active.length, 1, 'exactly one legacy baseline must be generated');
+          assert.equal(active[0].enabled, true);
+          assert.equal(active[0].source, defaults.lists.find((item) => item.id === 'ghostleaf-legacy-core').source);
+          const lines = active[0].source.split('\\n');
+          assert.ok(lines.length > 0 && lines.every((line) => /^BLOCK_DOMAIN [a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/.test(line)),
+            'legacy rules must contain only exact normalized domain-block entries');
+          const hosts = lines.map((line) => line.slice('BLOCK_DOMAIN '.length));
+          assert.equal(new Set(hosts).size, hosts.length, 'legacy host entries must be unique');
+          assert.deepEqual(hosts, [...hosts].sort(), 'legacy host entries must be deterministically sorted');
+          assert.equal(provenance.hostCount, hosts.length, 'provenance host count must match the generated baseline');
+          const digest = crypto.createHash('sha256').update(active[0].source, 'utf8').digest('hex');
+          assert.equal(provenance.sha256, digest, 'provenance digest must match the exact generated rule source');
+          console.log('PASS: baseline schema, exact-domain grammar, deterministic ordering, source parity, host count, SHA-256, and no-third-party policy.');
+          GHOSTLEAF_BASELINE_AUDIT
+
       - name: Verify native filtering readiness handshake
         shell: bash
         run: |
