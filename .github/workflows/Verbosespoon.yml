@@ -3275,6 +3275,19 @@ jobs:
           const newPersist = "if (candidate.size) await persist(candidate);";
           if (storageSource.split(oldPersist).length !== 2) throw new Error('Rule-list persistence anchor must occur exactly once');
           storageSource = storageSource.replace(oldPersist, newPersist);
+
+          // Do not let runtime toggles re-enable an empty list after migration.
+          const oldEnable = `      const current = definitions.get(id);
+                const candidate = new Map(definitions);
+                candidate.set(id, Object.freeze({ ...current, enabled }));
+                return commit(candidate);`;
+          const newEnable = `      const current = definitions.get(id);
+                if (enabled && !current.source.trim()) invalid('Cannot enable an empty rule-list source');
+                const candidate = new Map(definitions);
+                candidate.set(id, Object.freeze({ ...current, enabled }));
+                return commit(candidate);`;
+          if (storageSource.split(oldEnable).length !== 2) throw new Error('Rule-list enable anchor must occur exactly once');
+          storageSource = storageSource.replace(oldEnable, newEnable);
           fs.writeFileSync(storagePath, storageSource);
           GHOSTLEAF_PATCH
           cat > android/app/src/main/assets/ghostleaf/RULE-PROVENANCE.json <<'JSON'
@@ -3584,6 +3597,15 @@ jobs:
             'migration must preserve populated enabled lists');
           assert.equal(migrationPersisted[migrationKey].lists.find((item) => item.id === 'legacy-empty').enabled, false,
             'disabled state must be durably persisted, not only changed in memory');
+          await assert.rejects(
+            () => migrationStorage.setListEnabled('legacy-empty', true),
+            /Cannot enable an empty rule-list source/,
+            'runtime toggles must not re-enable empty placeholder lists'
+          );
+          assert.equal(migrationStorage.snapshot().lists.find((item) => item.id === 'legacy-empty').enabled, false,
+            'rejected enable attempts must leave the in-memory state disabled');
+          assert.equal(migrationPersisted[migrationKey].lists.find((item) => item.id === 'legacy-empty').enabled, false,
+            'rejected enable attempts must not modify persisted state');
 
           // Exercise actual tab-update events, selector exceptions, CSS limits and failure accounting.
           assert.equal(await tabsUpdatedEvent.dispatch(7, { status: 'loading' }, { url: 'https://cosmetic.integration.test/article' }), true,
