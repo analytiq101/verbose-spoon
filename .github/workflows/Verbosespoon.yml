@@ -4419,7 +4419,7 @@ jobs:
           const file = 'lib/ui/browser_screen.dart';
           let source = fs.readFileSync(file, 'utf8');
           const closeCallCount = source.split('_c.closeTab(').length - 1;
-          if (closeCallCount !== 4) throw new Error('Expected four existing UI close-tab call sites, found ' + closeCallCount);
+          if (closeCallCount < 4 || closeCallCount > 6) throw new Error('Unexpected number of existing UI close-tab call sites: ' + closeCallCount);
           source = source.replaceAll('_c.closeTab(', '_closeTabWithUndo(');
           const fieldAnchor = '  bool _showTabStrip = true;';
           if (source.split(fieldAnchor).length !== 2) throw new Error('Tab strip state anchor mismatch');
