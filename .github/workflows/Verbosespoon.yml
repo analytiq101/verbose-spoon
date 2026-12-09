@@ -3273,8 +3273,8 @@ jobs:
             if (payload !== undefined) {`;
           if (storageSource.split(oldLoad).length !== 2) throw new Error('Rule-list load migration anchor must occur exactly once');
           storageSource = storageSource.replace(oldLoad, newLoad);
-          const oldStoredLoop = "          const item = validateDefinition(raw);\\n                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);\\n                    candidate.set(item.id, item);";
-          const newStoredLoop = "          const item = validateDefinition(raw);\\n                    if (raw.enabled !== item.enabled) normalizedStoredLists = true;\\n                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);\\n                    candidate.set(item.id, item);";
+          const oldStoredLoop = "          const item = validateDefinition(raw);\n                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);\n                    candidate.set(item.id, item);";
+          const newStoredLoop = "          const item = validateDefinition(raw);\n                    if (raw.enabled !== item.enabled) normalizedStoredLists = true;\n                    if (candidate.has(item.id)) invalid(`Duplicate stored rule-list id: ${item.id}`);\n                    candidate.set(item.id, item);";
           if (storageSource.split(oldStoredLoop).length !== 2) throw new Error('Stored rule-list normalization anchor must occur exactly once');
           storageSource = storageSource.replace(oldStoredLoop, newStoredLoop);
           const oldPersist = "if (payload === undefined && candidate.size) await persist(candidate);";
