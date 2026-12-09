@@ -2468,7 +2468,8 @@ jobs:
               }
 
               @Test fun blocksLegacyIpv4Representations() {
-                  listOf("127.1", "2130706433", "0x7f000001", "0177.0.0.1").forEach {
+                  listOf("127.1", "2130706433", "0x7f000001", "0177.0.0.1",
+                    "999.999.999.999", "1.2.3.999", "0x100000000").forEach {
                       assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
                   }
               }
@@ -2477,7 +2478,11 @@ jobs:
                   listOf("localhost", "printer.local", "printer.localdomain", "router.lan", "router", "::1",
                       "fc00::1", "fe80::1", "ff02::1", "64:ff9b::c0a8:101", "64:ff9b:1::c0a8:101",
                       "192.0.2.1", "192.88.99.1", "198.51.100.1", "203.0.113.1", "2001:db8::1",
-                      "2002:c0a8:101::1", "2001:0::1", "3fff::1", "fec0::1", "100::1").forEach {
+                      "2002:c0a8:101::1", "2001:0::1", "3fff::1", "fec0::1", "100::1", "192.0.0.0", "192.0.0.255", "198.18.0.1", "198.19.255.254",
+                    "192.0.2.255", "198.51.100.255", "203.0.113.255",
+                    "::ffff:192.168.1.1", "::ffff:10.0.0.1",
+                    "64:ff9b::a00:1", "64:ff9b:1::a00:1",
+                    "2001:db8:ffff::1", "2002:0a00:1::1").forEach {
                       assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
                   }
               }
