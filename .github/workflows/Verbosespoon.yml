@@ -4536,7 +4536,7 @@ jobs:
           const tabsHeaderReplacement = tabsHeaderAnchor + "\n                if (_c.active?.temporary != true && (_recentlyClosedTabs[_c.activeId] ?? const <TabInfo>[]).isNotEmpty)\n                  TextButton.icon(\n                    onPressed: () { Navigator.pop(ctx); unawaited(_showRecentlyClosed()); },\n                    icon: const Icon(Icons.history), label: Text('Recently closed (\${_recentlyClosedTabs[_c.activeId]!.length})'),\n                  ),";
           if (source.split(tabsHeaderAnchor).length !== 2) throw new Error('Tabs header recovery action anchor mismatch');
           source = source.replace(tabsHeaderAnchor, tabsHeaderReplacement);
-          const stripPattern = /return GestureDetector\\(\\s*onTap: \\(\\) => unawaited\\(_selectTabWithoutAddressFocus\\(tab\\.id\\)\\),[\\s\\S]*?^\\s*\\);/gm;
+          const stripPattern = /return GestureDetector\(\s*onTap: \(\) => unawaited\(_selectTabWithoutAddressFocus\(tab\.id\)\),[\s\S]*?^\s*\);/gm;
           const stripMatches = [...source.matchAll(stripPattern)];
           if (stripMatches.length !== 1) throw new Error('Expected one tab-strip item to replace, found ' + stripMatches.length);
           const newStrip = `              return SizedBox(
