@@ -3997,17 +3997,17 @@ jobs:
           const fs = require('node:fs');
           const file = 'android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Browser.kt';
           let source = fs.readFileSync(file, 'utf8');
-          const old = `        try { view.releaseSession() } catch (e: Exception) { }
-                  root.removeAllViews()`;
-          const replacement = `        try { view.releaseSession() } catch (e: Exception) { }
-                  // TabManager owns any still-live tab session; this platform view must not retain it.
-                  activeSession = null
-                  previousScrollDelegate = null
-                  refreshScrollDelegate = null
-                  root.removeAllViews()`;
-          const count = source.split(old).length - 1;
-          if (count !== 1) throw new Error(`Platform-view dispose anchor expected once, found ${count}`);
-          source = source.replace(old, replacement);
+          const anchor = /^([ \t]*)try \{ view\.releaseSession\(\) \} catch \(e: Exception\) \{ \}\r?\n[ \t]*root\.removeAllViews\(\)/gm;
+          const matches = [...source.matchAll(anchor)];
+          if (matches.length !== 1) throw new Error(`Platform-view dispose anchor expected once, found ${matches.length}`);
+          source = source.replace(anchor, (_, pad) => [
+            `${pad}try { view.releaseSession() } catch (e: Exception) { }`,
+            `${pad}// TabManager owns any still-live tab session; this platform view must not retain it.`,
+            `${pad}activeSession = null`,
+            `${pad}previousScrollDelegate = null`,
+            `${pad}refreshScrollDelegate = null`,
+            `${pad}root.removeAllViews()`
+          ].join('\n'));
           fs.writeFileSync(file, source);
 
           const start = source.indexOf('override fun dispose()');
