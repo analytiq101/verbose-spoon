@@ -2566,8 +2566,8 @@ jobs:
           set -euo pipefail
           FILE=android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt
           perl -0pi -e 's{var approvedOnceUrl: String\? = null}{val phishingApproval = OneTimeNavigationApproval()} or die "approval state field not found\n"' "$FILE"
-          perl -0pi -e 's{val approvedOnce = tab\.approvedOnceUrl == request\.uri\n\s*if \(approvedOnce\) tab\.approvedOnceUrl = null}{val approvedOnce = tab.phishingApproval.consume(request.uri, System.currentTimeMillis())} or die "navigation approval check not found\n"' "$FILE"
-          perl -0pi -e 's{t\.approvedOnceUrl = u\n        navigate\(identityId, tabId, u\)}{t.phishingApproval.issue(u, System.currentTimeMillis())\n        try { navigate(identityId, tabId, u) } catch (e: Exception) {\n            t.phishingApproval.clear()\n            throw e\n        }} or die "approval setter not found\n"' "$FILE"
+          perl -0pi -e 's{val approvedOnce = tab\.approvedOnceUrl == request\.uri\n\s*if \(approvedOnce\) tab\.approvedOnceUrl = null}{val approvedOnce = tab.phishingApproval.consume(request.uri, android.os.SystemClock.elapsedRealtime())} or die "navigation approval check not found\n"' "$FILE"
+          perl -0pi -e 's{t\.approvedOnceUrl = u\n        navigate\(identityId, tabId, u\)}{t.phishingApproval.issue(u, android.os.SystemClock.elapsedRealtime())\n        try { navigate(identityId, tabId, u) } catch (e: Exception) {\n            t.phishingApproval.clear()\n            throw e\n        }} or die "approval setter not found\n"' "$FILE"
           perl -0pi -e 's{t\.approvedOnceUrl = null\n}{t.phishingApproval.clear()\n}g' "$FILE"
           grep -n -A5 -B2 'phishingApproval' "$FILE"
           grep -q 'phishingApproval.consume(request.uri, System.currentTimeMillis())' "$FILE"
