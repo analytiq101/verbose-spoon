@@ -4185,9 +4185,14 @@ jobs:
           const fieldAnchor = '  final Set<String> _blockedIdentityIds = <String>{};';
           if (source.split(fieldAnchor).length !== 2) throw new Error('Download identity gate field anchor mismatch');
           source = source.replace(fieldAnchor, fieldAnchor + '\n  // Removal is a permanent admission barrier for this identity ID. Unlike lock/import gates,\n  // normal task completion must never clear it while native identity deletion is in progress.\n  final Set<String> _removingIdentityIds = <String>{};');
+          const trackStartForAdmission = source.indexOf('DownloadTask trackSession(');
+          const trackEndForAdmission = source.indexOf('\n  DownloadTask? _bySession', trackStartForAdmission);
+          if (trackStartForAdmission < 0 || trackEndForAdmission < 0) throw new Error('trackSession method boundaries missing for deletion admission guard');
+          const trackMethodForAdmission = source.slice(trackStartForAdmission, trackEndForAdmission);
           const admissionAnchor = "    if (_shuttingDown) throw StateError('Downloads are temporarily paused for a security operation.');";
-          if (source.split(admissionAnchor).length !== 2) throw new Error('Session download admission anchor mismatch');
-          source = source.replace(admissionAnchor, admissionAnchor + "\n    if (_removingIdentityIds.contains(identityId)) throw StateError('This identity is being removed.');");
+          if (trackMethodForAdmission.split(admissionAnchor).length !== 2) throw new Error('trackSession shutdown guard anchor mismatch');
+          const guardedTrackMethod = trackMethodForAdmission.replace(admissionAnchor, admissionAnchor + "\n    if (_removingIdentityIds.contains(identityId)) throw StateError('This identity is being removed.');");
+          source = source.slice(0, trackStartForAdmission) + guardedTrackMethod + source.slice(trackEndForAdmission);
           const releaseAnchor = '    if (!active) _blockedIdentityIds.remove(identityId);';
           if (source.split(releaseAnchor).length !== 2) throw new Error('Identity gate release anchor mismatch');
           source = source.replace(releaseAnchor, '    if (!active && !_removingIdentityIds.contains(identityId)) _blockedIdentityIds.remove(identityId);');
@@ -4404,6 +4409,186 @@ jobs:
           }
           console.log('Platform-view disposal releases GeckoView attachment and clears retained session/delegate references.');
           GHOSTLEAF_VIEW_RELEASE
+
+      - name: Add one-tap tab close and private-safe recently closed recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'GHOSTLEAF_TAB_RECOVERY'
+          const fs = require('node:fs');
+          const file = 'lib/ui/browser_screen.dart';
+          let source = fs.readFileSync(file, 'utf8');
+          const fieldAnchor = '  bool _showTabStrip = true;';
+          if (source.split(fieldAnchor).length !== 2) throw new Error('Tab strip state anchor mismatch');
+          source = source.replace(fieldAnchor, fieldAnchor + "\n  // Recently closed regular tabs are kept in memory only; private identities are never recoverable.\n  final Map<String, List<TabInfo>> _recentlyClosedTabs = <String, List<TabInfo>>{};");
+          const syncAnchor = '  void _syncUrl() {';
+          if (source.split(syncAnchor).length !== 2) throw new Error('URL synchronization anchor mismatch');
+          source = source.replace(syncAnchor, syncAnchor + "\n    _recentlyClosedTabs.removeWhere((id, _) => !_c.identities.any((identity) => identity.id == id));");
+          const closeMethod = `
+          Future<void> _closeTabWithUndo(String tabId) async {
+            final identity = _c.active;
+            final identityId = _c.activeId;
+            if (identity == null || identityId == null) return;
+            TabInfo? tab;
+            for (final candidate in _c.tabs) {
+              if (candidate.id == tabId) { tab = candidate; break; }
+            }
+            if (tab == null) return;
+            final uri = Uri.tryParse(tab.url);
+            final canRecover = !identity.temporary &&
+                uri != null && (uri.scheme == 'https' || uri.scheme == 'http');
+            await _c.closeTab(tabId);
+            if (!mounted || _c.tabs.any((candidate) => candidate.id == tabId)) return;
+            if (canRecover) {
+              final recent = _recentlyClosedTabs.putIfAbsent(identityId, () => <TabInfo>[]);
+              recent.removeWhere((candidate) => candidate.id == tab.id);
+              recent.insert(0, tab);
+              if (recent.length > 10) recent.removeRange(10, recent.length);
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                content: const Text('Tab closed'),
+                duration: const Duration(seconds: 6),
+                action: SnackBarAction(
+                  label: 'UNDO',
+                  onPressed: () => unawaited(_restoreClosedTab(identityId, tab!)),
+                ),
+              ));
+            } else if (identity.temporary) {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('Private tab closed. It cannot be recovered.'),
+                duration: Duration(seconds: 3),
+              ));
+            }
+          }
+
+          Future<void> _restoreClosedTab(String identityId, TabInfo tab) async {
+            if (!mounted || _c.activeId != identityId || _c.active?.temporary == true) return;
+            final recent = _recentlyClosedTabs[identityId];
+            if (recent == null || !recent.remove(tab)) return;
+            if (recent.isEmpty) _recentlyClosedTabs.remove(identityId);
+            await _c.newTab(url: tab.url);
+            if (mounted) {
+              ScaffoldMessenger.of(context).hideCurrentSnackBar();
+              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+                content: Text('Tab reopened'),
+                duration: Duration(seconds: 2),
+              ));
+            }
+          }
+
+          Future<void> _showRecentlyClosed() async {
+            final identityId = _c.activeId;
+            if (identityId == null || _c.active?.temporary == true) return;
+            await showModalBottomSheet<void>(
+              context: context,
+              backgroundColor: kBar,
+              builder: (sheetContext) => SafeArea(
+                child: ListenableBuilder(
+                  listenable: _c,
+                  builder: (sheetContext, _) {
+                    final recent = _recentlyClosedTabs[identityId] ?? const <TabInfo>[];
+                    return Column(mainAxisSize: MainAxisSize.min, children: [
+                      const Padding(
+                        padding: EdgeInsets.all(16),
+                        child: Text('Recently closed', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+                      ),
+                      if (recent.isEmpty)
+                        const Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('No recently closed tabs'),
+                        )
+                      else
+                        Flexible(
+                          child: ListView.builder(
+                            shrinkWrap: true,
+                            itemCount: recent.length,
+                            itemBuilder: (context, index) {
+                              final tab = recent[index];
+                              return ListTile(
+                                leading: const Icon(Icons.history),
+                                title: Text(tab.title.isEmpty ? tab.host : tab.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                subtitle: Text(tab.url, maxLines: 1, overflow: TextOverflow.ellipsis),
+                                trailing: const Icon(Icons.restore),
+                                onTap: () {
+                                  Navigator.pop(sheetContext);
+                                  unawaited(_restoreClosedTab(identityId, tab));
+                                },
+                              );
+                            },
+                          ),
+                        ),
+                    ]);
+                  },
+                ),
+              ),
+            );
+          }
+          `;
+          const tabsAnchor = '  Future<void> _showTabs() async {';
+          if (source.split(tabsAnchor).length !== 2) throw new Error('Tabs screen insertion anchor mismatch');
+          source = source.replace(tabsAnchor, closeMethod + '\\n' + tabsAnchor);
+          const tabsHeaderAnchor = "                Expanded(child: Text('Tabs · ${_c.active?.name ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),";
+          const tabsHeaderReplacement = tabsHeaderAnchor + "\\n                if (_c.active?.temporary != true && (_recentlyClosedTabs[_c.activeId] ?? const <TabInfo>[]).isNotEmpty)\\n                  TextButton.icon(\\n                    onPressed: () { Navigator.pop(ctx); unawaited(_showRecentlyClosed()); },\\n                    icon: const Icon(Icons.history), label: Text('Recently closed (${_recentlyClosedTabs[_c.activeId]!.length})'),\\n                  ),";
+          if (source.split(tabsHeaderAnchor).length !== 2) throw new Error('Tabs header recovery action anchor mismatch');
+          source = source.replace(tabsHeaderAnchor, tabsHeaderReplacement);
+          const oldStrip = `              return GestureDetector(
+                onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
+                onLongPress: () => _showTabContextMenu(tab),
+                child: Container(width: 42, height: 40, decoration: BoxDecoration(
+                  color: selected ? const Color(0xFF1F4B5B) : kCard,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1)),
+                  alignment: Alignment.center,
+                  child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70)),
+              );`;
+          const newStrip = `              return SizedBox(
+                width: 64,
+                height: 42,
+                child: Row(children: [
+                  Expanded(
+                    child: GestureDetector(
+                      onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
+                      onLongPress: () => _showTabContextMenu(tab),
+                      child: Container(
+                        width: 40, height: 40,
+                        decoration: BoxDecoration(
+                          color: selected ? const Color(0xFF1F4B5B) : kCard,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1),
+                        ),
+                        alignment: Alignment.center,
+                        child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70),
+                      ),
+                    ),
+                  ),
+                  SizedBox(
+                    width: 22,
+                    child: IconButton(
+                      tooltip: 'Close tab',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(width: 22, height: 30),
+                      visualDensity: VisualDensity.compact,
+                      icon: const Icon(Icons.close, size: 15),
+                      onPressed: () => unawaited(_closeTabWithUndo(tab.id)),
+                    ),
+                  ),
+                ]),
+              );`;
+          if (source.split(oldStrip).length !== 2) throw new Error('Tab strip close-button replacement anchor mismatch');
+          source = source.replace(oldStrip, newStrip);
+          const closeCallCount = (source.match(/_c\\.closeTab\\(/g) || []).length;
+          if (closeCallCount !== 4) throw new Error('Expected four existing UI close-tab call sites, found ' + closeCallCount);
+          source = source.replaceAll('_c.closeTab(', '_closeTabWithUndo(');
+          if (!source.includes("label: 'UNDO'") || !source.includes('Recently closed') ||
+              !source.includes("tooltip: 'Close tab'") ||
+              !source.includes('!identity.temporary') ||
+              !source.includes("uri.scheme == 'https' || uri.scheme == 'http'")) {
+            throw new Error('Tab recovery safety postconditions failed');
+          }
+          fs.writeFileSync(file, source);
+          console.log('Tab strip now has a one-tap close control. Regular HTTP(S) tabs are recoverable through Undo and Recently closed; private tabs are never stored or restored.');
+          GHOSTLEAF_TAB_RECOVERY
 
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
