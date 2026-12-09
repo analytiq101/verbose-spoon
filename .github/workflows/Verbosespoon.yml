@@ -2424,7 +2424,7 @@ jobs:
            * A tab-local, exact-URL approval that can be consumed by only one navigation attempt.
            * A mismatched, expired, or clock-reversed attempt also consumes the pending approval.
            */
-          internal class OneTimeNavigationApproval(private val ttlMs: Long = 10_000L) {
+          class OneTimeNavigationApproval(private val ttlMs: Long = 10_000L) {
               private var approvedUrl: String? = null
               private var issuedAtMs: Long = 0L
 
