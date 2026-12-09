@@ -4536,51 +4536,43 @@ jobs:
           const tabsHeaderReplacement = tabsHeaderAnchor + "\n                if (_c.active?.temporary != true && (_recentlyClosedTabs[_c.activeId] ?? const <TabInfo>[]).isNotEmpty)\n                  TextButton.icon(\n                    onPressed: () { Navigator.pop(ctx); unawaited(_showRecentlyClosed()); },\n                    icon: const Icon(Icons.history), label: Text('Recently closed (\${_recentlyClosedTabs[_c.activeId]!.length})'),\n                  ),";
           if (source.split(tabsHeaderAnchor).length !== 2) throw new Error('Tabs header recovery action anchor mismatch');
           source = source.replace(tabsHeaderAnchor, tabsHeaderReplacement);
-          const oldStrip = `              return GestureDetector(
-                onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
-                onLongPress: () => _showTabContextMenu(tab),
-                child: Container(width: 42, height: 40, decoration: BoxDecoration(
-                  color: selected ? const Color(0xFF1F4B5B) : kCard,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1)),
-                  alignment: Alignment.center,
-                  child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70)),
-              );`;
+          const stripPattern = /return GestureDetector\\(\\s*onTap: \\(\\) => unawaited\\(_selectTabWithoutAddressFocus\\(tab\\.id\\)\\),[\\s\\S]*?^\\s*\\);/gm;
+          const stripMatches = [...source.matchAll(stripPattern)];
+          if (stripMatches.length !== 1) throw new Error('Expected one tab-strip item to replace, found ' + stripMatches.length);
           const newStrip = `              return SizedBox(
-                width: 64,
-                height: 42,
-                child: Row(children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
-                      onLongPress: () => _showTabContextMenu(tab),
-                      child: Container(
-                        width: 40, height: 40,
-                        decoration: BoxDecoration(
-                          color: selected ? const Color(0xFF1F4B5B) : kCard,
-                          shape: BoxShape.circle,
-                          border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1),
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70),
-                      ),
-                    ),
-                  ),
-                  SizedBox(
-                    width: 22,
-                    child: IconButton(
-                      tooltip: 'Close tab',
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints.tightFor(width: 22, height: 30),
-                      visualDensity: VisualDensity.compact,
-                      icon: const Icon(Icons.close, size: 15),
-                      onPressed: () => unawaited(_closeTabWithUndo(tab.id)),
-                    ),
-                  ),
-                ]),
-              );`;
-          if (source.split(oldStrip).length !== 2) throw new Error('Tab strip close-button replacement anchor mismatch');
-          source = source.replace(oldStrip, newStrip);
+      width: 64,
+      height: 42,
+      child: Row(children: [
+        Expanded(
+          child: GestureDetector(
+            onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
+            onLongPress: () => _showTabContextMenu(tab),
+            child: Container(
+              width: 40, height: 40,
+              decoration: BoxDecoration(
+                color: selected ? const Color(0xFF1F4B5B) : kCard,
+                shape: BoxShape.circle,
+                border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1),
+              ),
+              alignment: Alignment.center,
+              child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70),
+            ),
+          ),
+        ),
+        SizedBox(
+          width: 22,
+          child: IconButton(
+            tooltip: 'Close tab',
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 22, height: 30),
+            visualDensity: VisualDensity.compact,
+            icon: const Icon(Icons.close, size: 15),
+            onPressed: () => unawaited(_closeTabWithUndo(tab.id)),
+          ),
+        ),
+      ]),
+    );`;
+          source = source.replace(stripPattern, newStrip);
           if (!source.includes("label: 'UNDO'") || !source.includes('Recently closed') ||
               !source.includes("tooltip: 'Close tab'") ||
               !source.includes('!identity.temporary') ||
