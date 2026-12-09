@@ -3226,7 +3226,7 @@ jobs:
               const defaultLists = Array.isArray(globalThis.GHOSTLEAF_DEFAULT_RULE_LISTS)
                 ? globalThis.GHOSTLEAF_DEFAULT_RULE_LISTS
                 : [
-                    { id: 'ghostleaf-legacy-core', name: 'GhostLeaf Existing Core Baseline', enabled: true, source: '' },
+                    { id: 'ghostleaf-legacy-core', name: 'GhostLeaf Existing Core Baseline', enabled: false, source: '' },
                     { id: 'ghostleaf-ads', name: 'GhostLeaf Ads', enabled: false, source: '' },
                     { id: 'ghostleaf-privacy', name: 'GhostLeaf Privacy', enabled: false, source: '' },
                     { id: 'ghostleaf-annoyances', name: 'GhostLeaf Annoyances', enabled: false, source: '' },
@@ -3255,6 +3255,8 @@ jobs:
             }
           })();
           `;
+          const safeFallback = "{ id: 'ghostleaf-legacy-core', name: 'GhostLeaf Existing Core Baseline', enabled: false, source: '' }";
+          if (!source.includes(safeFallback)) throw new Error('Empty fallback legacy list must remain disabled');
           fs.writeFileSync(path, source);
           GHOSTLEAF_PATCH
           cat > android/app/src/main/assets/ghostleaf/RULE-PROVENANCE.json <<'JSON'
