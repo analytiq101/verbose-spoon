@@ -4103,6 +4103,77 @@ jobs:
           grep -Fq 'Potential phishing frame blocked' "$FILE" || grep -Fq 'phishingFrameBlockReason' "$FILE"
           echo "Subframe phishing policy is wired and its pure policy helper has unit coverage."
 
+      - name: Enforce download teardown barriers before identity deletion
+        shell: bash
+        run: |
+          set -euo pipefail
+          node <<'GHOSTLEAF_DOWNLOAD_TEARDOWN'
+          const fs = require('node:fs');
+          const root = 'android/app/src/main/kotlin/com/ghostleaf/ghostleaf/';
+          const browserPath = root + 'Browser.kt';
+          let browser = fs.readFileSync(browserPath, 'utf8');
+          const offerAnchor = '    fun offer(identityId: String, tabId: String, r: WebResponse) {';
+          const offerReplacement = '    @Synchronized\n    fun offer(identityId: String, tabId: String, r: WebResponse) {\n        if (closingIdentities.contains(identityId)) {\n            try { r.body?.close() } catch (e: Exception) { }\n            EventHub.emit("downloadRejected", mapOf("identityId" to identityId, "message" to "This identity is being removed"))\n            return\n        }';
+          if (browser.split(offerAnchor).length !== 2) throw new Error('Download offer anchor mismatch');
+          browser = browser.replace(offerAnchor, offerReplacement);
+          const fields = '    private val activeDone = ConcurrentHashMap<String, CountDownLatch>()';
+          if (browser.split(fields).length !== 2) throw new Error('Download lifecycle field anchor mismatch');
+          browser = browser.replace(fields, fields + '\n    private val closingIdentities = ConcurrentHashMap.newKeySet<String>()');
+          const startAnchor = '    fun start(identityId: String, token: String, maxBytes: Long) {\n        val o = offers.remove(token)';
+          const startReplacement = '    @Synchronized\n    fun start(identityId: String, token: String, maxBytes: Long) {\n        if (closingIdentities.contains(identityId)) throw NativeError("IDENTITY_REMOVING", "This identity is being removed")\n        val o = offers.remove(token)';
+          if (browser.split(startAnchor).length !== 2) throw new Error('Download start anchor mismatch');
+          browser = browser.replace(startAnchor, startReplacement);
+          const cancelAnchor = '    fun cancelIdentity(identityId: String) {\n        for ((token, offer) in offers.entries.toList()) if (offer.identityId == identityId) cancel(token)\n        for ((token, owner) in activeOwners.entries.toList()) if (owner == identityId) cancel(token)\n    }';
+          const cancelReplacement = '    fun cancelIdentity(identityId: String) {\n        for ((token, offer) in offers.entries.toList()) if (offer.identityId == identityId) cancel(token)\n        for ((token, owner) in activeOwners.entries.toList()) if (owner == identityId) cancel(token)\n    }\n\n    /** Permanently closes this identity\'s download admission and waits before its data key or Gecko context is removed. */\n    fun cancelIdentityAndAwait(identityId: String) {\n        val waits = synchronized(this) {\n            closingIdentities.add(identityId)\n            for ((token, offer) in offers.entries.toList()) if (offer.identityId == identityId) cancel(token)\n            val active = activeOwners.entries.filter { it.value == identityId }.map { it.key }\n            for (token in active) cancel(token)\n            active.mapNotNull { activeDone[it] }\n        }\n        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10)\n        for (latch in waits) {\n            val remaining = deadline - System.nanoTime()\n            if (remaining <= 0L || !latch.await(remaining, TimeUnit.NANOSECONDS)) {\n                throw NativeError("DOWNLOAD_CANCEL_TIMEOUT", "Downloads for this identity did not stop; identity deletion was aborted")\n            }\n        }\n        if (offers.values.any { it.identityId == identityId } || activeOwners.values.any { it == identityId }) {\n            throw NativeError("DOWNLOAD_CANCEL_TIMEOUT", "Downloads for this identity remain active; identity deletion was aborted")\n        }\n    }';
+          if (browser.split(cancelAnchor).length !== 2) throw new Error('Identity download cancellation anchor mismatch');
+          browser = browser.replace(cancelAnchor, cancelReplacement);
+          fs.writeFileSync(browserPath, browser);
+
+          const identityPath = root + 'IdentityManager.kt';
+          let identity = fs.readFileSync(identityPath, 'utf8');
+          const callbackAnchor = '    var onRemoved: (String) -> Unit = {}';
+          if (identity.split(callbackAnchor).length !== 2) throw new Error('Identity removal callback anchor mismatch');
+          identity = identity.replace(callbackAnchor, '    var beforeRemove: (String) -> Unit = {}\n' + callbackAnchor);
+          const destroyAnchor = '    fun destroy(i: Identity, why: String) {\n        closeSessions(i.id)';
+          const destroyReplacement = '    fun destroy(i: Identity, why: String) {\n        beforeRemove(i.id)\n        closeSessions(i.id)';
+          if (identity.split(destroyAnchor).length !== 2) throw new Error('Identity destroy ordering anchor mismatch');
+          identity = identity.replace(destroyAnchor, destroyReplacement);
+          fs.writeFileSync(identityPath, identity);
+
+          const tabsPath = root + 'Tabs.kt';
+          let tabs = fs.readFileSync(tabsPath, 'utf8');
+          const tabsAnchor = '        ids.onRemoved = { id -> downloads.cancelIdentity(id) }';
+          if (tabs.split(tabsAnchor).length !== 2) throw new Error('TabManager download removal callback anchor mismatch');
+          tabs = tabs.replace(tabsAnchor, '        ids.beforeRemove = { id -> downloads.cancelIdentityAndAwait(id) }');
+          fs.writeFileSync(tabsPath, tabs);
+
+          const dartPath = 'lib/services/download_manager.dart';
+          let dart = fs.readFileSync(dartPath, 'utf8');
+          const dropAnchor = '  Future<void> cancel(DownloadTask t) async {';
+          const waitMethod = '  /// Blocks an identity and waits until every session stream and vault import has settled.\n  Future<void> dropIdentityAndWait(String identityId) async {\n    dropIdentity(identityId);\n    final pending = tasks.where((t) => t.identityId == identityId && t.sessionToken != null)\n        .map((t) => t._done)\n        .whereType<Completer<void>>()\n        .where((c) => !c.isCompleted)\n        .map((c) => c.future)\n        .toList(growable: false);\n    if (pending.isNotEmpty) {\n      await Future.wait(pending.map((f) => f.timeout(const Duration(seconds: 12))));\n    }\n    if (tasks.any((t) => t.identityId == identityId && t.sessionToken != null &&\n        (t.state == DownloadState.running || t.state == DownloadState.finishing))) {\n      throw StateError("Identity downloads did not settle; identity deletion was aborted.");\n    }\n  }\n\n';
+          if (dart.split(dropAnchor).length !== 2) throw new Error('Dart download cancellation insertion anchor mismatch');
+          dart = dart.replace(dropAnchor, waitMethod + dropAnchor);
+          fs.writeFileSync(dartPath, dart);
+
+          const controllerPath = 'lib/services/identity_controller.dart';
+          let controller = fs.readFileSync(controllerPath, 'utf8');
+          const removeAnchor = '  Future<void> remove(String id, {String? confirm}) async {\n    await GeckoApi.deleteIdentity(id, confirm: confirm);';
+          const removeReplacement = '  Future<void> remove(String id, {String? confirm}) async {\n    await downloads.dropIdentityAndWait(id);\n    await GeckoApi.deleteIdentity(id, confirm: confirm);';
+          if (controller.split(removeAnchor).length !== 2) throw new Error('Dart identity delete ordering anchor mismatch');
+          controller = controller.replace(removeAnchor, removeReplacement);
+          fs.writeFileSync(controllerPath, controller);
+
+          if (!identity.includes('beforeRemove(i.id)') || !identity.includes('closeSessions(i.id)') ||
+              identity.indexOf('beforeRemove(i.id)') > identity.indexOf('closeSessions(i.id)') ||
+              !browser.includes('closingIdentities.contains(identityId)') ||
+              !browser.includes('cancelIdentityAndAwait') ||
+              !controller.includes('await downloads.dropIdentityAndWait(id)') ||
+              !dart.includes('Future<void> dropIdentityAndWait(String identityId)')) {
+            throw new Error('Download teardown barrier postconditions failed');
+          }
+          console.log('Identity deletion now closes download admission, cancels and awaits native streams, and awaits Dart vault imports before Gecko storage cleanup.');
+          GHOSTLEAF_DOWNLOAD_TEARDOWN
+
       - name: Close identity sessions before requesting Gecko storage wipe
         shell: bash
         run: |
