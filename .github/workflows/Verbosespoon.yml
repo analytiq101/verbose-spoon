@@ -4543,38 +4543,38 @@ jobs:
           const closeAt = source.indexOf(');', tapAt);
           if (returnAt < 0 || closeAt < 0) throw new Error('Tab strip item boundaries not found');
           const newStrip = `return SizedBox(
-      width: 64,
-      height: 42,
-      child: Row(children: [
-        Expanded(
-          child: GestureDetector(
-            onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
-            onLongPress: () => _showTabContextMenu(tab),
-            child: Container(
-              width: 40, height: 40,
-              decoration: BoxDecoration(
-                color: selected ? const Color(0xFF1F4B5B) : kCard,
-                shape: BoxShape.circle,
-                border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1),
-              ),
-              alignment: Alignment.center,
-              child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70),
-            ),
-          ),
-        ),
-        SizedBox(
-          width: 22,
-          child: IconButton(
-            tooltip: 'Close tab',
-            padding: EdgeInsets.zero,
-            constraints: const BoxConstraints.tightFor(width: 22, height: 30),
-            visualDensity: VisualDensity.compact,
-            icon: const Icon(Icons.close, size: 15),
-            onPressed: () => unawaited(_closeTabWithUndo(tab.id)),
-          ),
-        ),
-      ]),
-    );`;
+              width: 64,
+              height: 42,
+              child: Row(children: [
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () => unawaited(_selectTabWithoutAddressFocus(tab.id)),
+                    onLongPress: () => _showTabContextMenu(tab),
+                    child: Container(
+                      width: 40, height: 40,
+                      decoration: BoxDecoration(
+                        color: selected ? const Color(0xFF1F4B5B) : kCard,
+                        shape: BoxShape.circle,
+                        border: Border.all(color: selected ? kGreen : Colors.white24, width: selected ? 2 : 1),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(tab.secure ? Icons.shield : Icons.public, size: 19, color: selected ? kGreen : Colors.white70),
+                    ),
+                  ),
+                ),
+                SizedBox(
+                  width: 22,
+                  child: IconButton(
+                    tooltip: 'Close tab',
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(width: 22, height: 30),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close, size: 15),
+                    onPressed: () => unawaited(_closeTabWithUndo(tab.id)),
+                  ),
+                ),
+              ]),
+            );`;
           source = source.slice(0, returnAt) + newStrip + source.slice(closeAt + 2);
           if (!source.includes("label: 'UNDO'") || !source.includes('Recently closed') ||
               !source.includes("tooltip: 'Close tab'") ||
