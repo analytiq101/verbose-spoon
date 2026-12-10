@@ -4755,11 +4755,15 @@ jobs:
           GHOSTLEAF_RESTORE_SERIAL
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
-      - name: Run Dart tests
-        run: flutter test
-      - name: Run native Kotlin security-policy tests
+      - name: Run Dart tests with coverage
+        run: |
+          set -euo pipefail
+          flutter test --coverage
+          test -s coverage/lcov.info
+          echo "Flutter coverage data generated: $(wc -l < coverage/lcov.info) LCOV records."
+      - name: Run native Kotlin tests and Android release lint
         working-directory: android
-        run: ./gradlew testDebugUnitTest --no-daemon
+        run: ./gradlew testDebugUnitTest lintRelease --no-daemon
 
       - name: Resolve version
         id: ver
