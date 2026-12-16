@@ -1,7 +1,7 @@
 /*
- * GhostLeaf Original Filter Runtime — 0.7.0
- * Composes offline storage, the request engine, YouTube safety guard and cosmetic adapter.
- * This is an integration bootstrap for a bundled WebExtension, not Android native code.
+ * LeafShield Host Runtime — diagnostics revision.
+ * Composes storage, request interception, YouTube compatibility and optional cosmetics.
+ * This is a WebExtensions bootstrap, not the browser-independent filtering core.
  */
 (function (root, factory) {
   'use strict';
@@ -11,7 +11,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
 
   function createRuntime(browserApi, modules, defaultLists, options) {
     if (!browserApi || !browserApi.storage || !browserApi.storage.local) throw new TypeError('browser.storage.local is required');
@@ -24,11 +24,14 @@
     let cosmeticAdapter = null;
     let youtubePolicy = null;
     let started = false;
+    let storageLoaded = false;
+    let cosmeticStatus = 'not-started';
+    let cosmeticFailureCategory = null;
 
     async function start() {
       if (started) return snapshot();
       await storage.load(defaultLists || []);
-      const definitions = storage.getDefinitions();
+      storageLoaded = true;
       youtubePolicy = modules.youtube.createPolicy({ enabled: !(options && options.youtubeProtection === false) });
       const sharedManager = storage.getManagerFacade();
       requestAdapter = modules.webRequest.createAdapter(browserApi, modules.engine, [], {
@@ -42,18 +45,24 @@
         youtubePolicy = null;
         throw error;
       }
-      // Cosmetic filtering is an optional adapter capability. A GeckoView build
-      // without tabs.insertCSS must not disable network request filtering.
+
+      // Cosmetic filtering is optional and must not disable network filtering.
       if (modules.cosmetic && browserApi.tabs && typeof browserApi.tabs.insertCSS === 'function' && browserApi.tabs.onUpdated) {
         try {
           cosmeticAdapter = modules.cosmetic.createAdapter(browserApi, modules.engine, [], {
             ...(options && options.cosmetic || {}), manager: sharedManager
           });
           cosmeticAdapter.install();
+          cosmeticStatus = 'active';
+          cosmeticFailureCategory = null;
         } catch (_) {
           try { if (cosmeticAdapter) cosmeticAdapter.dispose(); } catch (_) {}
           cosmeticAdapter = null;
+          cosmeticStatus = 'failed';
+          cosmeticFailureCategory = 'cosmetic-install-error';
         }
+      } else {
+        cosmeticStatus = 'unavailable';
       }
       started = true;
       return snapshot();
@@ -64,16 +73,26 @@
       if (cosmeticAdapter) cosmeticAdapter.dispose();
       if (requestAdapter) requestAdapter.dispose();
       started = false;
+      if (cosmeticStatus === 'active') cosmeticStatus = 'stopped';
       return true;
     }
 
     function snapshot() {
+      const requestStats = requestAdapter ? requestAdapter.stats() : null;
       return Object.freeze({
         version: VERSION,
         started,
+        storageLoaded,
+        requestListenerInstalled: !!(requestStats && requestStats.listenerInstalled),
+        requestCallbackObserved: !!(requestStats && requestStats.callbackObserved),
+        // Listener registration/callback observation alone cannot prove live network interception.
+        interceptionVerified: false,
+        interceptionVerification: 'host-runtime-probe-required',
         storage: storage.snapshot(),
-        request: requestAdapter ? requestAdapter.stats() : null,
+        request: requestStats,
         cosmetic: cosmeticAdapter ? cosmeticAdapter.stats() : null,
+        cosmeticStatus,
+        cosmeticFailureCategory,
         youtube: youtubePolicy ? youtubePolicy.stats() : null
       });
     }
