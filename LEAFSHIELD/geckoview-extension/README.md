@@ -1,6 +1,6 @@
 # LeafShield GeckoView WebExtension host
 
-Status: host package scaffold only. It is not yet copied into an APK or installed in a running GeckoRuntime.
+Status: extension package plus a separate Kotlin installer source are present. The installer has not yet been wired into MiniBrowser or installed in a running GeckoRuntime.
 
 ## Design
 
@@ -16,7 +16,7 @@ The manifest requests:
 - `storage`
 - `<all_urls>`
 
-These permissions are required for this implementation's blocking request listener and broad request coverage. **Do not assume they are effective merely because the manifest parses.** A GeckoView 161 runtime test must verify listener registration and actual page-resource interception. If blocking listener registration fails, startup is marked failed and no protection claim is valid.
+These permissions are required for this implementation's blocking request listener and broad request coverage. **Do not assume they are effective merely because the manifest parses.** The current MiniBrowser build workflow pins GeckoView 162. A GeckoView 162 runtime test must verify listener registration and actual page-resource interception. If blocking listener registration fails, startup is marked failed and no protection claim is valid.
 
 ## Third-party context
 
@@ -49,25 +49,18 @@ Run `node --test LEAFSHIELD/tests/*.test.js` from the repository root. The test 
 
 **This is a mocked contract test, not a GeckoView test.** It proves the adapter's behavior against the expected API shape only. It cannot prove GeckoView 161 accepts the permission, dispatches real network requests, or honors cancellation.
 
-## Packaging into an Android APK
+## Separate Android installer source
 
-When a GeckoView host integration is approved, copy this directory's contents and the referenced `LEAFSHIELD/src/*.js` modules into one APK asset directory, preserving the relative paths expected by the manifest. The intended asset root is:
+`LEAFSHIELD/android-host/src/main/java/com/minibrowser/app/LeafShieldExtensionInstaller.kt` contains a standalone helper that accepts the app's existing `GeckoRuntime` and calls `getWebExtensionController().ensureBuiltIn(...)`. It does not create or shut down a runtime, modify an Activity, open a session, or change navigation. The caller must invoke it after creating the shared runtime and before the first navigation.
 
-`app/src/main/assets/leafshield/`
+A dedicated workflow, **LeafShield GeckoView Host Compile**, stages the extension under `app/src/main/assets/leafshield/` in an isolated temporary Android project and compiles the helper against the current MiniBrowser workflow's GeckoView 162 artifact. It does not build an APK and does not modify `MainActivity.kt`.
 
-Then use the already-created GeckoRuntime:
-
-```kotlin
-runtime.webExtensionController
-    .ensureBuiltIn("resource://android/assets/leafshield/", "leafshield-host@analytiq.local")
-```
-
-The exact property/method spelling must be compiled against the project's pinned GeckoView artifact. This document is not authorization to edit MiniBrowser's `MainActivity.kt`; that file remains untouched. The integration should be a separate Kotlin host class wired by a later, explicitly reviewed change.
+The future app integration should copy the extension package to `app/src/main/assets/leafshield/` and call the helper with the already-created GeckoRuntime. The success callback means installation completed; it is not proof that blocking permissions work or that live requests are intercepted. Do not wire it into the browser until the separate compile and device probes are successful.
 
 ## Not yet verified
 
-- GeckoView 161 acceptance of `webRequestBlocking` for this built-in extension.
-- GeckoView 161 request callback delivery for real page resources.
+- GeckoView 162 acceptance of `webRequestBlocking` for this built-in extension.
+- GeckoView 162 request callback delivery for real page resources.
 - Blocking effect on a controlled test resource.
 - Extension startup timing relative to first navigation.
 - Android persistence and restart behavior.
