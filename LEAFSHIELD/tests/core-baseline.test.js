@@ -350,6 +350,41 @@ test('host adapter records third-party resolver failures and fails open', () => 
 });
 
 
+test('portable repository serializes concurrent mutations without losing updates', async () => {
+  let persisted;
+  let releaseFirstWrite;
+  let firstWriteStarted;
+  const firstStarted = new Promise(resolve => { firstWriteStarted = resolve; });
+  const gate = new Promise(resolve => { releaseFirstWrite = resolve; });
+  let writes = 0;
+  const repository = repositoryModule.createRuleRepository({
+    async read() { return persisted; },
+    async write(payload) {
+      writes++;
+      if (writes === 1) {
+        firstWriteStarted();
+        await gate;
+      }
+      persisted = payload;
+    }
+  }, engine);
+  await repository.load([]);
+  const first = repository.replaceList({
+    id: 'first', name: 'First', enabled: true, source: 'BLOCK_DOMAIN first.example.test'
+  });
+  await firstStarted;
+  const second = repository.replaceList({
+    id: 'second', name: 'Second', enabled: true, source: 'BLOCK_DOMAIN second.example.test'
+  });
+  releaseFirstWrite();
+  await Promise.all([first, second]);
+  assert.equal(repository.snapshot().listCount, 2);
+  assert.deepEqual(repository.getDefinitions().map(item => item.id).sort(), ['first', 'second']);
+  assert.deepEqual(persisted.lists.map(item => item.id).sort(), ['first', 'second']);
+  assert.equal(repository.getManagerFacade().decide('https://first.example.test/a', 'script').action, 'block');
+  assert.equal(repository.getManagerFacade().decide('https://second.example.test/a', 'script').action, 'block');
+});
+
 test('GeckoView host package manifest is self-contained and declares blocking request permissions', () => {
   const extensionRoot = path.join(__dirname, '..', 'geckoview-extension');
   const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'manifest.json'), 'utf8'));
