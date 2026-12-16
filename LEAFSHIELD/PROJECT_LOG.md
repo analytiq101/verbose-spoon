@@ -1,0 +1,70 @@
+# LeafShield Project Log
+
+## Project direction
+
+LeafShield is the sole active development focus. GhostLeaf browser UI and browser-specific feature work are paused. The objective is a reusable, browser-independent filtering engine that can later be integrated into GhostLeaf or another GeckoView Android browser.
+
+## Non-negotiable constraints
+
+- Preserve the working MiniBrowser `MainActivity.kt` byte-for-byte; do not modify it.
+- Keep LeafShield core independent of GhostLeaf activities, UI, navigation, tab state, and browser-specific classes.
+- Use original, owned rule formats and rule-processing logic.
+- Do not add EasyList-style third-party filter-list dependencies or adblock-rust.
+- Do not report protection as active unless startup and filtering are verified at runtime.
+- Prefer complete files and batched, meaningful CI runs.
+
+## 2026-12-16 — Initial source audit
+
+### Repository checkpoint
+
+- Repository: `analytiq101/verbose-spoon`
+- Branch inspected: `minibrowser-standalone`
+- Source inspected: `.github/workflows/MiniBrowser.yml`
+- Workflow blob SHA at audit: `79339e15b291037ca523faa5174edb7a6238d0b5`
+- The workflow generates a temporary Android project and embeds the current GhostLeaf extension source as compressed Base64 payloads. The engine source is therefore not yet maintained as independently reviewable source files in the repository.
+
+### Existing engine modules identified
+
+- `ghostleaf-filter-engine.js`
+- `ghostleaf-list-storage.js`
+- `ghostleaf-webrequest-adapter.js`
+- `ghostleaf-cosmetic-runtime.js`
+- `ghostleaf-youtube-policy.js`
+- `ghostleaf-filter-runtime.js`
+- `ghostleaf-rule-registry.js`
+- `legacy-core-rules.js`
+- Extension entry points: `background.js`, `content.js`, and `manifest.json`
+
+### Findings
+
+1. Current build script extracts engine modules into a generated extension-assets directory during CI. They are not currently first-class, independently versioned LeafShield source files.
+2. The current integration has a browser-specific native-message handshake (`ghostleaf.filter.runtime`) and a GhostLeafActivity startup gate. This belongs in a GeckoView adapter/host layer, not in the reusable core.
+3. The current build script applies inline source transformations to the YouTube policy and filter engine during generation. These transformations need to be moved into reviewed source files so the canonical engine is not silently modified at build time.
+4. Existing legacy domain entries are derived from `lib/security/security_shield.dart:kTrackerDomains`. The workflow labels these as legacy data not individually re-reviewed. They must not be represented as a fully audited production rule corpus.
+5. Current CI checks JavaScript syntax and manifest script presence, but a successful APK build does not establish runtime filtering correctness.
+
+### Changes made
+
+- Added this project log only.
+- No LeafShield engine code changed in this audit step.
+- No MiniBrowser source or `MainActivity.kt` changed.
+- No APK build was triggered by this documentation-only commit.
+
+### Test status
+
+- Repository workflow source fetched and inspected: PASS.
+- Existing modules and integration handshake identified: PASS.
+- Standalone engine tests: NOT YET CREATED.
+- Runtime engine startup/filtering: NOT VERIFIED.
+- YouTube filtering: NOT VERIFIED as a LeafShield standalone capability.
+- Cross-browser adapter portability: NOT VERIFIED.
+
+## Next planned work
+
+1. Extract the compressed JavaScript modules from the workflow into canonical, reviewable `LEAFSHIELD/src/` files without changing their behavior.
+2. Add a standalone JavaScript test harness for rule parsing, matching, exceptions, request types, and failure handling.
+3. Separate browser-neutral filtering decisions from GeckoView/WebExtension APIs.
+4. Define a small adapter contract and a GeckoView adapter implementation.
+5. Run unit and integration tests before any browser integration is resumed.
+
+Every meaningful code change, test, failure, and verified checkpoint must be appended to this log.
