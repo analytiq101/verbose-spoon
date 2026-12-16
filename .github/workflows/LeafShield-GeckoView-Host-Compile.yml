@@ -6,6 +6,8 @@ on:
     paths:
       - 'LEAFSHIELD/android-host/**'
       - 'LEAFSHIELD/geckoview-extension/**'
+      - 'LEAFSHIELD/geckoview-probe-extension/**'
+      - 'LEAFSHIELD/android-host-probe/**'
       - '.github/workflows/LeafShield-GeckoView-Host-Compile.yml'
   workflow_dispatch:
 
@@ -56,8 +58,13 @@ jobs:
           set -euo pipefail
           mkdir -p host-check/app/src/main/java/com/minibrowser/app
           mkdir -p host-check/app/src/main/assets/leafshield
+          mkdir -p host-check/app/src/main/assets/leafshield-probe/src
           cp LEAFSHIELD/android-host/src/main/java/com/minibrowser/app/LeafShieldExtensionInstaller.kt host-check/app/src/main/java/com/minibrowser/app/
+          cp LEAFSHIELD/android-host-probe/src/main/java/com/minibrowser/app/LeafShieldRuntimeProbeActivity.kt host-check/app/src/main/java/com/minibrowser/app/
           cp -R LEAFSHIELD/geckoview-extension/. host-check/app/src/main/assets/leafshield/
+          cp LEAFSHIELD/geckoview-probe-extension/manifest.json host-check/app/src/main/assets/leafshield-probe/manifest.json
+          cp LEAFSHIELD/geckoview-probe-extension/background.js host-check/app/src/main/assets/leafshield-probe/background.js
+          cp LEAFSHIELD/src/*.js host-check/app/src/main/assets/leafshield-probe/src/
 
           cat > host-check/settings.gradle.kts <<'EOF'
           pluginManagement {
@@ -126,7 +133,15 @@ jobs:
 
           cat > host-check/app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-              <application android:label="LeafShield host compile check" />
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application android:label="LeafShield runtime probe compile check" android:usesCleartextTraffic="true">
+                  <activity android:name=".LeafShieldRuntimeProbeActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
           </manifest>
           EOF
 
@@ -148,7 +163,17 @@ jobs:
               raise SystemExit("Unexpected LeafShield extension ID")
           if "webRequestBlocking" not in manifest.get("permissions", []):
               raise SystemExit("Blocking permission declaration missing")
-          print("LeafShield APK asset fixture is complete; manifest paths and ID verified.")
+          probe = Path("app/src/main/assets/leafshield-probe")
+          probe_manifest = json.loads((probe / "manifest.json").read_text(encoding="utf-8"))
+          probe_scripts = probe_manifest.get("background", {}).get("scripts", [])
+          probe_missing = [item for item in probe_scripts if not (probe / item).is_file()]
+          if probe_missing:
+              raise SystemExit("Missing probe extension scripts: " + ", ".join(probe_missing))
+          if probe_manifest.get("browser_specific_settings", {}).get("gecko", {}).get("id") != "leafshield-probe@analytiq.local":
+              raise SystemExit("Unexpected probe extension ID")
+          if "webRequestBlocking" not in probe_manifest.get("permissions", []):
+              raise SystemExit("Probe blocking permission declaration missing")
+          print("Production and isolated probe extension assets are complete; manifest paths and IDs verified.")
           PY
 
       - name: Compile Kotlin host against pinned GeckoView
