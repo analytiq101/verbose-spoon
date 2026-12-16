@@ -41,6 +41,15 @@
     let manager = engineApi.createRuleManager({ maxLists, maxRules });
     let loaded = false;
     let revision = 0;
+    // Serialize the full read/modify/persist/activate cycle. Without this queue,
+    // overlapping mutations can each build from the same old Map and lose updates.
+    let operationTail = Promise.resolve();
+
+    function serialize(operation) {
+      const result = operationTail.then(operation, operation);
+      operationTail = result.then(() => undefined, () => undefined);
+      return result;
+    }
 
     function build(candidate) {
       if (candidate.size > maxLists) invalid(`List count exceeds ${maxLists}`);
@@ -62,7 +71,8 @@
       };
     }
 
-    async function load(defaultLists) {
+    function load(defaultLists) {
+      return serialize(async () => {
       const payload = await persistence.read();
       const candidate = new Map();
       if (payload !== undefined) {
@@ -88,6 +98,7 @@
       loaded = true;
       revision++;
       return snapshot();
+      });
     }
 
     async function commit(candidate) {
@@ -101,27 +112,33 @@
       return snapshot();
     }
 
-    async function replaceList(raw) {
-      const item = validateDefinition(raw);
-      const candidate = new Map(definitions);
-      candidate.set(item.id, item);
-      return commit(candidate);
+    function replaceList(raw) {
+      return serialize(async () => {
+        const item = validateDefinition(raw);
+        const candidate = new Map(definitions);
+        candidate.set(item.id, item);
+        return commit(candidate);
+      });
     }
 
-    async function setListEnabled(id, enabled) {
-      if (!definitions.has(id)) invalid(`Unknown rule-list id: ${id}`);
-      if (typeof enabled !== 'boolean') invalid('enabled must be boolean');
-      const current = definitions.get(id);
-      const candidate = new Map(definitions);
-      candidate.set(id, Object.freeze({ ...current, enabled }));
-      return commit(candidate);
+    function setListEnabled(id, enabled) {
+      return serialize(async () => {
+        if (!definitions.has(id)) invalid(`Unknown rule-list id: ${id}`);
+        if (typeof enabled !== 'boolean') invalid('enabled must be boolean');
+        const current = definitions.get(id);
+        const candidate = new Map(definitions);
+        candidate.set(id, Object.freeze({ ...current, enabled }));
+        return commit(candidate);
+      });
     }
 
-    async function removeList(id) {
-      if (!definitions.has(id)) return snapshot();
-      const candidate = new Map(definitions);
-      candidate.delete(id);
-      return commit(candidate);
+    function removeList(id) {
+      return serialize(async () => {
+        if (!definitions.has(id)) return snapshot();
+        const candidate = new Map(definitions);
+        candidate.delete(id);
+        return commit(candidate);
+      });
     }
 
     function snapshot() {
