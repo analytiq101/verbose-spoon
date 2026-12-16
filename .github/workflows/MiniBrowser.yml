@@ -960,7 +960,12 @@ jobs:
                                                   loadHome()
                                               }
                                               "failed" -> runOnUiThread {
-                                                  showGhostLeafFailure("The original filtering engine failed to start.")
+                                                  val detail = message.optString("error").ifBlank {
+                                                      message.optString("reason").ifBlank {
+                                                          message.optString("message").ifBlank { message.toString() }
+                                                      }
+                                                  }
+                                                  showGhostLeafFailure("The original filtering engine failed to start: $detail")
                                               }
                                           }
                                       }
