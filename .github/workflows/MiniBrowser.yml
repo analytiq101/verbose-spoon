@@ -52,7 +52,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p app/src/main/java/com/minibrowser/app
+          mkdir -p MiniBrowser/app/src/main/java/com/minibrowser/app
+          cd MiniBrowser
           cat > settings.gradle.kts <<'EOF'
           pluginManagement {
               repositories {
@@ -76,7 +77,6 @@ jobs:
           cat > build.gradle.kts <<'EOF'
           plugins {
               id("com.android.application") version "9.5.0" apply false
-              id("org.jetbrains.kotlin.android") version "2.4.21" apply false
           }
           EOF
 
@@ -85,15 +85,12 @@ jobs:
           org.gradle.workers.max=2
           org.gradle.parallel=false
           org.gradle.caching=true
-          android.builtInKotlin=false
-          android.newDsl=false
           kotlin.code.style=official
           EOF
 
           cat > app/build.gradle.kts <<'EOF'
           plugins {
               id("com.android.application")
-              id("org.jetbrains.kotlin.android")
           }
 
           android {
@@ -112,9 +109,6 @@ jobs:
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
                   targetCompatibility = JavaVersion.VERSION_17
-              }
-              kotlinOptions {
-                  jvmTarget = "17"
               }
               buildTypes {
                   getByName("debug") {
@@ -375,6 +369,7 @@ jobs:
           EOF
 
       - name: Verify MiniBrowser source and GeckoView choice bridge
+        working-directory: MiniBrowser
         shell: bash
         run: |
           set -euo pipefail
@@ -387,6 +382,7 @@ jobs:
           echo "MiniBrowser source and all three GeckoView choice modes verified."
 
       - name: Build ARM64 debug APK
+        working-directory: MiniBrowser
         shell: bash
         run: |
           set -euo pipefail
@@ -402,7 +398,7 @@ jobs:
         with:
           name: MiniBrowser-ARM64-debug
           path: |
-            output/MiniBrowser-ARM64-debug.apk
-            output/SHA256SUMS.txt
+            MiniBrowser/output/MiniBrowser-ARM64-debug.apk
+            MiniBrowser/output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
