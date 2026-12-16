@@ -378,6 +378,654 @@ jobs:
           }
           EOF
 
+      - name: Integrate GhostLeaf filtering and protected startup
+        working-directory: MiniBrowser
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p android/app/src/main/assets/ghostleaf lib/security
+          python3 - <<'GHOSTLEAF_SHIELD'
+          import base64, pathlib, zlib
+          pathlib.Path('lib/security/security_shield.dart').write_bytes(zlib.decompress(base64.b64decode((
+              'eNq1O2tz27aW3/MrkNluJd1atGU7jiPH8fSRtplJ02yd3ruzaa4GJCEJEUUyBGhJSf3f9zwAEpRkN+ns3juNAfDgvHBwHgCkl2VR'
+              'WdFLZWXHuuhdPHiQZNIY8Ure6Jm0ush/UIk28Fd8eiDEVOcyE3FRZEJmWbG6aMaubaXzmaiUNEWOw0mRG7sHT9/OtYlo9oF4Sx2e'
+              'JC5Fr/ducPHg9sGDw8NDcQ34MiVMUVeJEsVU2Kq2czEtKmjJZKEqMS+MNZF4M1diVVSLKeAUao0iGYGYRaaBB53bArpKxLXO7FDn'
+              '4ieVLIp/arUS/1Lx87VVOXIWEdnnOUiijFhKm8xpWlosJUzS1qhsKmSeCnWjqo0wdcyfIvGdrBTIPgNylYwzP8cg20ZVNzpRyJG0'
+              'REJmpiDeRQZTrAZSCvUFfFjRV9EsEjJ9XxsbJcVyIBB3qjIdqwoAs4149esbkkyl0QNW80voPeUleCYWb1g9PzgeLsVbWA+g+20K'
+              'fFtYhXwGA720qIHVJNPJIsqV7R2I3qwoQOdmk6c6oVVDDtoPMvXC+PFmJGIIHkfsMs3XIVh1U0VFNcNeVcca+C6r4r1KrIcp6xgU'
+              'oRPfL0qVrz1jiTQyU0uVatmS0Hmq1quVn2CWYMXMkKr8YFJpq4qtnkNqJVqybAjWNq5wOVsZlvJjkQ8B5wa0vWylASNceiyxTs1K'
+              'g7E0vOJKru1KxX5Cpt9r26I1c1hSO6+Kejb3IBaVG9kbbJ9ketqoBRa1zFQ4stEqS5eNTMtCotSh5o2cKtCuBe2CjTg4Xm5QjZ5u'
+              'GpXh4uWzIcjXoJN2buXMd+OsVgupW+yLap16SdVaZdIWjbKrLEkbk5GzRdO2spRpqw2ZNrrU6SOgnictgVQtYVk9iWJpqzTxvePi'
+              'cUMbJFHGgoyN4mVaFVnWMGPjeVGbwCQNLL5JYJkDs4w2cl4U7UCzQ5ppuHHAw23ANI04hO1syB1WqszkBtGy5Q+lB+ruGdDlEj7N'
+              'WpNsxnc2U4NhezMB15VKZJWCyEpWSWM2H2qZW7L4zggImTdS6mUF3jFLVzptoBIwQRsraVl3SKMdcjDzwr6X1VYPggQaiV6XMldZ'
+              'a0ezJTgv99X3gn1UZtrWLfm5AoPY1te0zjID1rRpLRuWD516u33lx42atWvTg2gFW3oTLQ1ZVp0sNkUl81lDCRxgCdsA9N1xE1lR'
+              'LPxAXg1T2EKtJooSfLL+CK7Wgyy0MUsFW7HldlUUZdX4DmMlK71d5lJWpkFBWmgE7tpcWQ6XEAHrSrVagy2jPwSbCSPUbA4BotmX'
+              '+qOOQxOZm8AC3YaYG7DwUsMu9SPLBShYmTJgMi1saOvXRaIhntMsg4inMlExqsvvsoaKBbcXCAy0hrtDUabzBfjtwK2W62j3A+gw'
+              'lyUMhi6kJaWB8UWINhxBpHENuxb25lCWegvcVhHiBgNvjSAZ4pLppPUdJio1rp8ygeVCeNoaBSsrZruD4I5gI0Iqk6a69S9ZvDUS'
+              'Awvxlnf5pYg1pAzSgn3FNUZdspayNNNsE+iyLKM2LeARHUHEysEd8MZbFCDjTWuUQKiGDeJlnGZ15XfXg3cXnGb9V425DNiBBANX'
+              'FacpkEVh5lTkkG1A8jQtMF0Tm6KGZASsPI3EL5geqVRAYFaQUhk0UKtv0OBdTnKttlMSaL5GOq+AFKYln8h7QgKSkltMMlMlFKma'
+              'IYzH1Fo1rZlMJ5wT+l4C7kXqWc7fpzHPpgRhZuY8ii2yf5NkCx7aeCp21bSsb2V6MpV2wp1lMlFNK/HIJ3MQmviF1lLzfkvAqJyo'
+              'OADRpPBIFnYCNkm2MnVjZrJYJdwsss0E0E08duzLvMgd5ASzIbRYimyAwKmqiieUwDkpq6CTvCebpNkTco+TmXSszzLeFwv3x6uQ'
+              't8Yk8aqUKfFzi3XBXYmmX9XXwBY4Dco3e7VdTkhq97dcTJxD4u50UqXcSqmF1qjyeglWg+HteT6DzSw+iRQ8+g/w30/FgQATuFEH'
+              'ArRQ2RICKjQBeA1VB1QMymfxHQwv8mkhtsbI7Fy5MlOQg8tYZTQoBCdygmqUgRsTZOMdFFHL1tjBCEgIbF3lovdD8613cScCkmV3'
+              '7nc47CDvmd2oYBfDtf9033RW257J8OG/X/0k+rDTK6ibgE6eqIFDdfsA/7v1JeK1SmqMvddzzEdJWexSXennVDwvlur3KsPqbm5t'
+              'acaHh6g9/G/GMfDijpkTTnV+xkIJZu/McvEKkkdIpXPIFcQPIPvQQJoDtdkUjFHMNTplqELRNYm8KUYFJBZG/FSDs+wZgYmHeH39'
+              'MmKM3xfLJYAYqj+HbB5QnMDOcmhhKtZkXIJhwQmftM02F2JZZ1a7KS++//bVq8Oy0jdQtTHmzvQ5VJIZzI83YkLzXuK0awcSid/z'
+              'RV6s8nZSpwacSp2JJCsMFoHb+gs874SQcC3dIeD8L8Y4V/5wcebT67TmXPWG872MkynLf6aFy0FoBrhz2soVjUqFfz3qoqT5oO+a'
+              'qLwvYsNOByw94ywv1lzicVHGo9JoiX/X6zXhBiNwQdDjThWxxpFPEgrmg4uoJOFaDP+tyc/VhskQPEmXf2RxiLEG8aIiOBqd00xD'
+              'mvlIM2P6uiSuZMWicFFLoYs4mNKIInraerw5CRYrzr9pvuV0mXghTlOiNyVpNGuVYEqamxC/hmDmtcfLao+JxxlRrolTXjNJWIxk'
+              'L0yQHOGonZdchJFMG5Jm7vHekAbKOcdIajPvWaBZmsPBbkFf1YyrSOKG5xLX9czj/Ui4tMvYOdrSTJqf0eplrBmOqqxf065wLDmi'
+              'co7VGNuGIw5RJjjJaRLRXzAX9G/MkCmXxWy7NP6RC1dvUYyXDTaO6V8uB2j+DcFZsrMZ4XrP6SZxcEPjGSc0PIv0OV16vJYorwj7'
+              'Delh+p54Ibwm5tqEyw8aJ71Z0n5GGlhwTsNSTj1eTXP0B95uBB1zKU31IVsxzVwQxg1bCMlUEjcp6cESv9nG4zWcs9BowluWU1/e'
+              'mVwYOo9ANAh7RhgNjS9p5COX56tGv5ozOcJIsiec6XESy/KSTJyg5LzLOcmZEr+kN0McqIrw3l7c6xV3HW7oDyN2GOARXUsmrgH+'
+              '0LXAa0bOi0BtyS2cwC3Awc4FGjr3UNyKZb6gJpPDSfwBkXML6HEDpr8vXcP5pSJiR4QMxJVvJblvsWvClq1aP7yM2Ilha94KwGrV'
+              'dl7HroaADsQv14m1jSHkKl/Zx1D7mLKwbRFcpSWUQe3pE9p1vYyzpmxZ6TWeuzRdpeK2rl5uzLwowwOpbheLoIDcHELLosZCKCAH'
+              'OXYCBS5FBlJzhghcFzMhE7lQgWfEUOE0XRV7sKmuVAx5UoMavQYU5ABCh0bN2YBwH9iykL3m1C8r6nQKiYhtjq7ySuVpW8BBBZOt'
+              'ZMMaFHeek1lG54fs3PBgKUqaEFopmVqotAqogt3xSl3NIImjHUxJUW78yWpeDHXpOyl+cLykmzwAMycRH23KVWfl1BpyOquohN4C'
+              'wACXe9ZZ1jpPMJfqagA16A9GswJPQCsVrXSeFqtWi7c+eRs2/+PzcMos9dQdPgef283sk8MkUzLvN0mmsT5fv5GVwN2MY7AF9LI/'
+              'iGzxslip6ntY4v6As1k9FX3DmbT5F2yAfu9tbyC+/lqYCFbNDb3rDQaEDCDr2BCx/ggKjyhT+czOxVCMHD6+BgGVKQKns+lfp/3e'
+              'f/YCgvT52aU42sV6dECTHfBqjkcC/ZCXCHnxJcme2Xt4un0QZPfmgvJ3UvyheI2nU8bdZLx4fXMqTKmyDJUpodKC1VKVkEmiSmtE'
+              'H6oGO5G2yAdjcTw6OXp8dHZ6cnIgjtaPpxHo42j0+HF0BP+H9uj4cTQSURSkpVQ1QvL47EpM6FjspZrJZINk/Qo25RbrscRlYRnx'
+              '6JCkb9VIXyNtni9LuxF//sngXv5n4nTghc4htQ/XB0pMREvMvH3nvhSV6DuyUPQwslbVRNAT24NY4AXTlbi56MCHhnW0DpcOLBQ4'
+              'gDlgnBtaBgRvVvJ4cCAqqLvXYzE6G3ikt0JlUMYx7kbOEdrrFq0vIDVqSZ1vU7oPRQsbiAxgl6QVXI8b8RRtfI+ucAEimab9m46N'
+              'svph99vvNpaC8SOwYwJmaYOlwg2uAeLoAv48DYHQ9GHwm2+6q4cQb/U7UNjxo0d7uLp9EEJGyAXA9kfi6VPRPxf/aPkC3eLu2kWB'
+              'PIFUFbH1N1l18/v0F0ifD8SfwvEeMroNt8Pin6KR4yL0AG95yjPQA+yQr1EbB6IZA2vbGTtvhmiE2u8aP+J2N10HT1yh+8/TfrPb'
+              'RTwQl8+cdPHbo3doIkdgH1tDo31jx4+3BsFtHh+ftoP9dvoR7oP47YiAzk6b3lPCM9g35+xJAwXd40ene6EeH4eYR2ch5pPR3ilP'
+              'jkPEo7Pzz4Ai/uHjcaMh4TvHg8+Yf37OPZ7y5Mn+KeeOiuPsnMm43pPBPZM81KNRSAf0vm/O8dHJjmzNlNHJ4OJO0znrms6nZlvG'
+              'ftM8vCQzdfZsq1qFzl1m2f9AhsgHkWBUlyJGb4fnNBggR0eDiOJdv79GwxRr4i+IK9sIWAxnt+vp1A2MmoGGlcD8W5ojWLwLTHPG'
+              '4yn8bywjyIeiNBAr5O54P3ddaRnbAfwHkRbj5xCysxJ0GWeqxeu32jrYGdT3e+N4S6QT138Sc/90a/4j3x/tspMVicyGNcSMV9++'
+              'AQJnpyDtk3g8Go8PT8//T5j6TDWvIIEZ8qEZsbKH9vEW7aNRl/aR34pA/GvkRQ38h13JXzx/86PAe/YiwQcxkLnOcrzCM7AHjlD8'
+              '45O/w0LaFT8+36UM1UCNlDhNJmppfA4UT44/h+LxHoyqxBtmPNA8s8WpsHWeqwxRHwPa0dketCfTLlpeN3ZjpLuje3TXleAEtwfo'
+              '62ifuYy2uGdpmuU/PoAw9ZlbJ9UGb9GHdLEF/gtoOjNxkEy3s/LTBB1lwNBUtY4UIRMv53noD8VnTUloigggp3vDqzav2fJ/rV7i'
+              'fsNDcZ86V3L1c1D/sC+cg/dzNZL/3vq5eZg79x/iawJYCZ0byrOR1c7YGHLKXV0qQgBZTuegHJx3JaFaEHgq3BJE4XrkKbAs6yHd'
+              'eVjbtJ9IHwyPVweRrErZ2+fy26zdYNbOhzxvHSqsPyO6o81dJ5M5/8XP/DyL+i0RN4XY773rppABs2awh5vbQLddxTVomFddwsK8'
+              'IMaU/TZN6fCkSa3nTWrtKCC4S6uviJwYh/ESin1YXYdmT0INZd3lbsnlqTgaAPTQ0YCVD1zszengDmN0L8x+rb5NQ0uc32eG89YG'
+              'HeGth2qRzGEHp7SDyQDSHTP5KgWN3sHTi/KlBrXK7G9ys7VwSHuP5ryqtplwNPEQicX5Ui722M5fsNCY4Zyj0WuRsQLCOhoPQvbX'
+              '0D6neopJZouqW7zw5dNLhoSc96I7gjl5d2g43K6cm2o1BAtrVLeJ+cbuUpSNZy/bWqkzN3pfgH5bcTytfddojUIZQ6c4bpb+L0lS'
+              '1beP7G2nEuZ/YS1+BP1JwJ4Us1wbiKl3XyYe0BvT8O0onjiCPdM46cZjtauCb6uNfyUKCaVa4+sqOl8Vw2ci6A723CFuXRturxEs'
+              'J/mAuy4NW3WWVF4G6rxPlcc7uuucTM2Dk6nwSLAsQE2bvaeAe94nqxuZ1eC42k/9T47Kh1pXsAi/V1pYWc2UhdZB9xvv1ivMZhcq'
+              '/a7Zxltg5Gs4ekAcXjzPccXSfUBzaX43qvpJGZBR0aln1w2YZK6WeFjYsBTx0F2nlS2cLZjdPmURPRkXtR3HEOEWbaS8+/01RJHw'
+              'DNSx4e7nPwPBVGZGQbD8jnWF7wTwKYASP7958xqn5YoOhnu7VB76VwAtmc8gkBf5cKVip7Gx+IobPS4lG7fK7wRaLeHAPu1BqVLh'
+              'wxBIgl4Vtnus99lC//7bS7GCoARpUKzSFF9CwdJDQqsBMJR8b+ZGfv9LVEBZi39MQKKCGjhfCkltx+UvpuNe1h/K1Fl5QKahs2P/'
+              '4DMaj/iwa/jhp+29FaQdd8IEixSCBXGWAyyg2p6645vukd8xhDKJ2OlC1ragF+kwP4WNnVh8C9fReseN/fWO2+Pj8BGk8E/GBGUF'
+              'qtrr8sLUy7+5CkoAfFQXXoHg7ync8D6HAilnox4ExY2RQrxKFT0I/L5YlkUO5tzPvagioV9E9CetXkGUhVIlRzC5ghUAKkN8cJS2'
+              '+X+bGu95BdgGlHxwf5JPR/P7X5xtnfaG5+Hl3cm6GyYL6FyN/KaWxQ3+XsOvyoftJ5L4GxBYqRt/gWLnCEbn5vHGqiGwPcQGVkMy'
+              'sVGDGClyYDeAq3lhJVZzlYObYzxz2HxgaDFmBchJ+MAHQxie3pcdRZg+jteVDg/NHtboA6XhB56QSmKfRNm5zIAvF3suX9oJLoH8'
+              'ujeIgNVK9UGxmKaXoQ9FM8PA37kQW6gSvbK/ed935wLU9ly78Ef1ATNC+NJeqF22+Ze705EURgH0qTiCMokQjnlW54ZMfRiElzQP'
+              'tzcTIgJ7QZbpigIxDLbrO/rqMpvLy87N064+XR9Wp+8v7lwMq5twf+C+sFOvXeDyo/hjJjcqzWv8sdYV9eh3W2Nynw2otHMGxZYf'
+              'pQUcs1C+6r9it+tGOTWDtfVTppWkB/wN3R/dgKPtv3fo3+Xg+BFf16MFF5ASn+JVQ1OXYGKYh7kniH5rROKXGrwqbAaXNWOScX3h'
+              'NGucPr9BlX1DOsGjne6GIYswCjGvMToETnP7zhiG3JVxeEl8990fmZEJq7bDQ39l3Dx3/Mr0wh1RO2/bFP0mIFaHt2h1tJM28TBd'
+              'bQdHOPW9OU2X3b35CKOkgnM3iXAf9+ALzNvbtePzwJszG7M349CIQxMe3FFO4+EM1FL9zvtdRX8OxCd/dewXln5B2GTZ/i0vg9/3'
+              'mveOx7h+/dwvbgiqebD6xQ9zPbbVatWC/RW6Ox7qbtlzo4DBVVgaXF35x7cXf+chc2fu7db6UBwiRLj4biHI1eC67K4WLM0ddA/E'
+              '/+8yUiWAuu/3dhYSEj+3utD81PvQG7MMt4O/s8QBpd1FJlJlhxpS+iyK21bgfoXLqrrTFrpnIwS9fXCEgxH9kC1RfQ4fgUKIsddN'
+              '1jPer6E94gcPt1Hsz9ftPdb4hdi37ZVV9puaPV+XYoKIOHkEBfJgv+r9m/BfoQs/IOau/Y9axpwlDi7uQugqIr1QLUL2kL1/96/G'
+              'b+Xw49Hwybu2OXz36ejgbHTrvwyu/ogG32Dv3afjg7OTWwAd/5F+Gh08uh1c4bzDq/9498f1PwZXX7nXWvs4xC+DC5/IunPhYYyv'
+              'EPKytnhAREJS+YpH9xycOckTrzCZBYMyhn6tTL9PFZCUwiC7dxPteOi8qJYy0x/V7xSBgAgL3sZYGjxw+/bLXEOIqese9pynsISX'
+              'DcmdQE4AO8HchxgfVRo6Y7G9l5jOEo9vWwuKproyln4OxRQCisudHdcmBZ+YnTZBXeJB9+C2104PzAoDZ0hjD0L60OsE5tZDa14E'
+              'FnIs7hU2iCEX7icf/wtmEp6U'          ))))
+          GHOSTLEAF_SHIELD
+          python3 - <<'GHOSTLEAF_CONTENT'
+          import base64, pathlib, zlib
+          pathlib.Path('android/app/src/main/assets/ghostleaf/content.js').write_bytes(zlib.decompress(base64.b64decode((
+          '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'
+          ))))
+          GHOSTLEAF_CONTENT
+          python3 - <<'GHOSTLEAF_MANIFEST'
+          import base64, pathlib, zlib
+          pathlib.Path('android/app/src/main/assets/ghostleaf/manifest.json').write_bytes(zlib.decompress(base64.b64decode((
+              'eNpdUk1PAjEQvfMrJj0SWAxHYoxiohf14MGLIZvSzi6F3bZ2ZiGG8N/tBwH10rTvTd+8N+1xBCB6aU2DxPUeAxlnxQLmk0RY2WM8'
+              'iOeNI35B2YCXLQI715HIFdcbYl7dFEwjqWA8n/HlYDqeGgs+mL1U3yCt/qVTwZsD3pigp14GjrTWU2cJXICAvWME5TRWRXsd3IEw'
+              '1ORRmcaompDZ2JZipyOIFtXOla3RqXmbnHfR+f1lV0nvBZzglAU9ht5QypAkPmNkNnt8RSLZRl0xgf/QU3D9o7OMlhObW34YPDxo'
+              'nUQidMD1O34NcaJ/T8vOqd1Z9FZ2XT2Eju7EqiSTatcGN9jk+yjKCIundbqHuk4JqNrmHtfyBKxKGFVs1b8uRxjgmNf80qw2WFQ3'
+              'zJ4Ws9l4Ni4WcsW2kGelrH3hwmBryWms2qmhz504vpm4VKRQTYi/Jqk0siPMzCmuq9Fp9AP7y8Z4'
+          ))))
+          GHOSTLEAF_MANIFEST
+          python3 - <<'GHOSTLEAF_BACKGROUND'
+          import base64, pathlib, zlib
+          pathlib.Path('android/app/src/main/assets/ghostleaf/background.js').write_bytes(zlib.decompress(base64.b64decode((
+              'eNqlGNtyGjn23V9xUpUN3RVoujHGGF+mnJlJxhVv4hqPax9sxyUaAVqaFisJCGPz73uO1E03N2dT6wesls79LlWmmoM2SsSmcnpw'
+              'UK/DtYxZAnqRxkMlUznVoPh/plwb6IvEcCXSwSmoacI1MMVhwFOumOE96Cs5BjPkINLaXKpRP5FzmMhExIvgIJYpUugmMh7x3h9S'
+              'Gw3nkPI53HLjffrj6+1f179ffnz6cP3118+///ZEG7fBmE08b+jD+QXcGmKMH4GR13LO1a9Mc8/3/dOD/jSNjZApCP3B0f/TCewp'
+              'Nr9TiQ/PBwBGLex/ACfKEGXIRLj78zoHDWg7ZWO+ziZQfJKwmHv1h+BtvQqVCvItaCWsyxNSiLADPUmE8SpBDtOXCryEGxghRHiK'
+              '/84yjCDh6cAMoQYRbr9/72cSAog+eGVjBUOmvQxJo0W5N/KDf0uRWj6+jz4yU5WillPuuC4PlhAzEw/Be0K6OUCfJZqf4ims7xws'
+              'yfefOZ+gC4WGOGFai77gClgiBin6dy5Q1E+kYsJZ/ws35OQb6190OfyTifQSHTETZhGMTED00LIri6I0qUwFBpf4G2Mn4QOGiFc3'
+              'syZZaKyhy/E/z9jLHoYlRzgMqHFQ9vGNEjOMt6vJrOnJ2HCjndnIZG/cBry8gFvlFn5zfg5Nf0Pl3H0M/eLA78PHKnSLzwg/4+Kz'
+              '8Xha2A2xkGhIvNwyKq8bx+7j4hwajSaurVO8HDKEd++QEZ62mm55ZpH8TcjWiTumj8ZRc+v8uLGiFLVWlA6jLcCTRkEoarVfPbfS'
+              'eXGhoFs2/Fex2m1aO9CTk21Qe+xlErSJbLY+8fcAu/OjqKCLltuEbYSHG5JnoNGhT2FdxM6EKe3ihmLSRY2LgHGeu2PKGK/+zXvo'
+              'PUfVw6X/EPxg+bZu09xG33gVYek0SYoAm7EE6xHyGGfJG/m2tn2Zjrtc+aWgcpABn3G18LyZLX0OKhD6KjV8wBVto5Yz8nnoVmcU'
+              'HEc+/JKz6mQSLG1JvyHFgaWUbS3A6oQVO8GcNRK4GAwNBkStKwwMlJxOtE10OTXw25dbwNqFlc9QhsLlzZUOts3ZKpmTypwVITfo'
+              'WhldGcqBYATYRSDSHv/+te9V/lHxbarWoi1LEt4GdFCCLpf2WCYo3nlGHAuZucpROnlRJnIO7gzCLWYrxzWRTBE2jqBzoUN+D5Ff'
+              'ovhm1txLa4iWRmro1SaWGTg7A0pCZIFVhrpa1uGi1nprwR6aITXWkA53IuW2L0saVqEQFn+sIO8BbYG/SJ8wl5mFMxWzNOh06gNK'
+              'N7hHZlklvYBt35DXXezs8VSns8dVQ5bMbGZkArvW2els9Ffep17tgMl4vxTrFQ5y6KCgZTxlg3uFGJUQo1cR/+ZKklRtbM3EvGjU'
+              'lmT2WfjdwZ/tMA3kSXXuCCF97MoejR2XSrGFQ/UDnK0SrxJW/KpjYfVfAvZ7nhlsRWfdVOWAdiDlntfeEij39A5Y8nS2reWYe97A'
+              '1p839W/3Ye2E1fqPWPKay7f1wNB0NSjNHTn17DOjYuc3R8QlUYpYVaw2/kZlFphdH3F8/GTxMtlcpGQU793efesRLi4uoF2FYuMd'
+              'Fb/VxvEmxHEG8ZiXw1sjqcrxLko1wOizg+tEyS6mEiYETihUuqq4ZScNnBHtqIPzbtoDPeGxYEmN5uYemkGkjFTQazOKnaH/pyn0'
+              '/x9ByZlD2/EqK9kr5Mpsc4iuDJiaMLuJ2N4K7MWu3G9PjnGAe0lY+oKNgasUD3ChGGr/QjQeLBE/9/5w19BpZVkv0Oc266lNlQ46'
+              'q4MNIvtr77CkbqnKrs+DeLBTkB38shmwxFBMSgyxqRUW//Zw//Lw+LY+sGYv13sxWVcAMLw+MpHg/Cw13Ymwf45ZQu0Tv8rtFwPG'
+              'kkEEmoFrmCuTHMTrdPr412FBN4iDnh+sGIpJUdSP/PU5YeYmIDsciMn90aP7/k6kipvFTrtt5B9q5ee3iFzIL5d/4ag650lSG6Vy'
+              'ju1f8b74jvMrynrSxVZx0rIJYqPJpscGRIQwzXZQsjimTqv5LyT52VI8J7HDXOwwdKMx7kWFKiddt5eZoVGF1h4znG4yskl5p/lP'
+              '8aGum8OFUeH5NYp7MmFdPf8nTJ8b/S615QavYb0qGlZOuiweVeHu+hI/RTqqWWNXQWNMubV1wXiaGLxo4fhVDpzdwYI1YS2qjl+P'
+              'qmNnjmhf9pdJ7fPMT1iCjNDjGEixfWJwURbL8QSLbldgKi3s5XHF3nOefUc+5HRXyPwZh+F2otIuUjzeiY2HK2ze3oWNu4gdhT9G'
+              'j3egl7QqeY9g14mWQ7WBIWgvUS5WN7Tc5kHwSK1xSN3NSJwCgW71g3TMU6NfZVHOhrDXbe9QQMZTomPbn2OFcMjusLGPcuNVM7SM'
+              'bIKZpilPdhI4xDq2qX34ivbrAhI22WK3ZcPsSr4K36gKzR+Fb8FJ6JipXk2myYKuqMin1dwdFqWY7O+Myb5Fbxc5fFCq2quHi51v'
+              'O47IEqecrpJzjXdGnHGyKSSQ6Qf7vpJ/s17vWmhDr3ceEvR63GDf0lbT57z+0JtOra/o9cbFZ8pmYsCyKQdn6bSXoOe6C/jE45Gs'
+              'aKq0YkaTEb3v4OykpX0SxHag3HsOgzlTKU5aQc4ke3CcdhXXcqpiTi+ONIzkz4Uw5IpXi/chvqC3JARiaIGNIQ2ZqBk6UAdrlyjk'
+              'cFswwA6QqRuYxYTb6bdCHJ+srhWKhG0AlLB0vjHk5eBTnOBOyy7b4o0Fd+uhsoyNd5Rn0i/mSce6FJ3dgeeldXsVf54BwTReWSpn'
+              'LEme6OOi8ujO7ivWZmjeyuMBCvJfx1SWvA=='
+          ))))
+          GHOSTLEAF_BACKGROUND
+          python3 - <<'GHOSTLEAF_ENGINE'
+          import base64, hashlib, json, pathlib, re, zlib
+          root = pathlib.Path('android/app/src/main/assets/ghostleaf')
+          modules = {
+            'ghostleaf-filter-engine.js': (
+              'eNrVO+1y3DaS//0UcKIyyYhDSU7iqx1l7LVl+eKKbOVs67buNIoEkRgNIw7BBUBJY2mu9h12n3Cf5KobAAmQHMnx1VXdpSoeEt1o'
+              'dDf6C01o67tH5Dvyr3Mu1QGjM3Io8ou8pAV5kxeKCbJfXuQlI//82z/IdvIvyTZgvy0zVrEyY6UqloTWas4Fy2JiR9PlaCYYIxUV'
+              'komY5GXGblhGFlSlcyYILTNS5FKRBS3pBRMJEH3PiZrnIhtVVKglmenl5bJU9Ca2rzBLxqRk6pqLS5LSopAxYVe0iAkXJFuWdJGn'
+              'JOUZQ6J7vFqK/GKuSJhG5On202eOqCkvlcjPa8WFTMjLoiCIKolgkokrlpG6LJiUhBLJKiqoYkCzEvx3lipS5CkrU0ZySWRdVUXO'
+              'MnK+JGrOGhR+XWrpth6Fs7pMVc5LEgrOVUxmNFVcLCNy+4iQoJaMSCXyVAW7jwiwJhWhVU4mFjGMAJDPSKiWFeMzsuBZXTAymUxI'
+              'wM9hvYA8eWKGE3ZTcaFk1HknE6BqKQEnEYF/k0Ytet/NthvsVWQXvSj4OS0+zXNJHsPCdZmxWV6yLCAvXOAYNlPGpJV6SNBG0n/f'
+              '//Dx7eF7MiEBWpmjhA/7Hw+PPuztn376j1/3P5IJKdk1+chUePyIEEKCBc3L05mgCxbEJJD1ufOilgWTc8YUvqUir/ApX9AL1jxI'
+              'DTYqjDVV/XYq63PB/loziSg3i2KuVOWMXLNzydNLTaHKywv4PWc05SU8pbI6FQwUb+kuWJZTAM14aSmcLmiZz9o1TjOV4aMs9NB5'
+              'AT+/S01UViytC6ryK5SBqzkTwSNCTiJHaUcH+6e/vH3/ekBhrw4O9345fX347uXb90Dg5cHB4V+cdw3/sP9vR/sfP7UIzYCm8vPb'
+              '1/un+wf77/bfO0h2oMPO6/03L48OPp0evH339hOwdIjqTSBKfGbhLVnQm4+8Finbm1Mhx+QH8h3Z2X5qf2JA+FAXTI7Jzjb8hyMH'
+              'EA3G5NkPZBWhMTXWNqN5ES6YlPSCxaTIS6bNzzLEhODCqGYfnkPAIS/I2QH8btzC62pMNm4NkdUZGRPzjIIRTSMp6QLcJGj8B9hE'
+              'koGLVmhvwp+7O1LWRaHBai74tUaCgZUnRkpLXuYpLX7mUoVXtKg70jjhAKHaKcG/yosAFnqsh+/uNDwpWHmh5uQ5efrj9zC6dTyV'
+              '063p9MW3fx6T76bH05OTrUQxu1oUaVUGb8srWuQZASkDw4MWoGAKR404Yklu8d1o9+jDQXgGXiPHW1sbt0h1dRYlgAK6SxQ/4NdM'
+              '7FHJwigRrCpoysKtabKxFZMgiHbJSm8cJA8SnkbkVvN05vIEW2VoW+7MPFDRY2To7g5Rk7xMizpjMgzGQdSMSkWFkn/J1TwMjp1x'
+              'VmZmNEkCq4+zoxJiPheKrV2/XX3rt2M6+rw9+lMyOtncMPqFWc7qVZGrMEiCKJF8wcIQsmBEJs/JY3gCPPht9+/Z982Yy/lIc47j'
+              'LeejIIqsyZAv0x7iag0KpmpRNpvsm6jil6zMP7NQov8OORuiQOY5PmlNBgfBcYJ27K81V+AlrXfAKJMprViGmbCQrAXQFGKgPz7j'
+              'goQAhMy5vUty8hPRnBnV7ZJ8c7PVheYwnZOJQTvODZN678ziYHSa480JSee7PaZaZpSo2S7WFnkJTyuHmhbwyRNcEDx1Og2AdEvt'
+              'wdkt63rQUDKwvgYxBBWSeew3EJ/rZrhZ34y4XFjWv8H4Yt6+Cb4BOezyoKEvUsjWVBp3SOdRVzRNoVG9TKpazkN8jnZdA+paQrPE'
+              'Sove2bsOZyvH1J0tB+mMVnUIPCoVE4u8pODzCMl0UA16Hm85H+Db9SgN7vsU1s2HFTxLPU8O+RXXGG06TQWjioWw+ZHjDo4XEj4z'
+              'q3ZdgELARlCC5frhLAwmQeT6AlXkJ7JjI+D+TcVS0MElW05MarrgimzcIpVOJLHLXLJls46ECjrcjglVkZ8G/Dk6hfmzqCKbZMdj'
+              'T6e6hr1FpZZmKmhh4/aSLXtMwTyjvEpwxSGXJnMqD6/LXwWvmFDLBA4ZodF1DAI0SeB1XRV5ShUzWzFes4qZfHzJlidkopkaCLAG'
+              'rW8PGKipYh9ZweAsEErz0C8GHlsQmK99brPGjztPrTlbYmRRS0XOGdn559/+/uPOU5LOqaCpYkL2DXvr+Hb10/PdP0+n0xrKsBH8'
+              '7MxszWAXjHRp8RsdfX45+s/t0Z9OpzL5FsuL6TdBGI3j55v/dffbxnRr1JvaupukMwanutxkqka0dRwaPVq8NY6FdaSTrha5kgP1'
+              'lEbwCirLGlCwcKs9xW6UdRdttgt682qpmMSyDxaBwK+fEr/eBW35JXIHod0AL5eR580i1iRd1thNylgmoYg1WKtWdZqTM49jAZpx'
+              '8rQeBQXLJj+2Fdpv0/rN/ps3ukozBczWVLyYlltRNxlDRDEJGR9/0lTbnAyj/bws6LUpmuUxopwkSuSL0Pd7wLq7A2SvFPpWl0Ld'
+              '4a0tqOK6Ga5TqTRVjaDXpn/hxRsTzPIScrYJ0Ymc5zMV4qKgEcWPqqob0ZDh9nQGsSYEMk5heVny6xL3AuMJrAEUQwYRLQoguvQZ'
+              'ArqaHbBX74gHs1uQd9rrZlwjiLEuMP0m3GtOVgQOv7lgkrAbmkL7h5cMS8NBtoi2KZ0Bu4c+IBib+tM/6Wg+jrdPXJra1cftCFlF'
+              'zUI207sljE6RsJ2DCXWIWz0rl/sFW7ASUiIw6VTSzQm3N4kWBb9m2S9sCSu2JF605+/AnJ4CG6GCk4iMB+AVVfNRJdgsv2lewWJp'
+              'XkLICyBESQ0RahmcOMw4GR9yLZ/Z4uCSLSWkMRlF2godhrUZOpnNWmEvrw0pDakB5USfadYYDAAnZ/fpXWA/i9xnGc0yD1iGz12z'
+              'G67Bu4y3iWsN8xZhnQDa0Bs6Osv7SdtbaJhKz4o1jzDz2DOKE18QR5QOnh/6dEQcQhuqEBwMneaQFrnO1ZxsYRP3nEHduIDDda9y'
+              'GNaS0ROQ/lVTngzx405ZrddG4xOD+hhEdDsgzzxJLQ40dBXnpODYzntQjj07z5OkXfEhWRL05q4ASB4hhq5+sY2COIiSBa3C8Aqb'
+              'BFcmL/pldIdjnSwbulYTkCPbQd190FQf+71XjBJXkVOhmVTFTMEBFNZqbFB0jF+DouuvAEZ0fBk+IrQEnWlYtM1yIXVLvAvB7wxB'
+              'u/kAsHUczoKqUyN9qTSPu2b95Al53DeRZlTvrIOEevCDT4nVm+MXk5h4tjVBPoHSurC0ejgPA8DJo498hcrWX8KhKhaL6eH6FUGR'
+              'VzOnvC6Vnm2qUzakYu9U1OdWRv3KHlLCO/y8JEPTn/8ZswRM+BnT0q1L1cHBusiioTe0sDbznyUbtxZpdRatO1voqVA2HonCrolN'
+              'Ua9yrEXh9EcNtlvL1aLQJ9KUF9pooYc6RnMehsl1wOt7IBI6oEYlbs/IDN3CJJuIYf4Xd221pepJ8IRt8k18lYyKdG5T9Mpr7Lqs'
+              'oBn4Opb1bJbfMGmap24zpKDnrIBY2WmneucbJutCOQecoW6hJuR3C/VE7T0GrtsQeZT8zvMSV/IPoXpK30xolr2q4YtRiFavlavN'
+              '1AoEDJ0jDhSSgJVcMNMwdrrKGgW01iAfn5ijVCLNhNgAm3a4ftWi4KJ9Fi8ofFJy+fNVPeM1nns8LWqQ3iCoOv2t6h7sBsTTEzwn'
+              'sBI6C2CJyGekBdVl1pGmE0AQpS+l8XKIS03gqAsWW0Dz8GlZsRgPjOxGuY0CN3Lfuuc7gwuxxDQTzEiCSeXXNhOdc14wWrZO6LSy'
+              'e1lt0uYu7CEP04Sm5peTa5PkGnJIYYjeqqsHP/Vp3eGwW4N2cKMhyh5NP3W6VJvPOD3c+6l2Uq8uexpiH7HVEzp7j6dv/ZW1W18N'
+              'rWN7u6ah3vmghx1a/XHd9HIOhU6UnovZTsxLIegyySX+die8IN4AGff7WxbXjYIZh0/mrwqeXkqThN7RKhzAeQknxLU4RkX3EzJI'
+              '91Oa5xlbC2T65DZEoRt9bHAQrkKdnV/TIImcoOwqR0flxAnQ1pPwlDZAttNc6ZLVMvxxsv4XeZeutwdfy+89hL+WY+92gEsXt/pr'
+              'GR0i6JnHOsIrYyrWDTOW5hkzddf9gb5jyLaZ1Cn0/H6khkXDFewtfn+CpkqAHZgA1qcSB+r2q/KIi5FpfI9qUQR4xcHrN1X48eG8'
+              'YK99ZzXpu2NyJnI6RYT5qDNIxpQ/XyGCXnYE1T32jgK9EQfYoBle7Hj7RN+P6IqI98Xy8qIrWtc4XdkSfVMsDAUeYYey/EMp3tOP'
+              'z8PX68WstEYx/ioPKkRrr7fZTRhYt9md+V8szTkQdqXBAZaN9LqDopg1HpSlyR/+5g7K8r+1uXqx/7k62pthfX3oNQbU8YdNqeQj'
+              'S3QE67SxoRvnUi4XTOWp7UHKsKIXzDmZ2s2A4W5os6hebIPBNQo6PulGKN1gdm6gmS3uxGygafYXW1pmc9umbIeuHmfuEaQF4Z0A'
+              'u14zcaBIMLyYhNTy0P0mYvvk2P3ymrwRFpGw5ADMb2ohEs2yDtKuh6Klag8zQ3irTp9mcCcsKd8q4Fi5oDfQwHhlj1/bvROc7sXw'
+              'GTn2Y8pgOuk4qYUanXrb7HRondXMOZDPzEEQP43LMIp6nL6Dkn9Bb0IPYI+31nXdo4mxCEWV7N84fNR2xfagKTUmbrcrtiavLy7D'
+              'egar+VaTJImrIP15JYpJM24ShjPuKW0A0J+BinQHPJUawEmUyPwzszx7+tHq8DsT3UBzxYTESGMu4cZrtaKVGZvyKe6Hl5hcMGXu'
+              'aYbai/FksorWHYV07MZb4PaORaevo5uO6zawe3HU3ol58sQ+/tFv7Y4ejSTDNB/qfDp0zD3VYToIHKaDIG8LwYfxDnz/tASglC+q'
+              'vMDI6J00m9AMSIJd5bDh2v27CQMJ7NEyw49XYWqf/ONUM4ymR547HWFk2ray4cV0fdvbCB3c1VkT3/TFQEWLD+b8u92pGZi46MR9'
+              'J5iwEhqt0G1puGvjSSeoI27CSqhFs/51AOKysTnRpBPXGXY7H84b7Ofd7rjVxR5fnMNNeZ2B1isFJzlKIUZsnRggCLTM9Pr2xse9'
+              '3dfT15QIpnULOxHmWUzsvZgFUzSjivr7btpZeda/aNxccj2xl11PRye32/Gz71f2ymveXHMI0DDyzLt89OwHAplWpFQyMAX4kBiT'
+              'LL/IMehw+Bf+3kDIlMM3WS7IfFnNWSmDToWAdUzWFDRDF378CSW061qXQhdrUACIDVXQTzd6whg0t8eNxvCPMMyzvh7+gpiukjcc'
+              'tRfgdra34SIA0DIm6ZOzf/FhpxskfTa2PUTyoo8wJloW7LDmGfSMvHcHEfuGOvbLsdXgKhpQVPO3Ib1oAdDWmZs4daNaIk2Aaim1'
+              'hbAOTJubndJYlrSSc97Uc10blkyBPe1rWUJHjZ3GrJYdirW8f+MGgHDTIc8c53OM3qqq07jV9myB1p4b+B+wM3MXuRZCXz1BuzMb'
+              '9UW2mCSJmd0o4P/JDgq24Fc2CN2/aWsofrknZ6xgirlK/b9s2g28UcpwGdcki145134CNky0IyCHKfS0lt1C0t4O/9BWg1bGpKkQ'
+              'fVpy3GFL969ngi9MHLIJOSYhpjEsEvsxdWwybhtd9Ts8OzHSy+Je3dpP2OAJUcsulrKORPhuk6m/Gfcq3MmflrgfjuIG0Zq4HdFl'
+              '9Bg/9sYY453u4+R5y5tpVw6gxY3xdSpxTdUn0+8GAErDtbE0p95E+decGprDgn9H5B4D8BEj/ERss3PsVSxx/3AQu1/4kT34/78B'
+              'x5uhDg=='
+            ),
+            'ghostleaf-list-storage.js': (
+              'eNq9WP9u2zgS/j9PMQGKWmodxdkr9u4cKIugTRfFtdfFJrvAYdHb0tLI5kYivSQVx7UN3EPcE96THEiRFGXJ2aDd3QKpbXI4P76Z'
+              '+TjS6bMjeAbfLrhUb5EU8L4oSsoQvq9LPHlLpYJrxQWZI/zvP/+FSfLXZKIP3AjCJMkU5YyUsBJkuUQBBRcwE3wlUSSyOZaUPCPl'
+              'OTAODNWKi1vgArKS1zlcfvdGJkfw7PQoKmpmlEEkOFdjKEimuFjHsDkCGNUSQSpBMzU6PwLIOJMKyJJC6gSjWG/QAiK1XiIvoOJ5'
+              'XSKkaQojPvsFMzWCp0/tcoL3Sy6UjPd+Q6q1Ok3akxj0/4nHRyPiALHCu9jZnJd8RsqbBZVwrO3WLMeCMsxH8E24OQW1oHIMbdBD'
+              'cfpAf7z6/vrN+39CCiODf4DBq6vXlz+8vfn5H1f/0ttz7WaJpEi4oHPKSPmalgqF9lomd2eNVm+WsjtS0jyqUEoyx8YJpxqF4AJS'
+              'YLiCK/3di50bKbOfMFJpIEYeIAuOOTFqJNVC8FUjrxd2HR+MB0ThK40U1UsRVVg5X3QejvUCbLdgYTY/j8PEbrdwKQRZJ1Saz0ZF'
+              '7AMcmWoudTUjU2INVS0VzBAIA6vDRhVUkNaR0LyxpLPC5sbS8em/fyInnyYnf/9gP5OfTz5sJuOv/7J7cpoolCqyZ0MX3jRfQHhX'
+              'aH7IquS1yLBjudX0sQ3mycYa2oE94gJTeK8+HtCOjMxKtIHNOC+RsN/U7w45A/bcIRumLnrI+a1ECVpFsV5s10pkc7WACzibTAJ3'
+              '+sBp6WngnHNCoKoFg/cmo0khED9htAGaT10yx/asNzp2gU072IwtntNOPnZxv34zgUShrfrLnCwVishy36VAog3MKcPLJR0DX+oz'
+              'slPcgWxQ48FqMkfVQOmMjg4Iyp6gs+SaUDfzzXrZtGc0uhxm65OMV0ui6KxEINovKkHgrzUV6Et210bgAwzc8mtJA5CuqXeEkTmK'
+              'nouDrrU3UqNKXxb7fgRsdYtrSB2+mujt10RvbLchUZ4Hxypyb7hx+Kzf3W7h6xd75264IuW1KYyXCyIOq+gJbrfwN3gGZ5OvXtiP'
+              'PdUarMP6mt3tVrfJZDJpzpaoIPcUKi1vvyPLKG4FKpuA9KH0RBuPyrh1ZheoKTnJMTd3bymxXRd4R6XuiRQmNjm+TWY1LfMoIyw3'
+              'bN/Wpa4gv5xI+gnhwjsQsIAZRTJeMwV4nyHmEp5snJxngMaRzOZj4hYbZBneq3dfDgGYMSdqdJq7iBfQhnBHyhplFLchgnXoeRqy'
+              'iaW7cy9kkDCCF0P1FVwlL3k102NFQImWoUpaUQdQ26v6XxB8InBZkgx1gJEnxsC1MWweyZMBKDv7aUk4sOcIw3wQuWZZWxdLFFK7'
+              'MVAZDcBLstb1BmkAp8wWWJEf9VHOpnA29jtNUv1Om2M7Q7WSGjU5tWNDIXgV9VM4BjuLpBcQbSBJEpPuXRy7mF3wZEWo2ufiaAM/'
+              '3eL6w9QHsYsfwkKLRDkWpC6VLf8uFlq/aby+uTmq6BbX8fkB8OzRp0/tN+NYV9jH3yePpjidNs3ffrQNy9zcBk6qvQvCc+HIZteT'
+              'TjqN1JmZFrojnZM2iet0F7Sdcd2E2fZFThSBBZF60quZrJd6zsdcP4NUpCy4qDC39RR2y85/C3pdkBW04VhHOn4EnJAOTbaCrAIj'
+              '++S3IHJgcPz4ql6WNNN5kfvR6cmmPwZZX1pSxb02Hwh0B1hKNA51Ye/UYxhtH5jh0v0TcLGG/xhgHrhC9i+1oWZJw2bR/de97GLb'
+              'y30edMq6t7rfd9vtnd5jXGhvaiVqf8Jd08+fn3cpWzKylAuuogdZKuNVRdWhq/y4MTn46GX5yj9CWO9mWHChVxVpBsLzz4D89BS+'
+              'ayCEggqpEnjjZ2MQqDlHjkEtECg7qbDiYg369cUdegQFVoQyCTXLFoTNMU865P7HZOgLkxHe5LqJ9i6Mx3XcYfoPImulH9E+NoZe'
+              'qTwUikTDHFfNYBFpnXbI2KuwwKmGGjqs8AO7ZXzF+lwQ0kDwtPobD8OjA8+9+1Wa1UIgU5CG1WBuZZr/PkDn496DbZIk1q7HSg8n'
+              'X5IFgRW/s5Pho4A/UK6fH2yOJSoMYXtUHG0deU+898PvBTzV37lxsT8kGoZqf7tu7Y6RL/VTybSTeE3tvVmzaz+YPMOTQ7PnIcfh'
+              'S15tmIeK6cATSXsFxnG8P1pPHZ0lLc7upuwm5EHQNbBjnx3PYW6pywWtoKtNtzJHx6dT/Q41vXDe9QVek4zk6MQOIZpjRo1ULcqx'
+              'mV/HupD127RQfdLIDUm1gGVcVqhodo0l6nfUslHb0dOTMRKtDgfyXnhD4AchtzwvhwP+/NoLH4K8SefNUVsGpggOvI9zbRa+lBkP'
+              'vkgzyvTf/wG1bNkE'
+            ),
+            'ghostleaf-webrequest-adapter.js': (
+              'eNqdV19v2zYQf/enuAJDJLeq3LcBztwia4OgQLYVTYY9FEVKi2ebK02qJBXXSw3sQ+wT7pMMR5ESpTjttofEEnn83d3v/vA0ezyB'
+              'x3Cx0dZdIlvBb7h8i58atA7OOKsdGvj7z7/gWfl9+YwkX2qlsHIW3AZBKI41Ko7KgWkkwpYptkYDTgMjqPPPDpUVWlnYJcBvXpeE'
+              '9doBRymWaJhDuQeu0YLSDgzWklXYm5VZsFgzkgOpKyafKnQ7bT5CraWo9gQ3m+SrRlVOaAW50doVsGKV02Y/hbsJQNZYBOuMqFx2'
+              'OgGotLIOWC1gEQXzKW2IFeRuX6NewVZzcmuxWECml79j5TI4OQnLJX6utXF2OnqHBaFGJLJkCvS/7NzpSY4chyOHadS8lnrJ5PVG'
+              'WHhE2hvFcSUU8gxepJtzcBthC+hdP+btBHqByiBzGBTnuyRIZ7UoANVaKPSPUlj3irQKOmgL0LV/aDW07j0aAcCXLzBeK5PYf327'
+              '1OpHXGmD4T1qAnAbo3egcAfX+xrPjdEmzx4+CMJCo9gtE5ItJWY+sACH3u7OTzIpkN6tlS1JbxuJP4WU9lGIJGbfMKyvp5WQFN8W'
+              '+dtWnRnD9qWw/jcfBWA6Pa6NzPTBsrBtrIMlAlPACIJUePQ222N9LmIoKZvDYxk3X9xbmX+NmTx44e2PJ3pOw0rJsRIc79F41KEz'
+              'qPS2Zk4sJYLdMIN82F+EBYOfGmGQRxJbBy2igoXHu0IXTVtpA3krQDSBXo1zu4+nd8NL9T7Qayl4azwVlVpn422rG1PhQKQHfSBN'
+              'zlm1aR3zChUit9AeBsGBKQ4BdiVQcht9jSnTWks+lxtm82DmA2ny4VVTS1FRC+1UzuG7u3Dq8KED94CM8w4wbsRYhv58KayLMkXK'
+              'QpE4rtgW5wOmaKVtqZHKF8nGPLJddBCoqFr4ECUstkBLrSUy1SHFzTk402DkrCs3/yPRgVDWMelhYMWkxdNua90ww/3GszTBTNtf'
+              'Lmh3WEbBuFg7Q8FB1icVNpCag2qkTLWRM6h8wfYNnqNjQiYp68w+IdwncJBJkjSslI2RoyQ16Bqj4O5w2mEMfKUUggVcefmovSRY'
+              'gs+026DJpqXTl3qH5iWzmE/HUFt0G83vo4R1wrk4v/Yov9b1fZTZDH7GWzQ+NKztBhYqpiqUoNitWLNwR60M26ItYItcsIKGkCtd'
+              'fURH15e/wW2RotZCrW0BL6/e0NRB13cB2oB1zOHTasOo761nSqunF+fXkRFbjtyrjXZYOeTElU0a0Ltsy4S68UZlBWS2WfYv3kR6'
+              'CKNF93Rjm2VQRYs7XFrvA72QwfRb2fqmtTh7nxBF0Q+k+igTq0Tv0ELfLpLwTo9mgR9fkgRN+1n0PJTJK6wEXeewGFRIl6unyUGC'
+              'HR87ORkjlaxNd186TEq9y4b6IZ548uR0sHzEk75hpk+tB7w3fXhX5UnJFGkxFHBHU5fhb5hx+3lXWv1a12sSe/gxx5ZSVx+pIdyF'
+              'ZG47FhxgnjhwgIq5agP5TUrBbAZnYb6gCwOpy7cDAM3QlWF246f0pdE7iyaz0QeoRY1SKCwnD3LWsnQI00PXfELDzIf3ZddGuzRK'
+              'minAv5/36Na5DD0v74yLXbAv3DtojLRzeJf9wKS8oZfn2Xs49BLvWmqpWN6HxS4kadcntuN6sL1fOoy858LWmhrTcFr4hvvJ98R/'
+              'YMLgVt9iJOPB8TOdLO5PxSOQ4+NnXxL/27w8hugoxwM2HiI5rP/iG2C5Moh/YH43HDyKIXh8DWHpdu3rqHxOn0OL5701UYb6u427'
+              'I53d1X+YRvENU1xG3+ddQk76scJ7cdyH4ReXl6e/fwA0L/sI'
+            ),
+            'ghostleaf-cosmetic-runtime.js': (
+              'eNq9V9tu20YQffdXjIEgIm2ZsoMWLWQwhuGkhYsECeIEfWjaekWOxE2pXXZnKNu1BPQj+oX9kmKXXN4ku2kL9MEWOZczl53LcnKw'
+              'BwfwbaaJX6GYw4WmJbJM4F2pWC4R/vz9DziOvoqOrdyl+oQJE1jxI0p0gSlcXF0BZ0aXiww4Q/geZy9vGRVJrQjeixnB+dtLEAQC'
+              'SkIDxHc5UobIkcV8V+YIjLcMkkDhCg3gLSYlY2qVvhMrcZUYWTBoA1IRGsuRijUUYoFH+kZhWoECiwVZ0MleMC9VwlIrCIzWPIa5'
+              'SFibuxDu9wBGJSEQG5nw6HQPINGKGEQhIfaCQWgZcg4B3xWo57DUqfU0jmMY6ZnNwwiePq3JEd4W2jCFg3eILapHsp6EYP9HTcZ9'
+              'wn2+a4VN6O0ucj0T+ftMEuxb26VKcS4VpiM46zKnwJmkMbSB74p1D1qBxKBgPE9FwWiCm865nRdyDKgWUqF7zCXxC2tVWkUagy7c'
+              'Q2WhCm5/AADrNQxpEdtyWK+hjm0XO6rO2JaVi9e7O3oQMNLqQ5EKxtT7A64ib0DhDby/K/ClMdoEowG8UCn09UEYBIO/ltJgOnIV'
+              'ALBpQ2xS0omhoUVVPm09vxZKLNAMAvgb79omnMucbRs4ZNsWpRIrIXMxy3GHV+fGiLtIkvsNBmcVhrutubazsgTLkhhmCEKBsBDW'
+              'hEOv2mJZBxP7U7dlXz9Gnnm2RZk+lpmgjsL57zXanNaUKKmb4wpztF1JWxndGds5JHpZCJazHIEyYTAFY+P1liRtnXIVKyEqiB3e'
+              'FbL3cq4NBJWAzRjo+bAj2qN1ETmpNhz7Gsm0ct62olqMhmzSpUmwJ/JAdC9FklXhODMKMSWoVECmrqprsLnEPCUfYeWbjTDKBAW1'
+              'Uw/Ux/WLsshlIhhbU1N4cl9rba4bUAco0rQB9Ax/iAaLXCT4ShJ7mXE35nGTOwAlljjt5cVSqqHrE3fWYUx9bscNBCrbJmkfpSZW'
+              'QDOtcxSqQfLMKbApsQbaNH3mfnJku3xY5A4G5iInPO2yqr0Uw3FLNWjXxJDKplSJ6JF9o922hf5At3Uk1mv48uTZAOCC6CITj+g3'
+              'Aus1nDz7Gg7g5PjZF3XDt6uB6BttPpg8KE3eFrdvktbJBzvVKZ729HTJRckQww8/eobNR1L7e+yJnXbzpmzLNWbDTsHYkq5woxzV'
+              'gjN4HvcSGcLMoPjltNGogF1Rx3D95N7DbuAeUklFLu6moLRC2JdLu8SF4lPYXA8R8JaNgNgheduHQ2fO4ASmcBye9hyuIj6sIZ53'
+              'z23L3RqvKCkLrKkOVA0TVzievvE7pimzwxheC87s6QfH4zaP3skj6DndWDDIpVGe+UlLFYw+qlG/MZqSaZZowGJ2mY6te2qBl2qu'
+              'x3bNDkZky7WV2L5FxILLetDnWqR+WO6zmHWGJotZVJp8MDBrl98avZSEkUHS+QoD1629Mbg/+SljLuhs+nHycTKRESNxUIOGnwlU'
+              'FUJCtnrbjvEgPXMJ0WeCTibwgdAcaSMXUrnrdWFwhYoJtEmlEuYOSDLWF2mYG70EvUJjpE0W+FaEzL1H/dMcGn/8CubP8r5T/ClO'
+              'bbTtxE2I3jhnp+6yaUYty5TqnKcwSnVSLlHxz8TC8KiZsWHEGaogCCF+3u3qepweHrbVXvtvR3RT6mGUCE6yLX0/eHfodwb31pDv'
+              '1PI7XOoVpvYODZMDeIvmyNafPQ1Jdk4kwqSYwo3k6rPHR3gKSkOBhiQxKgZbzhjBwWTLSL1Ogn5jNEsm3Onx4/dfu4dfOcNogvZW'
+              '3K3EBwDqeO2yeOxu3gh2LVVbdcc1F/4BSNBQw+Ek6+7d7vFvVcQww3aca8JBhvf/W4qN8/J/ynLf2L9P9JbTn5PrXlYeSnZNf+O+'
+              'iKO5QfwNg/v+FXDcB/ev9fH41yaTntCM1EafLr17U6h6vvHXy9h+I88deNXMlXEzIcadPbkJ99qh4MLbHVz/w9nJ27+/AAoZkmU='
+            ),
+            'ghostleaf-youtube-policy.js': (
+              'eNq1Vm1v2zYQ/p5fcQEKS24Vud2XbQncIWuzNkAWG3npFmxDSktnmwtFauTJqZcY2I/YL9wvGY6iZDlxOmBAPySQ73jPHe+F9wye'
+              '78BzeDc3jk5QTOHKVBfVBOGNKUpBciKVpCWMjZLZEv756294mX6dvmSbkZUzqYUCJ6ZIS5hVwuYwNRakzrFEnaMmtQRR0dxYzFvo'
+              'qVSEVuoZ2EqhSxns1ADqvDRSE0yUyW6UdJSAxcIQQi5IJPB29CO4zMqSFJJLwFigubT5XiksLddgjHcxxxCQ1ISapNFCqSWUFh3a'
+              'BTrIrCSZCQVaLORM8IkESiWWaOFwfJyA0DkUmEvBeBb/qNCRS+GYQDoQkG0kaGIqnQu7TEAbAqFB5JAjYUbGckyDnXha6Yy9QGyN'
+              'oQSmgpXLPtztAESVQ3BkZUbRwQ5AZrQjEKWEYXMw7rNCTiGmZYlmCoXJK4UwHA4hMpPfMaMIer0gTvFTaSy5/oPfMGTUBokj6QP/'
+              'T9sWCGUKJQ/HV/3G60yZiVAXc+lglz1XOsep1JhH8F1Xuc/FcQmsr73tpu1VPxydnR+PTmEIke+wThauRpcXl98fXY8P3x1dvx+d'
+              'X5zDEEb+wunUIv6J8S87AADR0lRUTTDNTBElG6I9bTJjbuQ2XTozZqZQlNJt0cqn1CSLmRfsAPzWX4f74fjt0eipOKMabCFzNN64'
+              'azk+Obw6Ors+HB9fj8+Ofjj+mbMxaOIYLF4N6oy1KeWSjabxQqgK6+xuNIiX11XihOtZBPf3tTRVqGc0h9fwzatvv+qDRaqsBl0p'
+              'deBhyC4DYBNdZRUMQeMtXJ6dBJ8H4QQ7raxKS2vIZEbVTudE5b7vye0695Ty9jMatx9tCRca0Z1Pyr435S8tCkzJnJhbtG+Ew7if'
+              'WiyVyDAe/Jo+GyQQRf0ESkHz2oi/2AhWNfIKMkHZHOLrPtxtOIbVDsBqoyAFH0X33jiK2XsCE+Ha0gRjVvipZR1XhAUp6tz9JGke'
+              'f0yf3bFm9dGnd9OBdFd1O7QuHoA/HpbUmQLjuA5k+PqpGLc6+8B9+pSrTqP/fx+ZRUHhsYlNyTLX+Kn7DrWYKMxhCLvNAe6N8Jm2'
+              '6iG/lMo1TamQ2teejV+uxVK7EjNqxF7eBoTc2YIwzpGEVG0wsDZ78aLb97tNBPf3sBuM+DsMYZCkPD7dUdzaxPWNSdgZEgyb+e5A'
+              'bEzcbn3wc0jLEmEI595li+Ol9/cQGZqjjfqb87GJUIoZPo4kN1lVoKZLqxioERtPCYIwih5AhYdsXCPu7nroXu9BT7PUT24/VAZg'
+              'MIBTXKCFTOgMFZAp9xQuUDEFwGKCed6hF+t9nnZytemkTlzthkOI60RxeQoh9fXUigKjpoq1wlWTIO+vewLWPbbuinZCNh//OxC+'
+              'xfYhEkqZ24j5jXBe0K6pNvgIVm3+Vp1MjIO/5r6RC6xlLzOarFHMXjp85WKOSyjEkotAQmqYGJqv4dh2IrIbcCQIPekRzHtIMOk6'
+              '6JA1mmMBt3Oj0AmFYKW7cTCxKG5Y2+B0c94teK8HnaTXGX1qw0Kv12YSGjN+l1NHwlL9TD5alr6Q63J9KhTvmJCI6MuVLGRflPI/'
+              'S+bpJJMfFIWD8DRNrSngnc9A5MAzA3jz9pQrJ53nmmukHJWcoOVKBbeBfDP5PQBJUKDQzlMvQD2TGiE36DwrzZSQBZBZwzG9XiBI'
+              'vVfHBCJ33scCmbBL7WSOXHhwvBHr8EtZopIaN6drvSkezlZntNj+C1TC52zPo4eLbK3Eo1cyaLb7C0YLtM67DQQ1CfLw6Lc/w9Zo'
+              'fvM0uX3mvMPXj27SLpKks6FW/Tqm9Y58Ig9NIBurM9l8RZPu7vaY/PcvkaJ09Q=='
+            ),
+            'ghostleaf-filter-runtime.js': (
+              'eNqdV21r5DYQ/p5fMfmStQ/j3LfChiWENBcK16Zc0ivlOIpsjXfV00quNM7eXrLQH9Ff2F9SJMvy2ybQBpJdazSjZ555ZuScvzmB'
+              'N3C70ZbeI6vgzoi1UEzCOyEJDXxoFIktwj9//Q1v8+/yt277td7W2qIFXVVSKARL2rA1ZkAbBIN/NmgJUK2Fwgx+081DUyBYViHt'
+              'Yd0ww4EpDqW2WyRRAuOsJjS5i/2wERaEBaZAKMK1YSS0gkJrsmRYDZU2wKBoFJfI4Vcsbr4SKiu0ykBpgivFjRYcFCPxiFBqji7w'
+              '+UlSNar0wRKjNWVQsZK02afwdAKwaKzLw4iSFhcnAKVWloDVAlbdxiR1BlFBQvsadQVbzRuJsFqtYKGLP7CkBZydheUcv9bakE0n'
+              'z7ByUbtIDkkK7m8ei9BS3zEfth/S7tS11AWTnqdTd3KjOFZCIV/A5dC4BNoIm0Gf9rFMY6ofbz7c/3D3E6xg4Qvd2qJzaZARBlBJ'
+              'YfTOormqRRbSsxlwrFgj6b2wZDPQtfOz7Zltsqe9Gzw/w+AxDwp6YTmXumQyBdoYvQOFO3jY13hjjDbJImwf73USckIUBvnC1y1A'
+              'CGj9QeF73ip1tDTE063tsPgQtD1c3uuGmgK7ROE4ymttcNBnla+xUOuOPmAGZ4gPJ/6jLVAHaQUTkHlbm/v26aptpuQlFmPB8q5B'
+              'Q6WcdMPXziPAkEhdV4fosALVSNmbu15+yR5I+llLUe5nVkvMEHLfatLiRZs2s3tV9gr0m5KeZlfO4JiCQWqMAqtYbTeakoAcgO2Y'
+              'iNzlUjOeDHXqKvnpc9zdMu37SbSkrKLvGun73tCfME1tootQndacPAEqVkjkSzhNjhDfBTOasE3bTRfPSgqHCU67YQb5j0yxtad8'
+              'gDQsvmMl49hjnVVxru2Ady6juXA+fc5iNWLsWzffl2NWcnxksmGEWdy9bQEux0kEc58omf38iIAtF8oSk7JP7wAlo3IDCbqmS1/0'
+              'HAnwWA3H1rahfcx4Uvg8P4fr7hrre7q9v9qaMtndb1CymhVCCtrncAW3WH7RHwXuoGiE5H3AnaCNbgiIFdbliIau7+9h21jyNxwX'
+              '1kkIFNJOmy/xwo3n54MO6WoWL9uzMxiMBneGWwp3y8QyON1fcl0vLo5EybX6pebMd2PP+7h+cGROTAH+b/25nzzPj3VVTP75GZ4O'
+              'afa6+sYKPIJ6LryB9H5PR5g8Ab4SkyDpLCoX1r1WJenFONrhVf7GUj1M9NlPVjIN9mPg6LQM181g4up6MnBPpxM3DOx+x39Ic+A1'
+              '7s902ukzn9mNMUqsz3WWUkw5phV87vwLXF4ZxG+Y9CV8RONeLpfdC1I/wgKG4YKfv8s4iPvTsukkWk5H0uU0Z0uMbJLC0pe4D9Dx'
+              'uZyJ4XLG9UsxwrybjGm4nIztsftkOAdqX6XPU5TFB13H74GZgc3/BxEe10gg7H1LsKtVlGy7dBEE3mLxSI7jiFUbv8B6R/f7L3wz'
+              'M0g='
+            ),
+            'ghostleaf-rule-registry.js': (
+              'eNqtWXtv2zgS/z+fYgIEldQ4qtN7O+tdBNvcNbi0KZp0F9g01zDS2OZWJnUklcTrGrgPcZ/wPsmBD0mkLOfRLtDaMmc485snR8yL'
+              '51vwHP4x41KdIJnA+6pAeI9TKpVYwE+koDlRXMD//vNfGKZ/SYea/YhNuMhQQin4DTLCMgSBGRe5BMJyKLmkit7gC4ZToh9AoVQS'
+              'JlwAF3RKGSlgQguFAkRVoEy34PmLrXhSsUxRziAWnKsBTEimuFgksNwCiCqJIJWgmYoOtgAyzqQCUlIY14xxogl0ArFalMgnMOe5'
+              'tmc8HkPEr3/FTEXw7JlbTvGu5ELJpPMbxlpqLUkjSUB/po2XtJMaHznuVVIrnRb8mhTnMyphWyuuWI4TyjCP4AefOAI1o3IArdV9'
+              'hm5By0DZjQ5IPEcpyRQte+0JFIILGAPDWzjSzw3bgeEy9JSROcIYotYWZ4fZEllWNRP81m7QC6sQhDyW/BVRGN+QompAeF4369Z2'
+              'bQabRvDlC2y/+NfHfPnH1d7HfPnSfe68SHVmOEkJCFSVYDAhhcQDz7acKHSmGc1XO0uzZXU+HI7Mv1+unJlOxNtqfo0ipfLvlFGF'
+              'sZaQTlGd0znGSaKzwCwpfnx2emZQxkkqC5phPBzA/jAxWWO0rPvAhOG1UqX8IIrQDzolljUKDfjD+xPHkZaCK57xwibkTO8fRQew'
+              'spYSlc0g/pS0260fDL1HP1FNEsbCPQwA2ZQyPCypH5jtZlVHwoWpWUtLIiTqpHYZW+uJerkzgUThkfnd4U+aFG0TzO2Ew3fHQCUI'
+              '/HdFBeaRi5eBV8P39DVL237xfvkCh0KQRUql+W4MTzzVTWnOK6ngGoEwcAI8pfXOVGYznJOfUEjtWq1u3xMWUmuJ+76kDuK0oFId'
+              '530FcEH2fhvu/e3Sfaef9i6Xw8Gf/9AUQkeGb9WxfQBLuU+/qfE17QE5VYLO40QTwvUC2VTN4HvYHw43KAfNGISvPySpae2hDtvt'
+              'nRJdBcONccs4U4QyIAoKJFIBZ2hOC63a6w00l641nKGKE79tFJShJl5c+qsm2/N/Upb7NH02xU6iwjn4DnWG2HpyNhumNl3Nz/tT'
+              'VbP4AT0i2cwY5M7OzekahFmLSWl/eh3u/WLSy36b9Hrpp5fb25dWBgjNQ5U0l+mMyJ59V6+qsqCZ7stu5wh2lo5vddVKyWVK8ryR'
+              'sMkgI2TNpIbk5Wu7RllWVDnKOPrIIh+bGWJaNGE+4R3JVLEw6ZRTgZkZUHSqXG1Ep+2c8roZ+QgvIpLLaABRKegNyRb6kTDGF3oo'
+              'MoQFr1R1jfoR7zIsTaO8bMEHCnwr6sg0ynWK9vq460sk0nUyH6tHc+6sC/E72H/Z5WgawZ/8RrDmWoaohz7t3YxKncp6d4ht+yKi'
+              'LMcSWY5M7fFrieKGGD8MIJoTVpFij1RqxoWc0XLNOe2Ueb4o8b5Az4isiRDu6iBqhxiz10LC/FAlD9vK4PjsFNotZpDoyA8HhEDH'
+              'KXuUjtfn5+/OoN2k54jNIccbmqMew3uDXlPXwv7XdRb/AHg48I1exhXKq7ozh60Wxr2zRtxUcmCW3VPj6BzH/aVttoDiQW1rwa3D'
+              'LJ7PlGk0VsXF8DLVCzWLdy6kZSVnsSY2AsxZYtd93B5wzZ4iy+XPVM3i6NPRydGbo7fnujPVJ0fveWkbAJdzVDQ71y9KbZ8Lltu4'
+              'vWy7Y8gh+RzjWCUw/h6UHnKVfqvBTGm/vTETpj51ldAD67fJMMOpn8o/Oin2QFhLlbneSdnUvCEyzvaahUB9G7IVYCHxEb5jqG65'
+              '+Nxxnb/a67mA4esc9zUi1vz21gp5stt85Z7Xtuyn/2ZoB/Dxhhk+tqn9K6fMnaRWVoEq0AFjGLaUIGgtyYxRmk7NGlD4rn/6OwC6'
+              'u9tWhjd5jTsbLujlPVVs6tVjeXQlegNfNsPsMzSHfViK7Q6XgZa7Hf3M77QkU/wgirUGHDB188EwX3NeILEvW530trt0jzu2J2Jy'
+              'L9PRnWXykusNKSZczDFvAmbuYoCy3lGidTLJVEWKJmkar5xhgfqyRcaB3YEEz7XSsUPjg8Aa41Crqj306z29zcWgnxBaYN4ZiEZg'
+              '3Yt5q3VnWT92jHwQYu1LA/F3Q1ixJ2C08HQN1E5/+CTVh1ot7qCTuf05+OyZKyidi6+PXx015aJJa8Hx4Tyq+98SqacDIGVZUMx1'
+              '5lElmztC467Q7rbKngj2m7G24SkWtvNqwEpCcJG5jvYRYA9PTk5//ja0zeuDD9klmuIgq7IUKKUBXOfA13l2Hez274M2cHAN2Pm4'
+              'H3LQjXd3W9Jq05iwsbGHc8Ij+3rV09O3L6LrgmefzcteUfBb/5XFdy/mh+ZiLHnaSdDbvx36R7Zv/baLdwrGoVo1oyJ/R4Ra2EA3'
+              'Z88PsISWOFpnX4HuXu4mu6dLoawK1R4XOWY0x7jx4aCWuChROyPiaoYiGtRA19LUCkyJvfDU7ul37NoYdV/73Vk2gFbtaVGvhqJX'
+              'A5hyBTvLAEmvs+uNJ3bMorAL+49uEU68rqeT+kbVF7jJxJzmpq/iHQr76h02s6dUfhfD+GEMQUcM67pGlN8PyS/H3sL2J1l3I35q'
+              '7sXSiUD8DeNl826mr0RH3RvYgSPr+8pReM9ZkzTAH3nF1Kh/Sm1EeFgHWz2dqV2clzr1znglMhxBd7au+WyZnCmi5KiuGal/WaOT'
+              '5m8O/Yav/QXAbNH//w877iy8'
+            ),
+          }
+          for name, encoded in modules.items():
+              compact = ''.join(encoded.split())
+              (root / name).write_bytes(zlib.decompress(base64.b64decode(compact)))
+          youtube_path = root / 'ghostleaf-youtube-policy.js'
+          youtube_source = youtube_path.read_text(encoding='utf-8')
+          broad_player_prefix = "target.path.startsWith(PLAYER_API_PREFIX)"
+          exact_player_endpoint = "target.path === PLAYER_API_PREFIX + 'player'"
+          if youtube_source.count(broad_player_prefix) != 1:
+              raise SystemExit('Expected exactly one broad YouTube player API exemption')
+          youtube_source = youtube_source.replace(broad_player_prefix, exact_player_endpoint)
+          youtube_path.write_text(youtube_source, encoding='utf-8')
+          if exact_player_endpoint not in youtube_path.read_text(encoding='utf-8'):
+              raise SystemExit('YouTube player API endpoint hardening verification failed')
+          engine_path = root / 'ghostleaf-filter-engine.js'
+          engine_source = engine_path.read_text(encoding='utf-8')
+          mutable_types = "rule.types = opts.types.split(',').map((v) => v.trim().toLowerCase());"
+          frozen_types = "rule.types = Object.freeze(opts.types.split(',').map((v) => v.trim().toLowerCase()));"
+          if engine_source.count(mutable_types) != 1:
+              raise SystemExit('Expected exactly one resource-type assignment in original engine')
+          engine_path.write_text(engine_source.replace(mutable_types, frozen_types), encoding='utf-8')
+          manifest_path = root / 'manifest.json'
+          manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+          permissions = set(manifest.get('permissions', []))
+          permissions.update(['storage', 'tabs'])
+          manifest['permissions'] = sorted(permissions)
+          manifest['background'] = {'scripts': [
+              'ghostleaf-filter-engine.js', 'ghostleaf-list-storage.js',
+              'ghostleaf-webrequest-adapter.js', 'ghostleaf-cosmetic-runtime.js',
+              'ghostleaf-youtube-policy.js', 'ghostleaf-filter-runtime.js',
+              'legacy-core-rules.js', 'background.js'
+          ]}
+          dart = pathlib.Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
+          match = re.search(r"const List<String> kTrackerDomains = \[(.*?)\];", dart, re.S)
+          if not match:
+              raise SystemExit('Could not locate existing GhostLeaf kTrackerDomains policy')
+          hosts = sorted(set(h.lower().rstrip('.') for h in re.findall(r"'([^']+)'", match.group(1))))
+          host_pattern = re.compile(r"(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))*$")
+          if not hosts or any(not host_pattern.fullmatch(h) for h in hosts):
+              raise SystemExit('Existing GhostLeaf host baseline failed strict validation')
+          legacy_source = '\n'.join('BLOCK_DOMAIN ' + h for h in hosts)
+          lists = [
+              {'id':'ghostleaf-legacy-core','name':'GhostLeaf Existing Core Baseline','enabled':True,'source':legacy_source},
+              {'id':'ghostleaf-ads','name':'GhostLeaf Ads','enabled':False,'source':''},
+              {'id':'ghostleaf-privacy','name':'GhostLeaf Privacy','enabled':False,'source':''},
+              {'id':'ghostleaf-annoyances','name':'GhostLeaf Annoyances','enabled':False,'source':''},
+              {'id':'ghostleaf-youtube','name':'GhostLeaf YouTube','enabled':False,'source':''},
+              {'id':'ghostleaf-exceptions','name':'GhostLeaf Exceptions','enabled':False,'source':''}
+          ]
+          encoded_lists = json.dumps(lists, separators=(',', ':'))
+          (root / 'legacy-core-rules.js').write_text('globalThis.GHOSTLEAF_DEFAULT_RULE_LISTS = ' + encoded_lists + ';\n', encoding='utf-8')
+          (root / 'LEGACY-BASELINE-PROVENANCE.json').write_text(json.dumps({
+              'schema':'ghostleaf-legacy-baseline-provenance-v1',
+              'source':'lib/security/security_shield.dart:kTrackerDomains',
+              'hostCount':len(hosts),
+              'sha256':hashlib.sha256(legacy_source.encode('utf-8')).hexdigest(),
+              'status':'legacy-existing-project-data; not individually re-reviewed in this integration',
+              'legacyBaselineActive': True,
+              'thirdPartyFilterLists':[],
+              'requestSafety':'GET requests only; navigations, frames, media, WebSockets, objects, pings, CSP reports and non-GET requests are protected'
+          }, indent=2) + '\n', encoding='utf-8')
+          print(f'Preserved {len(hosts)} existing GhostLeaf host entries as a legacy baseline; no external lists used.')
+          if any(item['enabled'] and not item['source'].strip() for item in lists):
+              raise SystemExit('An empty placeholder rule list must not be marked enabled')
+          print('Verified: only populated rule lists are enabled; empty categories remain disabled placeholders.')
+          manifest_path.write_text(json.dumps(manifest, indent=2) + '\n', encoding='utf-8')
+          (root / 'DEFAULT-RULE-LISTS.json').write_text(json.dumps({
+              'schema': 'ghostleaf-default-lists-v1',
+              'engineVersion': '0.7.0',
+              'lists': [
+                  {'id': 'ghostleaf-legacy-core', 'name': 'GhostLeaf Existing Core Baseline', 'enabled': True, 'source': legacy_source},
+                  {'id': 'ghostleaf-ads', 'name': 'GhostLeaf Ads', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-privacy', 'name': 'GhostLeaf Privacy', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-annoyances', 'name': 'GhostLeaf Annoyances', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-youtube', 'name': 'GhostLeaf YouTube', 'enabled': False, 'source': ''},
+                  {'id': 'ghostleaf-exceptions', 'name': 'GhostLeaf Exceptions', 'enabled': False, 'source': ''}
+              ],
+              'productionRulesIncluded': False,
+              'legacyBaselineActive': True,
+              'legacyBaselineSource': 'lib/security/security_shield.dart:kTrackerDomains',
+              'reason': 'Only the existing GhostLeaf-owned legacy host baseline is active; new production rules require independent observation, provenance, positive tests, negative tests and compatibility review.'
+          }, indent=2) + '\n', encoding='utf-8')
+          print('Bundled original GhostLeaf engine modules:', ', '.join(modules))
+          GHOSTLEAF_ENGINE
+          python3 - <<'GHOSTLEAF_ACTIVITY'
+          from pathlib import Path
+          import hashlib
+          
+          base = Path("app/src/main/java/com/minibrowser/app")
+          source_path = base / "MainActivity.kt"
+          source = source_path.read_text(encoding="utf-8")
+          original_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
+          ghost = source.replace("class MainActivity : Activity()", "class GhostLeafActivity : Activity()")
+          ghost = ghost.replace("this@MainActivity", "this@GhostLeafActivity")
+          if ghost == source or "class GhostLeafActivity : Activity()" not in ghost:
+              raise SystemExit("Could not create separate GhostLeafActivity")
+          ghost = ghost.replace(
+              "import android.net.Uri\n",
+              "import android.net.Uri\n"
+              "import android.os.Handler\n"
+              "import android.os.Looper\n"
+              "import org.json.JSONObject\n"
+              "import org.mozilla.geckoview.ContentBlocking\n"
+              "import org.mozilla.geckoview.GeckoRuntimeSettings\n"
+              "import org.mozilla.geckoview.WebExtension\n"
+          )
+          ghost = ghost.replace(
+              "private var canNavigateForward = false",
+              "private var canNavigateForward = false\n"
+              "    private var ghostLeafFilterReady = false\n"
+              "    private var ghostLeafFilterFailureShown = false"
+          )
+          if ghost.count("runtime = GeckoRuntime.create(this)") != 1:
+              raise SystemExit("MiniBrowser runtime creation anchor mismatch")
+          ghost = ghost.replace("runtime = GeckoRuntime.create(this)", "runtime = createGhostLeafRuntime()")
+          old_start = "browser.setSession(session)\n                  loadHome()"
+          if ghost.count(old_start) != 1:
+              raise SystemExit("MiniBrowser first-navigation anchor mismatch")
+          ghost = ghost.replace(old_start, "browser.setSession(session)\n                  startGhostLeafFiltering()")
+          runtime_methods = r'''
+                        private fun createGhostLeafRuntime(): GeckoRuntime {
+                            val config = java.io.File(filesDir, "ghostleaf-gecko-config.yaml")
+                            config.writeText(
+                                "prefs:\n" +
+                                "  fission.autostart: true\n" +
+                                "  privacy.resistFingerprinting: true\n" +
+                                "  privacy.donottrackheader.enabled: true\n" +
+                                "  privacy.globalprivacycontrol.enabled: true\n" +
+                                "  privacy.trackingprotection.fingerprinting.enabled: true\n" +
+                                "  privacy.trackingprotection.cryptomining.enabled: true\n" +
+                                "  privacy.query_stripping.enabled: true\n" +
+                                "  privacy.query_stripping.enabled.pbmode: true\n" +
+                                "  network.dns.disablePrefetch: true\n" +
+                                "  network.prefetch-next: false\n" +
+                                "  network.predictor.enabled: false\n" +
+                                "  network.http.speculative-parallel-limit: 0\n" +
+                                "  browser.send_pings: false\n" +
+                                "  geo.enabled: false\n" +
+                                "  dom.security.https_only_mode: true\n" +
+                                "  dom.security.https_only_mode_send_http_background_request: false\n" +
+                                "  network.lna.enabled: true\n" +
+                                "  network.lna.blocking: true\n" +
+                                "  network.lna.block_insecure_contexts: true\n" +
+                                "  security.tls.version.min: 3\n" +
+                                "  security.tls.enable_0rtt_data: false\n" +
+                                "  security.ssl.require_safe_negotiation: true\n" +
+                                "  security.mixed_content.block_display_content: true\n" +
+                                "  network.IDN_show_punycode: true\n"
+                            )
+                            val blocking = ContentBlocking.Settings.Builder()
+                                .antiTracking(ContentBlocking.AntiTracking.STRICT)
+                                .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
+                                .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+                                .cookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+                                .strictSocialTrackingProtection(true)
+                                .cookiePurging(true)
+                                .queryParameterStrippingEnabled(true)
+                                .queryParameterStrippingPrivateBrowsingEnabled(true)
+                                .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
+                                .build()
+                            val settings = GeckoRuntimeSettings.Builder()
+                                .contentBlocking(blocking)
+                                .globalPrivacyControlEnabled(true)
+                                .aboutConfigEnabled(false)
+                                .remoteDebuggingEnabled(false)
+                                .consoleOutput(false)
+                                .loginAutofillEnabled(false)
+                                .setLnaEnabled(true)
+                                .setLnaBlocking(true)
+                                .setLnaBlockTrackers(true)
+                                .allowInsecureConnections(GeckoRuntimeSettings.HTTPS_ONLY)
+                                .configFilePath(config.absolutePath)
+                                .trustedRecursiveResolverUri("https://mozilla.cloudflare-dns.com/dns-query")
+                                .trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_ONLY)
+                                .build()
+                            return GeckoRuntime.create(applicationContext, settings)
+                        }
+          
+                        private fun startGhostLeafFiltering() {
+                            runtime.webExtensionController
+                                .ensureBuiltIn("resource://android/assets/ghostleaf/", "ghostleaf@ghostleaf.app")
+                                .accept(
+                                    { extension ->
+                                        extension.setMessageDelegate(object : WebExtension.MessageDelegate {
+                                            override fun onMessage(
+                                                nativeApp: String,
+                                                message: Any,
+                                                sender: WebExtension.MessageSender
+                                            ): GeckoResult<Any>? {
+                                                if (nativeApp != "ghostleaf.filter.runtime" ||
+                                                    sender.session != null || message !is JSONObject) return null
+                                                if (message.optString("type") == "ghostleaf-filter-runtime-status") {
+                                                    when (message.optString("status")) {
+                                                        "started" -> runOnUiThread {
+                                                            ghostLeafFilterReady = true
+                                                            pageTitle.text = "GhostLeaf protection active"
+                                                            loadHome()
+                                                        }
+                                                        "failed" -> runOnUiThread {
+                                                            showGhostLeafFailure("The original filtering engine failed to start.")
+                                                        }
+                                                    }
+                                                }
+                                                return null
+                                            }
+                                        }, "ghostleaf.filter.runtime")
+                                        runtime.webExtensionController.setAllowedInPrivateBrowsing(extension, true)
+                                        Handler(Looper.getMainLooper()).postDelayed({
+                                            if (!ghostLeafFilterReady) {
+                                                showGhostLeafFailure("Filtering did not confirm readiness within 20 seconds.")
+                                            }
+                                        }, 20000)
+                                    },
+                                    { error ->
+                                        runOnUiThread {
+                                            showGhostLeafFailure(
+                                                "Built-in filtering extension could not be installed: " +
+                                                (error?.message ?: error?.javaClass?.simpleName ?: "unknown error")
+                                            )
+                                        }
+                                    }
+                                )
+                        }
+          
+                        private fun showGhostLeafFailure(message: String) {
+                            if (ghostLeafFilterFailureShown || isFinishing || isDestroyed) return
+                            ghostLeafFilterFailureShown = true
+                            pageTitle.text = "GhostLeaf protection unavailable — browsing paused"
+                            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+                        }
+          
+          '''
+          constAnchor="              private fun buildInterface() {";
+          if(ghost.split(constAnchor).length!==2) throw new Error("buildInterface anchor mismatch");
+          ghost=ghost.replace(constAnchor,runtime_methods+constAnchor);
+          const navAnchor="                  if (value.isEmpty()) return";
+          if(ghost.split(navAnchor).length!==2) throw new Error("navigate anchor mismatch");
+          ghost=ghost.replace(navAnchor,navAnchor+"\n                  if (!ghostLeafFilterReady) {\n                      Toast.makeText(this, \"GhostLeaf filtering is still starting. Please wait.\", Toast.LENGTH_SHORT).show()\n                      return\n                  }");
+          const homeAnchor='              private fun loadHome() {\n                  address.setText("https://duckduckgo.com/")';
+          if(ghost.split(homeAnchor).length!==2) throw new Error("home anchor mismatch");
+          ghost=ghost.replace(homeAnchor,'              private fun loadHome() {\n                  if (!ghostLeafFilterReady) return\n                  address.setText("https://duckduckgo.com/")');
+          (base / "GhostLeafActivity.kt").write_text(ghost, encoding="utf-8")
+          if hashlib.sha256(source_path.read_bytes()).hexdigest()!=original_hash:
+              raise SystemExit("MiniBrowser MainActivity changed unexpectedly")
+          manifest_path=Path("app/src/main/AndroidManifest.xml")
+          xml=manifest_path.read_text(encoding="utf-8")
+          if xml.count('android:name=".MainActivity"')!=1: raise SystemExit("Manifest activity anchor mismatch")
+          xml=xml.replace('android:name=".MainActivity"','android:name=".GhostLeafActivity"')
+          xml=xml.replace('android:label="MiniBrowser"','android:label="GhostLeaf"')
+          manifest_path.write_text(xml,encoding="utf-8")
+          print("Created GhostLeafActivity. MiniBrowser MainActivity source remains byte-for-byte unchanged.")
+          
+          GHOSTLEAF_ACTIVITY
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-filter-engine.js
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-list-storage.js
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-webrequest-adapter.js
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-cosmetic-runtime.js
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-youtube-policy.js
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-filter-runtime.js
+          test -s android/app/src/main/assets/ghostleaf/ghostleaf-rule-registry.js
+          test -s android/app/src/main/assets/ghostleaf/legacy-core-rules.js
+          test -s android/app/src/main/assets/ghostleaf/background.js
+          test -s android/app/src/main/assets/ghostleaf/content.js
+          test -s android/app/src/main/assets/ghostleaf/manifest.json
+          node --check android/app/src/main/assets/ghostleaf/ghostleaf-filter-engine.js
+          node --check android/app/src/main/assets/ghostleaf/ghostleaf-list-storage.js
+          node --check android/app/src/main/assets/ghostleaf/ghostleaf-webrequest-adapter.js
+          node --check android/app/src/main/assets/ghostleaf/ghostleaf-cosmetic-runtime.js
+          node --check android/app/src/main/assets/ghostleaf/ghostleaf-youtube-policy.js
+          node --check android/app/src/main/assets/ghostleaf/ghostleaf-filter-runtime.js
+          node --check android/app/src/main/assets/ghostleaf/background.js
+          python3 - <<'GHOSTLEAF_MANIFEST_AUDIT'
+          import json
+          from pathlib import Path
+          root=Path("android/app/src/main/assets/ghostleaf")
+          m=json.loads((root/"manifest.json").read_text(encoding="utf-8"))
+          scripts=m.get("background",{}).get("scripts",[])
+          missing=[x for x in scripts if not (root/x).is_file()]
+          if missing: raise SystemExit("Missing extension scripts: "+", ".join(missing))
+          if "webRequestBlocking" not in m.get("permissions",[]): raise SystemExit("webRequestBlocking permission missing")
+          print("GhostLeaf extension manifest and all background scripts verified.")
+          GHOSTLEAF_MANIFEST_AUDIT
+
       - name: Verify MiniBrowser source and GeckoView choice bridge
         working-directory: MiniBrowser
         shell: bash
