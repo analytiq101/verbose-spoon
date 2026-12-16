@@ -47,6 +47,8 @@
     let lastErrorCategory = null;
     let lastSkipCategory = null;
     const requestGuard = options && typeof options.requestGuard === 'function' ? options.requestGuard : null;
+    const thirdPartyResolver = options && typeof options.thirdPartyResolver === 'function' ? options.thirdPartyResolver : null;
+    let unknownThirdPartyContext = 0;
 
     const listener = function (details) {
       callbackObserved = true;
@@ -85,10 +87,24 @@
           }
         }
 
+        let thirdParty;
+        try {
+          if (thirdPartyResolver) thirdParty = thirdPartyResolver(details);
+          else if (typeof details.thirdParty === 'boolean') thirdParty = details.thirdParty;
+          if (typeof thirdParty !== 'boolean') {
+            thirdParty = undefined;
+            unknownThirdPartyContext++;
+          }
+        } catch (_) {
+          errors++;
+          lastErrorCategory = 'third-party-context-error';
+          return {};
+        }
+
         let decision;
         try {
           evaluated++;
-          decision = manager.decide(details.url, requestType, { thirdParty: details.thirdParty });
+          decision = manager.decide(details.url, requestType, { thirdParty });
         } catch (_) {
           errors++;
           lastErrorCategory = 'rule-evaluation-error';
@@ -140,6 +156,7 @@
         skipped,
         errors,
         guarded,
+        unknownThirdPartyContext,
         lastErrorCategory,
         lastSkipCategory,
         // A host-level live-network probe is required for this stronger claim.
