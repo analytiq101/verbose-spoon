@@ -338,3 +338,17 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Required next device test: install the built-in extension on the existing GeckoRuntime, confirm startup and listener registration, then load a controlled test resource and verify that the callback fires and the test rule cancels it.
 - GeckoView 161 permission acceptance, real request interception, first-navigation timing, cosmetic injection, and real-world ad removal: NOT VERIFIED.
 - No APK build triggered. MiniBrowser `MainActivity.kt` not modified.
+
+
+### GeckoView scaffold CI verification
+
+- Workflow: **LeafShield Core Tests**, run #31.
+- Run ID: `49813338167`.
+- Run URL: https://github.com/analytiq101/verbose-spoon/actions/runs/49813338167
+- Tested commit: `23179b87632f999e6369dc58ca98ba912f52a3d4`.
+- Conclusion: SUCCESS.
+- All 21 tests passed; 0 failed, 0 skipped.
+- Syntax checks passed for canonical source modules and the GeckoView package JavaScript files.
+- Manifest JSON parsed successfully; tests verified required permission declarations, self-contained manifest script paths, and byte-for-byte source synchronization.
+- Third-party context tests verified conservative unknown handling, resolver-based decisions, and fail-open resolver error accounting.
+- This is still Node.js/mock verification. GeckoView 161 runtime permission acceptance and live network interception remain NOT VERIFIED.
