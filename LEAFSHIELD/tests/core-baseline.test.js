@@ -142,6 +142,30 @@ test('webRequest adapter installs, filters safe GET subresources and disposes', 
   assert.equal(onBeforeRequest.size, 0);
 });
 
+test('webRequest adapter uses normalized fields and skips missing method or resource type', () => {
+  const onBeforeRequest = eventHook();
+  const manager = engine.createRuleManager();
+  manager.replaceList('normalized', 'BLOCK_DOMAIN ads.example.test');
+  const adapter = webRequest.createAdapter(
+    { webRequest: { onBeforeRequest } }, engine, [], {
+      manager,
+      requestContract
+    }
+  );
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://ads.example.test/ad.js', method: 'get', type: 'SCRIPT'
+  }), { cancel: true });
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://ads.example.test/ad.js', type: 'script'
+  }), {});
+  assert.equal(adapter.stats().lastSkipCategory, 'unknown-request-method');
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://ads.example.test/ad.js', method: 'GET'
+  }), {});
+  assert.equal(adapter.stats().lastSkipCategory, 'unknown-resource-type');
+  assert.equal(adapter.stats().blocked, 1);
+});
+
 test('webRequest adapter fails open if manager evaluation throws', () => {
   const onBeforeRequest = eventHook();
   const manager = { decide() { throw new Error('bad rule state'); } };
