@@ -24,7 +24,7 @@ end = source.find("          for name, encoded in modules.items():", start)
 if start < 0 or end < 0 or end <= start:
     raise SystemExit("Could not locate the embedded engine module dictionary.")
 block = source[start:end]
-pattern = re.compile(r"'([^']+\.js)'\s*:\s*\((.*?)\),\s*(?=\n\s*})", re.S)
+pattern = re.compile(r"'([^']+\.js)'\s*:\s*\((.*?)\),\s*(?='[^']+\.js'\s*:|\})", re.S)
 DEST.mkdir(parents=True, exist_ok=True)
 written = set()
 for match in pattern.finditer(block):
