@@ -316,26 +316,18 @@ jobs:
                                           .show()
                                   }
                                   GeckoSession.PromptDelegate.ChoicePrompt.Type.SINGLE -> {
-                                      var selectedIndex = choices.indexOfFirst { it.selected }.coerceAtLeast(-1)
-                                      AlertDialog.Builder(this@MainActivity)
+                                      val selectedIndex = choices.indexOfFirst { it.selected }.coerceAtLeast(-1)
+                                      val dialog = AlertDialog.Builder(this@MainActivity)
                                           .setTitle(prompt.title)
-                                          .setSingleChoiceItems(labels, selectedIndex) { _, which ->
-                                              selectedIndex = which
-                                          }
-                                          .setPositiveButton("OK") { _, _ ->
-                                              if (selectedIndex >= 0) {
-                                                  result.complete(prompt.confirm(choices[selectedIndex]))
-                                              } else {
-                                                  result.complete(prompt.dismiss())
-                                              }
-                                          }
-                                          .setNegativeButton("Cancel") { _, _ ->
-                                              result.complete(prompt.dismiss())
+                                          .setSingleChoiceItems(labels, selectedIndex) { dialogInterface, which ->
+                                              result.complete(prompt.confirm(choices[which]))
+                                              dialogInterface.dismiss()
                                           }
                                           .setOnCancelListener {
                                               result.complete(prompt.dismiss())
                                           }
-                                          .show()
+                                          .create()
+                                      dialog.show()
                                   }
                                   GeckoSession.PromptDelegate.ChoicePrompt.Type.MULTIPLE -> {
                                       val checked = BooleanArray(choices.size) { index -> choices[index].selected }
