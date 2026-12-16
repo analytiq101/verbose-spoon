@@ -60,8 +60,27 @@
           return {};
         }
 
-        const requestType = String(details.type || 'other').toLowerCase();
-        const method = String(details.method || 'GET').toUpperCase();
+        const requestContract = options && options.requestContract;
+        const normalized = requestContract && typeof requestContract.normalize === 'function'
+          ? requestContract.normalize(details)
+          : null;
+        if (requestContract && (!normalized || !normalized.valid)) {
+          skipped++;
+          lastSkipCategory = normalized && normalized.reason ? normalized.reason : 'invalid-normalized-request';
+          return {};
+        }
+
+        const requestType = normalized
+          ? normalized.resourceType
+          : (typeof details.type === 'string' ? details.type.toLowerCase() : null);
+        const method = normalized ? normalized.method
+          : (typeof details.method === 'string' ? details.method.toUpperCase() : null);
+        if (!method || !requestType) {
+          skipped++;
+          lastSkipCategory = !method ? 'unknown-request-method' : 'unknown-resource-type';
+          return {};
+        }
+
         // Preserve navigations, frames, media, WebSockets, objects, pings,
         // CSP reports and state-changing/non-GET requests.
         const protectedTypes = new Set(['main_frame', 'sub_frame', 'media', 'object', 'object_subrequest', 'websocket', 'ping', 'csp_report']);
@@ -90,6 +109,7 @@
         let thirdParty;
         try {
           if (thirdPartyResolver) thirdParty = thirdPartyResolver(details);
+          else if (normalized) thirdParty = normalized.thirdParty;
           else if (typeof details.thirdParty === 'boolean') thirdParty = details.thirdParty;
           if (typeof thirdParty !== 'boolean') {
             thirdParty = undefined;
@@ -104,7 +124,7 @@
         let decision;
         try {
           evaluated++;
-          decision = manager.decide(details.url, requestType, { thirdParty });
+          decision = manager.decide(normalized ? normalized.url : details.url, requestType, { thirdParty });
         } catch (_) {
           errors++;
           lastErrorCategory = 'rule-evaluation-error';
