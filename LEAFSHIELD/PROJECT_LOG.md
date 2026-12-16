@@ -352,3 +352,20 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Manifest JSON parsed successfully; tests verified required permission declarations, self-contained manifest script paths, and byte-for-byte source synchronization.
 - Third-party context tests verified conservative unknown handling, resolver-based decisions, and fail-open resolver error accounting.
 - This is still Node.js/mock verification. GeckoView 161 runtime permission acceptance and live network interception remain NOT VERIFIED.
+
+
+## 2026-12-16 — Simulated GeckoView blocking contract probe
+
+### Changes made
+
+- Added `LEAFSHIELD/tests/geckoview-host-contract.test.js`.
+- The deterministic WebRequest event double verifies that the adapter registers with `urls: ['<all_urls>']` and `['blocking']`, receives a dispatched request, returns `{ cancel: true }` for a matching authored test rule, and returns an empty decision for a nonmatching control request.
+- Added a negative case in which the simulated host rejects blocking-listener registration; the adapter must surface the exception and remain uninstalled.
+- Updated the GeckoView host README to explain exactly what this simulated test does and, importantly, what it cannot prove.
+
+### Verification boundary
+
+- This is a Node.js contract simulation, not GeckoView runtime evidence.
+- It does not establish GeckoView 161 permission acceptance, real network callback delivery, or browser-enforced cancellation.
+- Runtime diagnostics must continue to report `interceptionVerified: false` until the Android/GeckoView device probe passes.
+- No APK build or MiniBrowser source change was made. `MainActivity.kt` remains untouched.
