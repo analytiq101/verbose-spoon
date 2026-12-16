@@ -99,7 +99,7 @@ jobs:
 
           android {
               namespace = "com.minibrowser.app"
-              compileSdk = 37
+              compileSdk = 37.2
               defaultConfig {
                   applicationId = "com.minibrowser.app"
                   minSdk = 26
