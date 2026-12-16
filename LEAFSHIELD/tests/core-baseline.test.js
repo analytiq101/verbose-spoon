@@ -4,6 +4,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const path = require('node:path');
+const fs = require('node:fs');
 
 const src = path.join(__dirname, '..', 'src');
 const engine = require(path.join(src, 'ghostleaf-filter-engine.js'));
@@ -347,3 +348,37 @@ test('host adapter records third-party resolver failures and fails open', () => 
   assert.equal(adapter.stats().errors, 1);
   assert.equal(adapter.stats().lastErrorCategory, 'third-party-context-error');
 });
+
+
+test('GeckoView host package manifest is self-contained and declares blocking request permissions', () => {
+  const extensionRoot = path.join(__dirname, '..', 'geckoview-extension');
+  const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'manifest.json'), 'utf8'));
+  assert.equal(manifest.manifest_version, 2);
+  assert.ok(manifest.permissions.includes('webRequest'));
+  assert.ok(manifest.permissions.includes('webRequestBlocking'));
+  assert.ok(manifest.permissions.includes('storage'));
+  assert.ok(manifest.permissions.includes('<all_urls>'));
+  assert.equal(manifest.background.persistent, true);
+  for (const script of manifest.background.scripts) {
+    assert.equal(script.startsWith('../'), false, 'manifest script must stay inside extension package');
+    assert.equal(fs.existsSync(path.join(extensionRoot, script)), true, 'missing extension script: ' + script);
+  }
+});
+
+test('GeckoView package source copies exactly match canonical LeafShield modules', () => {
+  const extensionRoot = path.join(__dirname, '..', 'geckoview-extension');
+  for (const file of [
+    'ghostleaf-filter-engine.js',
+    'leafshield-rule-repository.js',
+    'ghostleaf-list-storage.js',
+    'ghostleaf-youtube-policy.js',
+    'ghostleaf-webrequest-adapter.js',
+    'ghostleaf-cosmetic-runtime.js',
+    'ghostleaf-filter-runtime.js'
+  ]) {
+    const canonical = fs.readFileSync(path.join(src, file), 'utf8');
+    const packaged = fs.readFileSync(path.join(extensionRoot, 'src', file), 'utf8');
+    assert.equal(packaged, canonical, 'GeckoView package copy is stale: ' + file);
+  }
+});
+
