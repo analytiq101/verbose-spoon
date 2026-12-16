@@ -548,3 +548,7 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - All 24 tests passed; 0 failed. JavaScript syntax checks and GeckoView manifest validation also passed.
 - The new deterministic overlapping-mutation regression test passed, confirming that two concurrent list additions both survive in persisted data and the active manager.
 - GeckoView Host Compile run #7, ID `49936226073`, is still in progress; Kotlin/asset-package verification is pending.
+
+- Follow-up documentation-triggered **LeafShield Core Tests** run #56, ID `49936332082`: SUCCESS.
+- **LeafShield GeckoView Host Compile** run #7, ID `49936226073`: SUCCESS. All 13 job steps completed, including isolated fixture assembly, extension asset verification, and Kotlin compilation against the pinned GeckoView 162 dependency.
+- Compile success confirms the host helper and extension package compile together; it does not prove runtime request cancellation on the phone.
