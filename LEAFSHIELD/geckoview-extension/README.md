@@ -47,7 +47,7 @@ Run `node --test LEAFSHIELD/tests/*.test.js` from the repository root. The test 
 3. leaves a nonmatching control request allowed; and
 4. surfaces a host that rejects blocking-listener registration.
 
-**This is a mocked contract test, not a GeckoView test.** It proves the adapter's behavior against the expected API shape only. It cannot prove GeckoView 161 accepts the permission, dispatches real network requests, or honors cancellation.
+**This is a mocked contract test, not a GeckoView test.** It proves the adapter's behavior against the expected API shape only. It cannot prove GeckoView 162 accepts the permission, dispatches real network requests, or honors cancellation.
 
 ## Separate Android installer source
 
