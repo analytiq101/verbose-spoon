@@ -830,171 +830,210 @@ jobs:
           python3 - <<'GHOSTLEAF_ACTIVITY'
           from pathlib import Path
           import hashlib
-          
+
           base = Path("app/src/main/java/com/minibrowser/app")
           source_path = base / "MainActivity.kt"
           source = source_path.read_text(encoding="utf-8")
           original_hash = hashlib.sha256(source.encode("utf-8")).hexdigest()
-          ghost = source.replace("class MainActivity : Activity()", "class GhostLeafActivity : Activity()")
+
+          class_anchor = "class MainActivity : Activity() {"
+          if source.count(class_anchor) != 1:
+              raise SystemExit("MiniBrowser MainActivity class anchor mismatch")
+          ghost = source.replace(class_anchor, "class GhostLeafActivity : Activity() {")
           ghost = ghost.replace("this@MainActivity", "this@GhostLeafActivity")
-          if ghost == source or "class GhostLeafActivity : Activity()" not in ghost:
-              raise SystemExit("Could not create separate GhostLeafActivity")
-          ghost = ghost.replace(
-              "import android.net.Uri\n",
-              "import android.net.Uri\n"
-              "import android.os.Handler\n"
-              "import android.os.Looper\n"
-              "import org.json.JSONObject\n"
-              "import org.mozilla.geckoview.ContentBlocking\n"
-              "import org.mozilla.geckoview.GeckoRuntimeSettings\n"
-              "import org.mozilla.geckoview.WebExtension\n"
+
+          import_anchor = "          import org.mozilla.geckoview.GeckoView"
+          imports = (
+              import_anchor + "\n"
+              + "          import android.os.Handler\n"
+              + "          import android.os.Looper\n"
+              + "          import org.json.JSONObject\n"
+              + "          import org.mozilla.geckoview.ContentBlocking\n"
+              + "          import org.mozilla.geckoview.GeckoRuntimeSettings\n"
+              + "          import org.mozilla.geckoview.WebExtension"
           )
-          ghost = ghost.replace(
-              "private var canNavigateForward = false",
-              "private var canNavigateForward = false\n"
-              "    private var ghostLeafFilterReady = false\n"
-              "    private var ghostLeafFilterFailureShown = false"
+          if ghost.count(import_anchor) != 1:
+              raise SystemExit("MiniBrowser import anchor mismatch")
+          ghost = ghost.replace(import_anchor, imports)
+
+          state_anchor = "          private var canNavigateForward = false"
+          state_replacement = (
+              state_anchor + "\n"
+              + "              private var ghostLeafFilterReady = false\n"
+              + "              private var ghostLeafFilterFailureShown = false"
           )
-          if ghost.count("runtime = GeckoRuntime.create(this)") != 1:
+          if ghost.count(state_anchor) != 1:
+              raise SystemExit("MiniBrowser state anchor mismatch")
+          ghost = ghost.replace(state_anchor, state_replacement)
+
+          runtime_anchor = "runtime = GeckoRuntime.create(this)"
+          if ghost.count(runtime_anchor) != 1:
               raise SystemExit("MiniBrowser runtime creation anchor mismatch")
-          ghost = ghost.replace("runtime = GeckoRuntime.create(this)", "runtime = createGhostLeafRuntime()")
-          old_start = "browser.setSession(session)\n                  loadHome()"
-          if ghost.count(old_start) != 1:
-              raise SystemExit("MiniBrowser first-navigation anchor mismatch")
-          ghost = ghost.replace(old_start, "browser.setSession(session)\n                  startGhostLeafFiltering()")
-          runtime_methods = r'''
-                        private fun createGhostLeafRuntime(): GeckoRuntime {
-                            val config = java.io.File(filesDir, "ghostleaf-gecko-config.yaml")
-                            config.writeText(
-                                "prefs:\n" +
-                                "  fission.autostart: true\n" +
-                                "  privacy.resistFingerprinting: true\n" +
-                                "  privacy.donottrackheader.enabled: true\n" +
-                                "  privacy.globalprivacycontrol.enabled: true\n" +
-                                "  privacy.trackingprotection.fingerprinting.enabled: true\n" +
-                                "  privacy.trackingprotection.cryptomining.enabled: true\n" +
-                                "  privacy.query_stripping.enabled: true\n" +
-                                "  privacy.query_stripping.enabled.pbmode: true\n" +
-                                "  network.dns.disablePrefetch: true\n" +
-                                "  network.prefetch-next: false\n" +
-                                "  network.predictor.enabled: false\n" +
-                                "  network.http.speculative-parallel-limit: 0\n" +
-                                "  browser.send_pings: false\n" +
-                                "  geo.enabled: false\n" +
-                                "  dom.security.https_only_mode: true\n" +
-                                "  dom.security.https_only_mode_send_http_background_request: false\n" +
-                                "  network.lna.enabled: true\n" +
-                                "  network.lna.blocking: true\n" +
-                                "  network.lna.block_insecure_contexts: true\n" +
-                                "  security.tls.version.min: 3\n" +
-                                "  security.tls.enable_0rtt_data: false\n" +
-                                "  security.ssl.require_safe_negotiation: true\n" +
-                                "  security.mixed_content.block_display_content: true\n" +
-                                "  network.IDN_show_punycode: true\n"
-                            )
-                            val blocking = ContentBlocking.Settings.Builder()
-                                .antiTracking(ContentBlocking.AntiTracking.STRICT)
-                                .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
-                                .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
-                                .cookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
-                                .strictSocialTrackingProtection(true)
-                                .cookiePurging(true)
-                                .queryParameterStrippingEnabled(true)
-                                .queryParameterStrippingPrivateBrowsingEnabled(true)
-                                .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
-                                .build()
-                            val settings = GeckoRuntimeSettings.Builder()
-                                .contentBlocking(blocking)
-                                .globalPrivacyControlEnabled(true)
-                                .aboutConfigEnabled(false)
-                                .remoteDebuggingEnabled(false)
-                                .consoleOutput(false)
-                                .loginAutofillEnabled(false)
-                                .setLnaEnabled(true)
-                                .setLnaBlocking(true)
-                                .setLnaBlockTrackers(true)
-                                .allowInsecureConnections(GeckoRuntimeSettings.HTTPS_ONLY)
-                                .configFilePath(config.absolutePath)
-                                .trustedRecursiveResolverUri("https://mozilla.cloudflare-dns.com/dns-query")
-                                .trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_ONLY)
-                                .build()
-                            return GeckoRuntime.create(applicationContext, settings)
-                        }
-          
-                        private fun startGhostLeafFiltering() {
-                            runtime.webExtensionController
-                                .ensureBuiltIn("resource://android/assets/ghostleaf/", "ghostleaf@ghostleaf.app")
-                                .accept(
-                                    { extension ->
-                                        extension.setMessageDelegate(object : WebExtension.MessageDelegate {
-                                            override fun onMessage(
-                                                nativeApp: String,
-                                                message: Any,
-                                                sender: WebExtension.MessageSender
-                                            ): GeckoResult<Any>? {
-                                                if (nativeApp != "ghostleaf.filter.runtime" ||
-                                                    sender.session != null || message !is JSONObject) return null
-                                                if (message.optString("type") == "ghostleaf-filter-runtime-status") {
-                                                    when (message.optString("status")) {
-                                                        "started" -> runOnUiThread {
-                                                            ghostLeafFilterReady = true
-                                                            pageTitle.text = "GhostLeaf protection active"
-                                                            loadHome()
-                                                        }
-                                                        "failed" -> runOnUiThread {
-                                                            showGhostLeafFailure("The original filtering engine failed to start.")
-                                                        }
-                                                    }
-                                                }
-                                                return null
-                                            }
-                                        }, "ghostleaf.filter.runtime")
-                                        runtime.webExtensionController.setAllowedInPrivateBrowsing(extension, true)
-                                        Handler(Looper.getMainLooper()).postDelayed({
-                                            if (!ghostLeafFilterReady) {
-                                                showGhostLeafFailure("Filtering did not confirm readiness within 20 seconds.")
-                                            }
-                                        }, 20000)
-                                    },
-                                    { error ->
-                                        runOnUiThread {
-                                            showGhostLeafFailure(
-                                                "Built-in filtering extension could not be installed: " +
-                                                (error?.message ?: error?.javaClass?.simpleName ?: "unknown error")
-                                            )
-                                        }
-                                    }
-                                )
-                        }
-          
-                        private fun showGhostLeafFailure(message: String) {
-                            if (ghostLeafFilterFailureShown || isFinishing || isDestroyed) return
-                            ghostLeafFilterFailureShown = true
-                            pageTitle.text = "GhostLeaf protection unavailable — browsing paused"
-                            Toast.makeText(this, message, Toast.LENGTH_LONG).show()
-                        }
-          
-          '''
-          constAnchor="              private fun buildInterface() {";
-          if(ghost.split(constAnchor).length!==2) throw new Error("buildInterface anchor mismatch");
-          ghost=ghost.replace(constAnchor,runtime_methods+constAnchor);
-          const navAnchor="                  if (value.isEmpty()) return";
-          if(ghost.split(navAnchor).length!==2) throw new Error("navigate anchor mismatch");
-          ghost=ghost.replace(navAnchor,navAnchor+"\n                  if (!ghostLeafFilterReady) {\n                      Toast.makeText(this, \"GhostLeaf filtering is still starting. Please wait.\", Toast.LENGTH_SHORT).show()\n                      return\n                  }");
-          const homeAnchor='              private fun loadHome() {\n                  address.setText("https://duckduckgo.com/")';
-          if(ghost.split(homeAnchor).length!==2) throw new Error("home anchor mismatch");
-          ghost=ghost.replace(homeAnchor,'              private fun loadHome() {\n                  if (!ghostLeafFilterReady) return\n                  address.setText("https://duckduckgo.com/")');
-          (base / "GhostLeafActivity.kt").write_text(ghost, encoding="utf-8")
-          if hashlib.sha256(source_path.read_bytes()).hexdigest()!=original_hash:
-              raise SystemExit("MiniBrowser MainActivity changed unexpectedly")
-          manifest_path=Path("app/src/main/AndroidManifest.xml")
-          xml=manifest_path.read_text(encoding="utf-8")
-          if xml.count('android:name=".MainActivity"')!=1: raise SystemExit("Manifest activity anchor mismatch")
-          xml=xml.replace('android:name=".MainActivity"','android:name=".GhostLeafActivity"')
-          xml=xml.replace('android:label="MiniBrowser"','android:label="GhostLeaf"')
-          manifest_path.write_text(xml,encoding="utf-8")
-          print("Created GhostLeafActivity. MiniBrowser MainActivity source remains byte-for-byte unchanged.")
-          
+          ghost = ghost.replace(runtime_anchor, "runtime = createGhostLeafRuntime()")
+
+          first_navigation_anchor = "                  browser.setSession(session)\n                  loadHome()"
+          if ghost.count(first_navigation_anchor) != 1:
+              raise SystemExit("MiniBrowser initial navigation anchor mismatch")
+          ghost = ghost.replace(
+              first_navigation_anchor,
+              "                  browser.setSession(session)\n                  startGhostLeafFiltering()"
+          )
+
+          runtime_methods = r"""
+              private fun createGhostLeafRuntime(): GeckoRuntime {
+                  val config = java.io.File(filesDir, "ghostleaf-gecko-config.yaml")
+                  config.writeText(
+                      "prefs:\\n" +
+                      "  fission.autostart: true\\n" +
+                      "  privacy.resistFingerprinting: true\\n" +
+                      "  privacy.donottrackheader.enabled: true\\n" +
+                      "  privacy.globalprivacycontrol.enabled: true\\n" +
+                      "  privacy.trackingprotection.fingerprinting.enabled: true\\n" +
+                      "  privacy.trackingprotection.cryptomining.enabled: true\\n" +
+                      "  privacy.query_stripping.enabled: true\\n" +
+                      "  privacy.query_stripping.enabled.pbmode: true\\n" +
+                      "  network.dns.disablePrefetch: true\\n" +
+                      "  network.prefetch-next: false\\n" +
+                      "  network.predictor.enabled: false\\n" +
+                      "  network.http.speculative-parallel-limit: 0\\n" +
+                      "  browser.send_pings: false\\n" +
+                      "  geo.enabled: false\\n" +
+                      "  dom.security.https_only_mode: true\\n" +
+                      "  dom.security.https_only_mode_send_http_background_request: false\\n" +
+                      "  network.lna.enabled: true\\n" +
+                      "  network.lna.blocking: true\\n" +
+                      "  network.lna.block_insecure_contexts: true\\n" +
+                      "  security.tls.version.min: 3\\n" +
+                      "  security.tls.enable_0rtt_data: false\\n" +
+                      "  security.ssl.require_safe_negotiation: true\\n" +
+                      "  security.mixed_content.block_display_content: true\\n" +
+                      "  network.IDN_show_punycode: true\\n"
+                  )
+                  val blocking = ContentBlocking.Settings.Builder()
+                      .antiTracking(ContentBlocking.AntiTracking.STRICT)
+                      .enhancedTrackingProtectionLevel(ContentBlocking.EtpLevel.STRICT)
+                      .cookieBehavior(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+                      .cookieBehaviorPrivateMode(ContentBlocking.CookieBehavior.ACCEPT_FIRST_PARTY_AND_ISOLATE_OTHERS)
+                      .strictSocialTrackingProtection(true)
+                      .cookiePurging(true)
+                      .queryParameterStrippingEnabled(true)
+                      .queryParameterStrippingPrivateBrowsingEnabled(true)
+                      .safeBrowsing(ContentBlocking.SafeBrowsing.DEFAULT)
+                      .build()
+                  val settings = GeckoRuntimeSettings.Builder()
+                      .contentBlocking(blocking)
+                      .globalPrivacyControlEnabled(true)
+                      .aboutConfigEnabled(false)
+                      .remoteDebuggingEnabled(false)
+                      .consoleOutput(false)
+                      .loginAutofillEnabled(false)
+                      .setLnaEnabled(true)
+                      .setLnaBlocking(true)
+                      .setLnaBlockTrackers(true)
+                      .allowInsecureConnections(GeckoRuntimeSettings.HTTPS_ONLY)
+                      .configFilePath(config.absolutePath)
+                      .trustedRecursiveResolverUri("https://mozilla.cloudflare-dns.com/dns-query")
+                      .trustedRecursiveResolverMode(GeckoRuntimeSettings.TRR_MODE_ONLY)
+                      .build()
+                  return GeckoRuntime.create(applicationContext, settings)
+              }
+
+              private fun startGhostLeafFiltering() {
+                  runtime.webExtensionController
+                      .ensureBuiltIn("resource://android/assets/ghostleaf/", "ghostleaf@ghostleaf.app")
+                      .accept(
+                          { extension ->
+                              extension.setMessageDelegate(object : WebExtension.MessageDelegate {
+                                  override fun onMessage(
+                                      nativeApp: String,
+                                      message: Any,
+                                      sender: WebExtension.MessageSender
+                                  ): GeckoResult<Any>? {
+                                      if (nativeApp != "ghostleaf.filter.runtime" ||
+                                          sender.session != null || message !is JSONObject) return null
+                                      if (message.optString("type") == "ghostleaf-filter-runtime-status") {
+                                          when (message.optString("status")) {
+                                              "started" -> runOnUiThread {
+                                                  ghostLeafFilterReady = true
+                                                  pageTitle.text = "GhostLeaf protection active"
+                                                  loadHome()
+                                              }
+                                              "failed" -> runOnUiThread {
+                                                  showGhostLeafFailure("The original filtering engine failed to start.")
+                                              }
+                                          }
+                                      }
+                                      return null
+                                  }
+                              }, "ghostleaf.filter.runtime")
+                              runtime.webExtensionController.setAllowedInPrivateBrowsing(extension, true)
+                              Handler(Looper.getMainLooper()).postDelayed({
+                                  if (!ghostLeafFilterReady) {
+                                      showGhostLeafFailure("Filtering did not confirm readiness within 20 seconds.")
+                                  }
+                              }, 20000)
+                          },
+                          { error ->
+                              runOnUiThread {
+                                  showGhostLeafFailure(
+                                      "Built-in filtering extension could not be installed: " +
+                                      (error?.message ?: error?.javaClass?.simpleName ?: "unknown error")
+                                  )
+                              }
+                          }
+                      )
+              }
+
+              private fun showGhostLeafFailure(message: String) {
+                  if (ghostLeafFilterFailureShown || isFinishing || isDestroyed) return
+                  ghostLeafFilterFailureShown = true
+                  pageTitle.text = "GhostLeaf protection unavailable — browsing paused"
+                  Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+              }
+
+          """
+          method_anchor = "              private fun buildInterface() {"
+          if ghost.count(method_anchor) != 1:
+              raise SystemExit("MiniBrowser buildInterface method anchor mismatch")
+          ghost = ghost.replace(method_anchor, runtime_methods + method_anchor)
+
+          navigate_anchor = "                  if (value.isEmpty()) return"
+          navigate_gate = (
+              navigate_anchor + "\n"
+              + "                  if (!ghostLeafFilterReady) {\n"
+              + "                      Toast.makeText(this, \"GhostLeaf filtering is still starting. Please wait.\", Toast.LENGTH_SHORT).show()\n"
+              + "                      return\n"
+              + "                  }"
+          )
+          if ghost.count(navigate_anchor) != 1:
+              raise SystemExit("MiniBrowser navigate method anchor mismatch")
+          ghost = ghost.replace(navigate_anchor, navigate_gate)
+
+          home_anchor = '              private fun loadHome() {\n                  address.setText("https://duckduckgo.com/")'
+          home_replacement = (
+              "              private fun loadHome() {\n"
+              + "                  if (!ghostLeafFilterReady) return\n"
+              + '                  address.setText("https://duckduckgo.com/")'
+          )
+          if ghost.count(home_anchor) != 1:
+              raise SystemExit("MiniBrowser loadHome method anchor mismatch")
+          ghost = ghost.replace(home_anchor, home_replacement)
+
+          output_path = base / "GhostLeafActivity.kt"
+          output_path.write_text(ghost, encoding="utf-8")
+
+          if hashlib.sha256(source_path.read_bytes()).hexdigest() != original_hash:
+              raise SystemExit("MiniBrowser MainActivity.kt changed unexpectedly")
+
+          manifest_path = Path("app/src/main/AndroidManifest.xml")
+          xml = manifest_path.read_text(encoding="utf-8")
+          manifest_anchor = 'android:name=".MainActivity"'
+          if xml.count(manifest_anchor) != 1:
+              raise SystemExit("Launcher activity manifest anchor mismatch")
+          xml = xml.replace(manifest_anchor, 'android:name=".GhostLeafActivity"')
+          xml = xml.replace('android:label="MiniBrowser"', 'android:label="GhostLeaf"')
+          manifest_path.write_text(xml, encoding="utf-8")
+          print("Created GhostLeafActivity. MiniBrowser MainActivity.kt remains byte-for-byte unchanged.")
           GHOSTLEAF_ACTIVITY
           test -s android/app/src/main/assets/ghostleaf/ghostleaf-filter-engine.js
           test -s android/app/src/main/assets/ghostleaf/ghostleaf-list-storage.js
