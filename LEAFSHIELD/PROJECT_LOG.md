@@ -428,3 +428,33 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Corrected stale GeckoView 161 references in the host README to GeckoView 162.
 - This is a compile-only fixture. No APK was assembled or installed, no Activity/MainActivity source was changed, and live request interception remains NOT VERIFIED.
 - Next: build a separate, isolated real-runtime probe source/compile fixture. Its purpose is to verify extension startup, blocking-listener acceptance, callback delivery, and cancellation against a controlled local resource without touching MiniBrowser's MainActivity. A device run will still be required for the final runtime claim.
+
+
+## 2026-12-17 — Isolated GeckoView live-request probe source
+
+### Changes made
+
+- Added a separate probe extension under `LEAFSHIELD/geckoview-probe-extension/` with its own extension ID and a single temporary rule targeting only `127.0.0.1/blocked.js` script requests.
+- Added `LEAFSHIELD/android-host-probe/` with a standalone diagnostic Activity and local HTTP server. It serves a controlled page, one matching script and one nonmatching control script, then records whether each request reached the server and whether the page observed load/error events.
+- The probe app is separate from MiniBrowser. It does not alter the production extension, MiniBrowser's Activity, or `MainActivity.kt`.
+- Extended the isolated host compile workflow to package and validate both extension asset trees and compile the probe Activity against the pinned GeckoView 162 dependency.
+- The workflow remains compile-only: no APK is assembled or installed.
+
+### Current verification
+
+- Commit: `cf5a3179d2614231af2b57b754c9cc1faabc5af7`.
+- Host compile workflow run #5, ID `49921616185`: IN PROGRESS at log update.
+- Core test workflow on the preceding documentation checkpoint completed successfully (run ID `49921498036`).
+- Probe source has not yet been compiled or run on a physical Android device.
+- Real GeckoView listener acceptance, live callback delivery, and browser-enforced cancellation remain NOT VERIFIED.
+
+### Probe pass criteria
+
+- The matching `/blocked.js` request does not reach the local server and its page error event is reported.
+- The nonmatching `/allowed.js` request reaches the local server and its page load event is reported.
+- Only after a device run satisfies both conditions may this narrow GeckoView 162 request-cancellation probe be marked PASS. This does not establish comprehensive filtering or ad removal.
+
+### Safety boundary
+
+- The test rule exists only in the dedicated probe extension; production defaults remain empty.
+- No MiniBrowser source, browser UI, or APK output was changed or produced.
