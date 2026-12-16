@@ -30,8 +30,16 @@ object LeafShieldExtensionInstaller {
         runtime.getWebExtensionController()
             .ensureBuiltIn(EXTENSION_ASSET_URI, EXTENSION_ID)
             .accept(
-                { extension -> onInstalled(extension) },
-                { error -> onError(error) }
+                { extension ->
+                    if (extension != null) {
+                        onInstalled(extension)
+                    } else {
+                        onError(IllegalStateException("GeckoView returned no installed extension"))
+                    }
+                },
+                { error ->
+                    onError(error ?: IllegalStateException("GeckoView returned no installation error"))
+                }
             )
     }
 }
