@@ -269,3 +269,37 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - New tests specifically verified request counter accounting, URL-free error reporting, callback-observed vs interception-verified status, and cosmetic adapter failure isolation.
 - No Android build or APK was produced.
 - GeckoView/Android live interception and real-world ad removal remain NOT VERIFIED.
+
+
+## 2026-12-16 — Portable rule repository boundary
+
+### Changes made
+
+- Added `LEAFSHIELD/src/leafshield-rule-repository.js`, a browser-independent repository module.
+- The repository accepts only a generic asynchronous persistence provider with `read()` and `write(payload)`; it does not know about WebExtensions, Android, files, or UI.
+- Moved schema validation, default-list loading, list limits, rule compilation, list mutations, and persist-before-activate behavior into the generic repository.
+- Refactored `ghostleaf-list-storage.js` into a compatibility bridge translating `browser.storage.local.get/set` into generic `read/write` operations.
+- The bridge accepts explicit `options.repositoryApi` injection or the bundled `LeafShieldRuleRepository` global. The repository script must be loaded before the compatibility bridge in a browser bundle.
+- Added `LEAFSHIELD/CORE_CONTRACT.md` defining core, repository, persistence, request, cosmetic, policy, health and versioning boundaries.
+- Added a test proving the repository works with a plain in-memory read/write provider and retains the previous active manager after a rejected mutation.
+- Existing runtime call shape remains compatible when the repository module is loaded in the bundle; no browser UI or Android Activity was changed.
+
+### CI history and verification
+
+- First test attempt: workflow run #11 (`49812003135`) FAILED because the initial storage bridge required explicit repository injection, while existing runtime call sites did not pass it. This was an integration-contract oversight, not a rule-engine test failure.
+- Corrected the bridge to resolve the bundled `LeafShieldRuleRepository` global when explicit injection is absent.
+- Intermediate runs #9, #10 and #12 were cancelled by the workflow's existing concurrency policy as later commits superseded them.
+- Final workflow: **LeafShield Core Tests**, run #13.
+- Run ID: `49812089738`.
+- Run URL: https://github.com/analytiq101/verbose-spoon/actions/runs/49812089738
+- Tested commit: `c419896aa5c179c4ae8ece55dd1001c3688aa800`.
+- Conclusion: SUCCESS.
+- All seven source modules plus the new repository module passed syntax checking.
+- All 17 tests passed; 0 failed, 0 skipped.
+
+### Remaining verification boundary
+
+- This proves the repository's generic read/write contract under Node.js tests.
+- The generated WebExtension bundle has not yet been updated to include `leafshield-rule-repository.js`; it must be included before the compatibility storage bridge when that bundle is next rebuilt.
+- GeckoView/Android live interception and real-world ad removal remain NOT VERIFIED.
+- No APK was built and MiniBrowser `MainActivity.kt` was not modified.
