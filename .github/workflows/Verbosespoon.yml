@@ -33,17 +33,13 @@ name: GhostLeaf Single-File Builder (self-contained)
 #   but checks can be bypassed. Production signing and authenticated update integrity remain paused.
 
 on:
-  schedule:
-    - cron: '30 3 * * 1'
-  push:
-    branches: [main, master, ghostleaf-filtering-test]
+  # GhostLeaf is paused. Manual dispatch only; LeafShield pushes must not start this workflow.
   workflow_dispatch:
     inputs:
       build_number:
         description: 'Optional numeric override for --build-number (default: run number)'
         required: false
         default: ''
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
@@ -4797,22 +4793,7 @@ jobs:
           done
           ls -lh unsigned
 
-      - name: Remove artifacts from previous runs before uploading this build
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          artifact_ids="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/actions/artifacts?per_page=100" --jq ".artifacts[] | select(.expired == false and .workflow_run.id != ${GITHUB_RUN_ID}) | .id")"
-          if [[ -z "$artifact_ids" ]]; then
-            echo "No artifacts from previous runs need cleanup."
-            exit 0
-          fi
-          while IFS= read -r artifact_id; do
-            [[ -n "$artifact_id" ]] || continue
-            gh api --method DELETE "repos/${GITHUB_REPOSITORY}/actions/artifacts/${artifact_id}"
-            echo "Deleted previous-run artifact ${artifact_id}."
-          done <<< "$artifact_ids"
-
+      # Do not delete repository-wide artifacts here. Other workflows own their artifacts.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: pre-sign-apks
