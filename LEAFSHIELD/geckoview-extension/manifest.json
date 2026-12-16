@@ -1,0 +1,31 @@
+{
+  "manifest_version": 2,
+  "name": "LeafShield Filtering Host",
+  "version": "0.1.0",
+  "description": "GeckoView WebExtension host for the browser-independent LeafShield filtering engine.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "leafshield-host@analytiq.local",
+      "strict_min_version": "120.0"
+    }
+  },
+  "permissions": [
+    "storage",
+    "webRequest",
+    "webRequestBlocking",
+    "<all_urls>"
+  ],
+  "background": {
+    "scripts": [
+      "../src/ghostleaf-filter-engine.js",
+      "../src/leafshield-rule-repository.js",
+      "../src/ghostleaf-list-storage.js",
+      "../src/ghostleaf-youtube-policy.js",
+      "../src/ghostleaf-webrequest-adapter.js",
+      "../src/ghostleaf-cosmetic-runtime.js",
+      "../src/ghostleaf-filter-runtime.js",
+      "background.js"
+    ],
+    "persistent": true
+  }
+}
