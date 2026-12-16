@@ -115,3 +115,36 @@ Manually run **Actions → LeafShield Source Extraction → Run workflow** on br
 - Extraction and JavaScript syntax tests: NOT YET RUN.
 - No engine source modified.
 - No MiniBrowser `MainActivity.kt` modified.
+
+
+## 2026-12-16 — Canonical source extraction completed
+
+### Workflow result
+- Workflow: **LeafShield Source Extraction**
+- Run ID: `49807958927`
+- Run URL: https://github.com/analytiq101/verbose-spoon/actions/runs/49807958927
+- Trigger: `workflow_dispatch` from `main`
+- Result: SUCCESS (all six workflow steps completed successfully).
+
+### Canonical source files created
+All seven modules were extracted into `LEAFSHIELD/src/`:
+- `ghostleaf-filter-engine.js` — 15,037 bytes
+- `ghostleaf-list-storage.js` — 6,310 bytes
+- `ghostleaf-webrequest-adapter.js` — 3,962 bytes
+- `ghostleaf-cosmetic-runtime.js` — 4,427 bytes
+- `ghostleaf-youtube-policy.js` — 3,564 bytes
+- `ghostleaf-filter-runtime.js` — 3,328 bytes
+- `ghostleaf-rule-registry.js` — 7,121 bytes
+
+### Verification
+- Extraction script completed and found all seven expected modules: PASS.
+- `node --check` on every extracted JavaScript module: PASS.
+- Canonical files committed and pushed to `minibrowser-standalone`: PASS.
+- Extraction commit: `9a28193`.
+- GitHub tree independently checked; all seven files are present: PASS.
+- No MiniBrowser `MainActivity.kt` changes.
+- No browser APK was built by this extraction workflow.
+- Runtime behavior and filtering effectiveness remain UNVERIFIED.
+
+### Next engineering milestone
+Create a browser-independent test harness and inspect each extracted module's imports, globals, side effects, browser API assumptions, and rule-matching behavior. Do not refactor behavior until baseline tests characterize the existing implementation.
