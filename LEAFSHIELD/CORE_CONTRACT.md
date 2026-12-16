@@ -1,0 +1,100 @@
+# LeafShield Core and Host-Adapter Contract
+
+Status: architecture contract, version 1.0 (2026-12-16).
+
+## Purpose
+
+LeafShield is a reusable filtering component. Its rule parser, matcher, rule registry, and rule repository must remain independent of a particular browser, Android Activity, UI, tab model, or networking API.
+
+The current source was extracted from GhostLeaf. Some filenames, exported global names, storage keys, and error names still carry GhostLeaf compatibility branding. Do not rename persisted keys or public exports without an explicit migration plan.
+
+## Layer boundaries
+
+### 1. Browser-independent filtering core
+
+Canonical module: `src/ghostleaf-filter-engine.js`.
+
+Public API:
+- `parseRules(source, limits?)` parses the owned rule language.
+- `createEngine(sourceOrRules)` returns immutable `decide()` and `cosmeticSelectors()` operations.
+- `createRuleManager(options?)` manages named lists and atomically compiles list replacements.
+- `hostMatches(host, ruleHost)` performs exact/subdomain matching.
+
+Core input contract:
+- `decide(url, requestType, context?)` accepts a URL string, a normalized resource-type string, and optional `{ thirdParty: boolean }`.
+- Missing third-party context does not match party-scoped rules.
+- Unsupported or invalid URL schemes fail open with an explicit reason.
+- The core does not read or write storage, register listeners, access tabs, inject CSS, make network calls, inspect page DOM, or display UI.
+
+The only browser-adjacent primitive currently used by the core is the standard JavaScript `URL` constructor. A host must provide a conforming URL implementation.
+
+### 2. Browser-independent rule repository
+
+Canonical module: `src/leafshield-rule-repository.js`.
+
+Public API: `createRuleRepository(persistence, engineApi, options?)`.
+
+The persistence provider contract is:
+- `read()`: async; returns the stored schema payload or `undefined` when no data exists.
+- `write(payload)`: async; persists the complete schema payload or rejects on failure.
+
+The repository owns schema validation, list limits, rule compilation, defaults, list mutations, and atomic in-memory replacement. It persists a compiled candidate before making that candidate active. A rejected write must leave the previous active manager unchanged.
+
+The repository does not know what `browser.storage.local`, Android preferences, a file, or another storage backend is.
+
+### 3. Host persistence adapters
+
+Compatibility module: `src/ghostleaf-list-storage.js`.
+
+This module translates WebExtensions `storageArea.get(key)` and `storageArea.set({[key]: payload})` into the generic `read()/write(payload)` contract. It requires `LeafShieldRuleRepository` to be loaded first in a browser bundle, or accepts `options.repositoryApi` for explicit dependency injection.
+
+Future GeckoView, Android, desktop, or other browser integrations should supply their own persistence adapter rather than adding browser APIs to the repository or engine.
+
+### 4. Request interception adapter
+
+Compatibility module: `src/ghostleaf-webrequest-adapter.js`.
+
+This adapter translates host request events into core calls. It is not part of the browser-independent core. It currently:
+- registers `webRequest.onBeforeRequest` with blocking permission;
+- evaluates only GET requests outside protected request classes;
+- preserves main-frame/subframe navigation, media, objects, WebSockets, pings, CSP reports, and non-GET methods;
+- fails open on guard/engine errors and exposes URL-free counters/categories.
+
+The host must provide a reliable `thirdParty` boolean for party-scoped rules. Unknown context must not be guessed.
+
+### 5. Optional cosmetic adapter
+
+Compatibility module: `src/ghostleaf-cosmetic-runtime.js`.
+
+This adapter translates core selectors into host user-origin CSS. It is optional. Missing or failed cosmetic support must not disable request filtering. It must not execute rule text as JavaScript or inject it into page-owned script contexts.
+
+### 6. Compatibility policy and provenance
+
+- `src/ghostleaf-youtube-policy.js` is a compatibility guard, not an in-stream ad detector. It preserves selected navigation, player API, and media requests.
+- `src/ghostleaf-rule-registry.js` validates rule provenance and positive/negative tests. It does not install rules or access browser APIs.
+- `src/ghostleaf-filter-runtime.js` is a host bootstrap/health aggregator, not the reusable core.
+
+## Health semantics
+
+These states must not be conflated:
+- Storage loaded: persisted/default rule definitions were read and compiled.
+- Listener installed: the host accepted listener registration.
+- Callback observed: the registered callback has been invoked.
+- Interception verified: a host-level live request probe demonstrated that real browser traffic reaches the adapter and receives the expected result.
+
+A Node mock test can prove callback behavior, not live GeckoView interception. LeafShield must never display or report "protected" solely because storage loaded or a listener was registered.
+
+## Versioning and compatibility
+
+- Rule syntax and schema versions are compatibility surfaces.
+- Persisted keys and schema payloads require migration tests before renaming.
+- Host adapters may vary by browser capability; the core API should not.
+- Preserve fail-open behavior unless a separately reviewed policy decision changes it.
+- Keep original rule authorship/provenance records. Do not import third-party filter-list syntax or data as a shortcut.
+
+## Current limitations (not production claims)
+
+- The existing request adapter has a conservative request-class/method policy and is not comprehensive.
+- The YouTube policy does not remove in-stream ads.
+- GeckoView live request interception, Android runtime behavior, and real-world ad removal have not yet been verified.
+- The repository abstraction is now separate in source, but any generated browser bundle must include `leafshield-rule-repository.js` before `ghostleaf-list-storage.js`.
