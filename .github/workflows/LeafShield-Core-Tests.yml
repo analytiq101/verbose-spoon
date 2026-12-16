@@ -1,0 +1,43 @@
+name: LeafShield Core Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [minibrowser-standalone]
+    paths:
+      - 'LEAFSHIELD/**'
+      - '.github/workflows/LeafShield-Core-Tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leafshield-core-tests
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout LeafShield source
+        uses: actions/checkout@v4
+        with:
+          ref: minibrowser-standalone
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Check module syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in LEAFSHIELD/src/*.js; do
+            node --check "$file"
+          done
+
+      - name: Run browser-independent baseline tests
+        run: node --test LEAFSHIELD/tests/*.test.js
