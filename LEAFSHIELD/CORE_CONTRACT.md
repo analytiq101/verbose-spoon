@@ -50,7 +50,20 @@ This module translates WebExtensions `storageArea.get(key)` and `storageArea.set
 
 Future GeckoView, Android, desktop, or other browser integrations should supply their own persistence adapter rather than adding browser APIs to the repository or engine.
 
-### 4. Request interception adapter
+### 4. Normalized host-request contract
+
+Canonical module: `src/leafshield-request-contract.js`.
+
+Public API: `normalize(hostDetails)` returns a frozen, browser-independent request record:
+- `url`: validated HTTP(S)/WS(S) URL, canonicalized by the standard URL parser.
+- `method`: uppercase method token, or `null` when missing/invalid.
+- `resourceType`: lowercase host resource type, or `null` when missing/invalid.
+- `initiatorUrl` and `documentUrl`: independently validated HTTP(S) URLs; neither is substituted for the other.
+- `thirdParty`: explicit boolean or `null`; `contextStatus` identifies known first-party, known third-party, or unknown.
+
+Invalid/unsupported request URLs return a frozen invalid record with a reason category. Credentials in URLs are rejected. The contract does not infer a method, resource type, initiator, document URL, or site relationship. Host adapters must skip evaluation when method or resource type is unavailable, and party-scoped rules must not match when third-party context is unknown.
+
+### 5. Request interception adapter
 
 Compatibility module: `src/ghostleaf-webrequest-adapter.js`.
 
@@ -62,13 +75,13 @@ This adapter translates host request events into core calls. It is not part of t
 
 The host must provide a reliable `thirdParty` boolean for party-scoped rules. Unknown context must not be guessed.
 
-### 5. Optional cosmetic adapter
+### 6. Optional cosmetic adapter
 
 Compatibility module: `src/ghostleaf-cosmetic-runtime.js`.
 
 This adapter translates core selectors into host user-origin CSS. It is optional. Missing or failed cosmetic support must not disable request filtering. It must not execute rule text as JavaScript or inject it into page-owned script contexts.
 
-### 6. Compatibility policy and provenance
+### 7. Compatibility policy and provenance
 
 - `src/ghostleaf-youtube-policy.js` is a compatibility guard, not an in-stream ad detector. It preserves selected navigation, player API, and media requests.
 - `src/ghostleaf-rule-registry.js` validates rule provenance and positive/negative tests. It does not install rules or access browser APIs.
