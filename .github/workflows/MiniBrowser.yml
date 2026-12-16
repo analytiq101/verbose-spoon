@@ -42,10 +42,10 @@ jobs:
           sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
           test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
 
-      - name: Set up Gradle 9.8.2
+      - name: Set up Gradle 9.5.0
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '9.8.2'
+          gradle-version: '9.5.0'
           cache-read-only: false
 
       - name: Generate standalone MiniBrowser Android project
@@ -76,7 +76,8 @@ jobs:
 
           cat > build.gradle.kts <<'EOF'
           plugins {
-              id("com.android.application") version "9.5.0" apply false
+              id("com.android.application") version "9.3.1" apply false
+              id("org.jetbrains.kotlin.android") version "2.4.21" apply false
           }
           EOF
 
@@ -85,12 +86,15 @@ jobs:
           org.gradle.workers.max=2
           org.gradle.parallel=false
           org.gradle.caching=true
+          android.builtInKotlin=false
+          android.newDsl=false
           kotlin.code.style=official
           EOF
 
           cat > app/build.gradle.kts <<'EOF'
           plugins {
               id("com.android.application")
+              id("org.jetbrains.kotlin.android")
           }
 
           android {
