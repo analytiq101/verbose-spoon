@@ -13,6 +13,7 @@
 
   function modules() {
     return {
+      requestContract: globalThis.LeafShieldRequestContract,
       engine: globalThis.GhostLeafFilterEngine,
       storage: globalThis.GhostLeafListStorage,
       youtube: globalThis.GhostLeafYouTubePolicy,
