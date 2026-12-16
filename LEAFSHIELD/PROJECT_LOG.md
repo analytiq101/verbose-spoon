@@ -254,3 +254,18 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Real-world ad removal: NOT VERIFIED.
 - No APK build triggered.
 - MiniBrowser `MainActivity.kt` not modified.
+
+
+### CI verification completed
+
+- Workflow: **LeafShield Core Tests**
+- Run number: 7
+- Run ID: `49811801993`
+- Run URL: https://github.com/analytiq101/verbose-spoon/actions/runs/49811801993
+- Tested commit: `29a2731d00e0d56bd13cd903d6cb33aec30f657a`
+- Conclusion: SUCCESS.
+- All seven JavaScript modules passed `node --check`.
+- All 16 Node.js tests passed; 0 failed, 0 skipped.
+- New tests specifically verified request counter accounting, URL-free error reporting, callback-observed vs interception-verified status, and cosmetic adapter failure isolation.
+- No Android build or APK was produced.
+- GeckoView/Android live interception and real-world ad removal remain NOT VERIFIED.
