@@ -417,3 +417,14 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Updated `LeafShieldExtensionInstaller.kt` to explicitly handle a null extension and null error rather than passing nullable values to non-null callbacks.
 - Core tests after the correction: **LeafShield Core Tests run #40**, ID `49815673432`, SUCCESS; 23 passed, 0 failed.
 - The corrected GeckoView host compile is running as **LeafShield GeckoView Host Compile run #3**, ID `49815673686`. Result pending at the time of this log entry.
+
+
+### GeckoView 162 host compile verified
+
+- Rechecked **LeafShield GeckoView Host Compile** run #3, ID `49815673686`.
+- Result: SUCCESS. All 19 job steps completed; extension asset validation and `:app:compileDebugKotlin` passed.
+- Tested commit: `03a333ece744846afffa3c0d11361145705dcbe8`.
+- The earlier nullable GeckoResult callback compile failure is resolved.
+- Corrected stale GeckoView 161 references in the host README to GeckoView 162.
+- This is a compile-only fixture. No APK was assembled or installed, no Activity/MainActivity source was changed, and live request interception remains NOT VERIFIED.
+- Next: build a separate, isolated real-runtime probe source/compile fixture. Its purpose is to verify extension startup, blocking-listener acceptance, callback delivery, and cancellation against a controlled local resource without touching MiniBrowser's MainActivity. A device run will still be required for the final runtime claim.
