@@ -541,3 +541,10 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 
 ### Next task
 - Confirm the core CI run passes. Then continue the portability audit by defining and testing a normalized host-request contract (URL, method, resource type, initiator/document URL, and explicit third-party context) without guessing unavailable context.
+
+
+### Concurrency hardening verification update
+- **LeafShield Core Tests** run #55, ID `49936257475`, tested commit `d2400b109e8a9f8127a47700a8644e37f9cadba4`: SUCCESS.
+- All 24 tests passed; 0 failed. JavaScript syntax checks and GeckoView manifest validation also passed.
+- The new deterministic overlapping-mutation regression test passed, confirming that two concurrent list additions both survive in persisted data and the active manager.
+- GeckoView Host Compile run #7, ID `49936226073`, is still in progress; Kotlin/asset-package verification is pending.
