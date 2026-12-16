@@ -173,3 +173,115 @@ test('runtime refuses to start when required browser storage is missing', () => 
     engine, storage: storageModule, webRequest, youtube
   }, []), /browser.storage.local is required/);
 });
+
+
+test('request diagnostics account for blocked, allowed, skipped and guarded requests', () => {
+  const onBeforeRequest = eventHook();
+  const manager = engine.createRuleManager();
+  manager.replaceList('diagnostics', 'BLOCK_DOMAIN ads.example.test');
+  const adapter = webRequest.createAdapter(
+    { webRequest: { onBeforeRequest } }, engine, [], {
+      manager,
+      requestGuard: details => details.url.includes('safe.example.test') ? { action: 'allow' } : { action: 'continue' }
+    }
+  );
+  adapter.install();
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://ads.example.test/ad.js', type: 'script', method: 'GET'
+  }), { cancel: true });
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://safe.example.test/player.js', type: 'script', method: 'GET'
+  }), {});
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://ads.example.test/watch', type: 'main_frame', method: 'GET'
+  }), {});
+  const state = adapter.stats();
+  assert.equal(state.listenerInstalled, true);
+  assert.equal(state.callbackObserved, true);
+  assert.equal(state.totalRequests, 3);
+  assert.equal(state.evaluated, 1);
+  assert.equal(state.blocked, 1);
+  assert.equal(state.allowed, 1);
+  assert.equal(state.skipped, 1);
+  assert.equal(state.guarded, 1);
+  assert.equal(state.errors, 0);
+  assert.equal(state.interceptionVerified, false);
+});
+
+test('request diagnostics classify rule and guard errors without exposing URLs', () => {
+  const onBeforeRequest = eventHook();
+  const failingManager = { decide() { throw new Error('sensitive URL must not be reported'); } };
+  const adapter = webRequest.createAdapter(
+    { webRequest: { onBeforeRequest } }, engine, [], { manager: failingManager }
+  );
+  adapter.handleRequest({ url: 'https://private.example/path?token=secret', type: 'script', method: 'GET' });
+  assert.equal(adapter.stats().errors, 1);
+  assert.equal(adapter.stats().lastErrorCategory, 'rule-evaluation-error');
+  assert.equal(JSON.stringify(adapter.stats()).includes('private.example'), false);
+  assert.equal(JSON.stringify(adapter.stats()).includes('secret'), false);
+
+  const guardAdapter = webRequest.createAdapter(
+    { webRequest: { onBeforeRequest } }, engine, [], {
+      manager: engine.createRuleManager(),
+      requestGuard() { throw new Error('guard failure'); }
+    }
+  );
+  guardAdapter.handleRequest({ url: 'https://tracker.example/a.js', type: 'script', method: 'GET' });
+  assert.equal(guardAdapter.stats().errors, 1);
+  assert.equal(guardAdapter.stats().lastErrorCategory, 'request-guard-error');
+  assert.equal(guardAdapter.stats().evaluated, 0);
+});
+
+test('runtime health separates listener registration from observed callbacks and verified interception', async () => {
+  const onBeforeRequest = eventHook();
+  const browserApi = {
+    storage: { local: { async get() { return {}; }, async set() {} } },
+    webRequest: { onBeforeRequest }
+  };
+  const runtime = runtimeModule.createRuntime(browserApi, {
+    engine, storage: storageModule, webRequest, youtube, cosmetic
+  }, [{ id: 'health', name: 'Health', enabled: true, source: 'BLOCK_DOMAIN ads.example.test' }]);
+  const initial = await runtime.start();
+  assert.equal(initial.started, true);
+  assert.equal(initial.storageLoaded, true);
+  assert.equal(initial.requestListenerInstalled, true);
+  assert.equal(initial.requestCallbackObserved, false);
+  assert.equal(initial.interceptionVerified, false);
+  assert.equal(initial.interceptionVerification, 'host-runtime-probe-required');
+  assert.equal(initial.cosmeticStatus, 'unavailable');
+  onBeforeRequest.emit({ url: 'https://ads.example.test/ad.js', type: 'script', method: 'GET' });
+  const observed = runtime.snapshot();
+  assert.equal(observed.requestCallbackObserved, true);
+  assert.equal(observed.request.blocked, 1);
+  assert.equal(observed.interceptionVerified, false);
+  runtime.stop();
+});
+
+test('runtime records optional cosmetic installation failure without failing request startup', async () => {
+  const onBeforeRequest = eventHook();
+  const onUpdated = eventHook();
+  const browserApi = {
+    storage: { local: { async get() { return {}; }, async set() {} } },
+    webRequest: { onBeforeRequest },
+    tabs: { onUpdated, insertCSS: async () => { throw new Error('css unavailable'); } }
+  };
+  const cosmeticFailure = {
+    createAdapter() {
+      return {
+        install() { throw new Error('cosmetic install failed'); },
+        dispose() {},
+        stats() { return {}; }
+      };
+    }
+  };
+  const runtime = runtimeModule.createRuntime(browserApi, {
+    engine, storage: storageModule, webRequest, youtube, cosmetic: cosmeticFailure
+  }, []);
+  const state = await runtime.start();
+  assert.equal(state.started, true);
+  assert.equal(state.requestListenerInstalled, true);
+  assert.equal(state.cosmeticStatus, 'failed');
+  assert.equal(state.cosmeticFailureCategory, 'cosmetic-install-error');
+  assert.equal(state.cosmetic, null);
+  runtime.stop();
+});
