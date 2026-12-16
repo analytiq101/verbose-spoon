@@ -68,3 +68,26 @@ LeafShield is the sole active development focus. GhostLeaf browser UI and browse
 5. Run unit and integration tests before any browser integration is resumed.
 
 Every meaningful code change, test, failure, and verified checkpoint must be appended to this log.
+
+
+## 2026-12-16 — Canonical source extraction tooling added
+
+### Changes made
+
+- Added `.github/scripts/extract_leafshield.py` to decode the compressed JavaScript module payloads from the existing MiniBrowser workflow into `LEAFSHIELD/src/`.
+- Added `.github/workflows/LeafShield-Source-Extraction.yml`, a manually triggered workflow that extracts the modules, runs `node --check` on every extracted JavaScript file, and commits the canonical source files to `minibrowser-standalone`.
+- Corrected the extraction pattern during review so it recognizes each module entry, not only the final entry in the embedded dictionary.
+- The workflow is deliberately manual to avoid an automatic build loop or unnecessary Actions usage.
+
+### Verification
+
+- Extractor and workflow files were fetched back from GitHub and inspected: PASS.
+- Extraction script execution: NOT YET RUN.
+- JavaScript syntax checks on extracted canonical files: NOT YET RUN.
+- Canonical module commit: PENDING workflow execution.
+- No MiniBrowser `MainActivity.kt` changes.
+- No browser APK build triggered.
+
+### Next action
+
+Manually run **Actions → LeafShield Source Extraction → Run workflow** on branch `minibrowser-standalone`. After the run, inspect the logs and verify the generated `LEAFSHIELD/src/` files and commit before beginning refactoring or behavior changes.
