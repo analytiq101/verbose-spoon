@@ -14,6 +14,7 @@ const cosmetic = require(path.join(src, 'ghostleaf-cosmetic-runtime.js'));
 const youtube = require(path.join(src, 'ghostleaf-youtube-policy.js'));
 const runtimeModule = require(path.join(src, 'ghostleaf-filter-runtime.js'));
 const repositoryModule = require(path.join(src, 'leafshield-rule-repository.js'));
+const requestContract = require(path.join(src, 'leafshield-request-contract.js'));
 
 function eventHook() {
   const listeners = new Set();
@@ -24,6 +25,44 @@ function eventHook() {
     get size() { return listeners.size; }
   };
 }
+
+test('normalized request contract preserves explicit request fields and tri-state party context', () => {
+  const request = requestContract.normalize({
+    url: 'https://cdn.example.test/a.js?x=1',
+    method: 'get',
+    type: 'SCRIPT',
+    initiator: 'https://publisher.example.test/page',
+    documentUrl: 'https://publisher.example.test/frame',
+    thirdParty: true
+  });
+  assert.equal(request.valid, true);
+  assert.equal(request.url, 'https://cdn.example.test/a.js?x=1');
+  assert.equal(request.method, 'GET');
+  assert.equal(request.resourceType, 'script');
+  assert.equal(request.initiatorUrl, 'https://publisher.example.test/page');
+  assert.equal(request.documentUrl, 'https://publisher.example.test/frame');
+  assert.equal(request.thirdParty, true);
+  assert.equal(request.contextStatus, 'known-third-party');
+  assert.equal(Object.isFrozen(request), true);
+});
+
+test('normalized request contract does not infer missing method, type or party context', () => {
+  const request = requestContract.normalize({ url: 'https://cdn.example.test/a.js' });
+  assert.equal(request.valid, true);
+  assert.equal(request.method, null);
+  assert.equal(request.resourceType, null);
+  assert.equal(request.initiatorUrl, null);
+  assert.equal(request.documentUrl, null);
+  assert.equal(request.thirdParty, null);
+  assert.equal(request.contextStatus, 'unknown');
+});
+
+test('normalized request contract rejects unsafe URLs and malformed request details', () => {
+  assert.equal(requestContract.normalize(null).reason, 'invalid-request-details');
+  assert.equal(requestContract.normalize({ url: 'file:///etc/passwd' }).valid, false);
+  assert.equal(requestContract.normalize({ url: 'https://user:pass@example.test/a' }).valid, false);
+  assert.equal(requestContract.normalize({ url: 'not a URL' }).valid, false);
+});
 
 test('engine parses, indexes and matches exact and subdomain hosts', () => {
   const rules = [
