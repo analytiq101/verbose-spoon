@@ -382,3 +382,30 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - JavaScript syntax checks and manifest JSON validation passed.
 - The two new simulated host-contract tests passed.
 - This remains mocked contract evidence only; GeckoView 161 live interception is still NOT VERIFIED.
+
+
+## 2026-12-16 — Isolated Android GeckoView installer source
+
+### Repository finding
+
+- `minibrowser-standalone` does not contain a checked-in Android project; the existing MiniBrowser workflow generates a temporary project during CI.
+- That workflow currently pins GeckoView `162.0.20261204170453`, not 161.
+- The generated Android namespace is `com.minibrowser.app`.
+- No change was made to the generated `MainActivity.kt` template or the existing MiniBrowser workflow.
+
+### Changes made
+
+- Added `LEAFSHIELD/android-host/src/main/java/com/minibrowser/app/LeafShieldExtensionInstaller.kt`.
+- The helper accepts the already-created `GeckoRuntime`, then calls `getWebExtensionController().ensureBuiltIn(EXTENSION_ASSET_URI, EXTENSION_ID)`.
+- It reports installation success or failure through callbacks. It does not create/shutdown a runtime, modify an Activity, open a session, or change navigation.
+- Added `.github/workflows/LeafShield-GeckoView-Host-Compile.yml`.
+- The new workflow stages the extension under an isolated APK asset fixture, validates manifest/script paths, and compiles the Kotlin helper against GeckoView 162. It runs `:app:compileDebugKotlin` only; it does not build an APK.
+- Updated the GeckoView host README with the helper and its limitations.
+
+### Verification boundary
+
+- Mozilla's current GeckoView docs confirm `ensureBuiltIn(uri, id)` and APK-bundled extension installation. The GeckoResult `accept(valueConsumer, exceptionConsumer)` callback API is documented for GeckoView 162.
+- The helper is source-only until the new compile workflow succeeds.
+- Even a successful compile will not prove GeckoView accepts `webRequestBlocking`, invokes the listener for real network requests, or cancels a page resource.
+- The helper is not wired into MiniBrowser. The working `MainActivity.kt` remains unchanged.
+- No APK was built.
