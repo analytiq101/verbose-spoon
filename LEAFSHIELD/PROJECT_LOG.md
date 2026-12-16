@@ -369,3 +369,16 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - It does not establish GeckoView 161 permission acceptance, real network callback delivery, or browser-enforced cancellation.
 - Runtime diagnostics must continue to report `interceptionVerified: false` until the Android/GeckoView device probe passes.
 - No APK build or MiniBrowser source change was made. `MainActivity.kt` remains untouched.
+
+
+### Simulated contract probe CI result
+
+- Workflow: **LeafShield Core Tests**, run #35.
+- Run ID: `49814348189`.
+- Run URL: https://github.com/analytiq101/verbose-spoon/actions/runs/49814348189
+- Tested commit: `e955723f107c4abffd7a7f255e284948f9993853`.
+- Conclusion: SUCCESS.
+- All 23 Node.js tests passed; 0 failed, 0 cancelled.
+- JavaScript syntax checks and manifest JSON validation passed.
+- The two new simulated host-contract tests passed.
+- This remains mocked contract evidence only; GeckoView 161 live interception is still NOT VERIFIED.
