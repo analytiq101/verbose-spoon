@@ -458,3 +458,40 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 
 - The test rule exists only in the dedicated probe extension; production defaults remain empty.
 - No MiniBrowser source, browser UI, or APK output was changed or produced.
+
+## 2026-12-17 — APK artifact deletion root cause found and contained
+
+### Incident
+
+- LeafShield Runtime Probe APK workflow run #1, ID `49927008248`, built the isolated debug APK successfully.
+- The upload log confirms artifact ID `17059051129`, final ZIP size 102,802,094 bytes, and successful finalization at 2026-12-16 23:04:08 UTC.
+- The artifact was then deleted by the separate GhostLeaf Single-File Builder run #178, ID `49926321359`.
+- Its step named **Remove artifacts from previous runs before uploading this build** queried every repository artifact and deleted every artifact whose workflow-run ID differed from the GhostLeaf run ID. The GhostLeaf log explicitly reports: `Deleted previous-run artifact 17059051129.` at 23:04:44 UTC.
+- GitHub's run-specific artifact API therefore correctly returned zero artifacts for the LeafShield run. The 404 was caused by cross-workflow deletion, not by a failed APK build or a bad download URL.
+
+### Containment change
+
+- Updated `.github/workflows/Verbosespoon.yml` on both `main` and `minibrowser-standalone`.
+- Removed automatic `push` and scheduled triggers. GhostLeaf builder is now manual-dispatch only, consistent with the decision to pause GhostLeaf work.
+- Removed the repository-wide artifact deletion step. This workflow must not delete artifacts belonging to LeafShield or any other workflow.
+- Commits:
+  - `main`: `7d945bb12aaef322a4fc0476a84b8edb54f8fe6c`
+  - `minibrowser-standalone`: `b3c104f3a34d86b8df1fe1cab7725ae08bb4708a`
+- No GhostLeaf application source, MiniBrowser source, or `MainActivity.kt` was changed.
+
+### Current APK status
+
+- The previously built APK artifact was deleted and cannot be recovered from that run.
+- A fresh run of **LeafShield Runtime Probe APK** is required. Its upload should now remain available because the competing GhostLeaf cleanup has been removed.
+- The next run must be verified against GitHub's artifact API before any download link is supplied.
+- APK build success is not runtime probe success. The probe still requires installation and execution on the Android device.
+
+### Verified checkpoint
+
+- Root cause: CONFIRMED from the deleting workflow's own log.
+- GhostLeaf automation containment: COMMITTED to both branches; fetch-back verification pending.
+- Fresh APK build: PENDING.
+- Artifact retention/download: PENDING fresh run.
+- GeckoView live request cancellation on device: NOT VERIFIED.
+- MiniBrowser `MainActivity.kt`: unchanged.
+
