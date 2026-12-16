@@ -842,7 +842,7 @@ jobs:
           ghost = source.replace(class_anchor, "class GhostLeafActivity : Activity() {")
           ghost = ghost.replace("this@MainActivity", "this@GhostLeafActivity")
 
-          import_anchor = "          import org.mozilla.geckoview.GeckoView"
+          import_anchor = "import org.mozilla.geckoview.GeckoView"
           imports = (
               import_anchor + "\n"
               + "          import android.os.Handler\n"
@@ -856,7 +856,7 @@ jobs:
               raise SystemExit("MiniBrowser import anchor mismatch")
           ghost = ghost.replace(import_anchor, imports)
 
-          state_anchor = "          private var canNavigateForward = false"
+          state_anchor = "    private var canNavigateForward = false"
           state_replacement = (
               state_anchor + "\n"
               + "              private var ghostLeafFilterReady = false\n"
@@ -871,7 +871,7 @@ jobs:
               raise SystemExit("MiniBrowser runtime creation anchor mismatch")
           ghost = ghost.replace(runtime_anchor, "runtime = createGhostLeafRuntime()")
 
-          first_navigation_anchor = "                  browser.setSession(session)\n                  loadHome()"
+          first_navigation_anchor = "        browser.setSession(session)\n        loadHome()"
           if ghost.count(first_navigation_anchor) != 1:
               raise SystemExit("MiniBrowser initial navigation anchor mismatch")
           ghost = ghost.replace(
@@ -992,12 +992,12 @@ jobs:
               }
 
           """
-          method_anchor = "              private fun buildInterface() {"
+          method_anchor = "    private fun buildInterface() {"
           if ghost.count(method_anchor) != 1:
               raise SystemExit("MiniBrowser buildInterface method anchor mismatch")
           ghost = ghost.replace(method_anchor, runtime_methods + method_anchor)
 
-          navigate_anchor = "                  if (value.isEmpty()) return"
+          navigate_anchor = "        if (value.isEmpty()) return"
           navigate_gate = (
               navigate_anchor + "\n"
               + "                  if (!ghostLeafFilterReady) {\n"
@@ -1009,7 +1009,7 @@ jobs:
               raise SystemExit("MiniBrowser navigate method anchor mismatch")
           ghost = ghost.replace(navigate_anchor, navigate_gate)
 
-          home_anchor = '              private fun loadHome() {\n                  address.setText("https://duckduckgo.com/")'
+          home_anchor = '    private fun loadHome() {\n        address.setText("https://duckduckgo.com/")'
           home_replacement = (
               "              private fun loadHome() {\n"
               + "                  if (!ghostLeafFilterReady) return\n"
