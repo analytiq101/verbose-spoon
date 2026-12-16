@@ -91,3 +91,27 @@ Every meaningful code change, test, failure, and verified checkpoint must be app
 ### Next action
 
 Manually run **Actions → LeafShield Source Extraction → Run workflow** on branch `minibrowser-standalone`. After the run, inspect the logs and verify the generated `LEAFSHIELD/src/` files and commit before beginning refactoring or behavior changes.
+
+
+## 2026-12-16 — Workflow visibility correction
+
+### Issue reported
+- The user could not find **LeafShield Source Extraction** in the GitHub Actions workflow list.
+
+### Root cause
+- Repository default branch is `main`.
+- The workflow definition had initially been committed only to `minibrowser-standalone`.
+- GitHub Actions did not expose it in the repository workflow list because the workflow file was absent from the default branch.
+
+### Correction made
+- Added the same `.github/workflows/LeafShield-Source-Extraction.yml` definition to the default branch `main`.
+- The workflow still checks out `minibrowser-standalone` for extraction, so the canonical source is extracted from the intended engine/build branch.
+- Default-branch workflow commit: `a7ca148e34a712e1f359c2138bb0edc1954ba02e`.
+
+### Verification
+- Workflow file exists on `minibrowser-standalone`: PASS.
+- Workflow file committed to default branch `main`: PASS.
+- Workflow visible in GitHub Actions UI / dispatchable: PENDING user confirmation.
+- Extraction and JavaScript syntax tests: NOT YET RUN.
+- No engine source modified.
+- No MiniBrowser `MainActivity.kt` modified.
