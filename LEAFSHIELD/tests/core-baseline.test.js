@@ -307,3 +307,43 @@ test('portable rule repository uses only generic read/write persistence methods'
   }), /Unknown rule/);
   assert.equal(repository.getManagerFacade().decide('https://ads.example.test/a.js', 'script').action, 'block');
 });
+
+
+test('host adapter requires an explicit third-party resolver and never guesses', () => {
+  const onBeforeRequest = eventHook();
+  const manager = engine.createRuleManager();
+  manager.replaceList('party', 'BLOCK_REQUEST host=tracker.example.test types=script party=third');
+  const adapter = webRequest.createAdapter({ webRequest: { onBeforeRequest } }, engine, [], { manager });
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://tracker.example.test/a.js', type: 'script', method: 'GET',
+    documentUrl: 'https://publisher.example.test/'
+  }), {});
+  assert.equal(adapter.stats().unknownThirdPartyContext, 1);
+  assert.equal(adapter.stats().blocked, 0);
+
+  const resolved = webRequest.createAdapter({ webRequest: { onBeforeRequest } }, engine, [], {
+    manager,
+    thirdPartyResolver(details) {
+      assert.equal(details.documentUrl, 'https://publisher.example.test/');
+      return true;
+    }
+  });
+  assert.deepEqual(resolved.handleRequest({
+    url: 'https://tracker.example.test/a.js', type: 'script', method: 'GET',
+    documentUrl: 'https://publisher.example.test/'
+  }), { cancel: true });
+  assert.equal(resolved.stats().unknownThirdPartyContext, 0);
+});
+
+test('host adapter records third-party resolver failures and fails open', () => {
+  const onBeforeRequest = eventHook();
+  const adapter = webRequest.createAdapter({ webRequest: { onBeforeRequest } }, engine, [], {
+    manager: engine.createRuleManager(),
+    thirdPartyResolver() { throw new Error('resolver detail must not leak'); }
+  });
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://tracker.example.test/a.js', type: 'script', method: 'GET'
+  }), {});
+  assert.equal(adapter.stats().errors, 1);
+  assert.equal(adapter.stats().lastErrorCategory, 'third-party-context-error');
+});
