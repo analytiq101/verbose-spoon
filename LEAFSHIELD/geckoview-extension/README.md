@@ -39,6 +39,16 @@ Health distinguishes:
 
 A message response is diagnostic only. It does not prove that live traffic was intercepted.
 
+## Simulated host contract test
+
+Run `node --test LEAFSHIELD/tests/*.test.js` from the repository root. The test `geckoview-host-contract.test.js` uses a deterministic WebRequest event double to check that LeafShield:
+1. registers the listener with the `<all_urls>` filter and `blocking` extra-info flag;
+2. returns `{ cancel: true }` for a controlled matching script request;
+3. leaves a nonmatching control request allowed; and
+4. surfaces a host that rejects blocking-listener registration.
+
+**This is a mocked contract test, not a GeckoView test.** It proves the adapter's behavior against the expected API shape only. It cannot prove GeckoView 161 accepts the permission, dispatches real network requests, or honors cancellation.
+
 ## Packaging into an Android APK
 
 When a GeckoView host integration is approved, copy this directory's contents and the referenced `LEAFSHIELD/src/*.js` modules into one APK asset directory, preserving the relative paths expected by the manifest. The intended asset root is:
