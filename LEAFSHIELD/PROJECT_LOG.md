@@ -221,3 +221,36 @@ Create a browser-independent test harness and inspect each extracted module's im
 ### Verified boundary
 
 This is a passing Node.js unit/baseline test suite using mocked browser APIs. It does not yet verify GeckoView's actual WebExtension API support, real request interception, page rendering, or real ad removal. No APK was built and no Android app source was changed.
+
+
+## 2026-12-16 — Request and runtime health diagnostics
+
+### Changes made
+
+- Updated `LEAFSHIELD/src/ghostleaf-webrequest-adapter.js` to track:
+  - total callback invocations;
+  - rule-engine evaluations;
+  - blocked and allowed requests;
+  - skipped requests;
+  - fail-open evaluation errors;
+  - requests explicitly preserved by the YouTube/compatibility guard;
+  - coarse last-error and last-skip categories.
+- Diagnostics never retain request URLs, query strings, exception messages, or page identifiers.
+- Kept existing fail-open behavior: an evaluation or guard error returns an empty browser decision and is counted.
+- Updated `LEAFSHIELD/src/ghostleaf-filter-runtime.js` to distinguish storage loaded, request listener installed, callback observed, and interception verified.
+- Added explicit optional cosmetic states: not started, active, unavailable, failed, and stopped. Cosmetic installation failure no longer disappears silently.
+- The runtime deliberately reports `interceptionVerified: false`; a callback observation is not a substitute for a host-browser live-network verification.
+- Updated `LEAFSHIELD/tests/core-baseline.test.js` with four diagnostics/runtime-state tests.
+
+### Verification status
+
+- Source and tests committed to `minibrowser-standalone`.
+- Commit sequence:
+  - adapter: `61717e2250ebb99b49623fd1c8c796e33fee5f17`
+  - runtime: `081333548195ad6d4447023ebb9baec8dd609f1e`
+  - tests: `31330c04f99d8606698a9cbf5beb30b45397ceaf`
+- Automated CI for this revision: PENDING.
+- GeckoView/Android live interception: NOT VERIFIED.
+- Real-world ad removal: NOT VERIFIED.
+- No APK build triggered.
+- MiniBrowser `MainActivity.kt` not modified.
