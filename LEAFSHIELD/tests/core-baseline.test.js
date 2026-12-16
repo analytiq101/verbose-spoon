@@ -12,6 +12,7 @@ const webRequest = require(path.join(src, 'ghostleaf-webrequest-adapter.js'));
 const cosmetic = require(path.join(src, 'ghostleaf-cosmetic-runtime.js'));
 const youtube = require(path.join(src, 'ghostleaf-youtube-policy.js'));
 const runtimeModule = require(path.join(src, 'ghostleaf-filter-runtime.js'));
+const repositoryModule = require(path.join(src, 'leafshield-rule-repository.js'));
 
 function eventHook() {
   const listeners = new Set();
@@ -284,4 +285,25 @@ test('runtime records optional cosmetic installation failure without failing req
   assert.equal(state.cosmeticFailureCategory, 'cosmetic-install-error');
   assert.equal(state.cosmetic, null);
   runtime.stop();
+});
+
+
+test('portable rule repository uses only generic read/write persistence methods', async () => {
+  const repositoryModule = require(path.join(src, 'leafshield-rule-repository.js'));
+  let persisted;
+  const repository = repositoryModule.createRuleRepository({
+    async read() { return persisted; },
+    async write(payload) { persisted = payload; }
+  }, engine);
+  const state = await repository.load([
+    { id: 'portable', name: 'Portable', enabled: true, source: 'BLOCK_DOMAIN ads.example.test' }
+  ]);
+  assert.equal(state.loaded, true);
+  assert.equal(state.listCount, 1);
+  assert.equal(persisted.schemaVersion, 1);
+  assert.equal(repository.getManagerFacade().decide('https://ads.example.test/a.js', 'script').action, 'block');
+  await assert.rejects(repository.replaceList({
+    id: 'portable', name: 'Portable', enabled: true, source: 'UNKNOWN_RULE x'
+  }), /Unknown rule/);
+  assert.equal(repository.getManagerFacade().decide('https://ads.example.test/a.js', 'script').action, 'block');
 });
