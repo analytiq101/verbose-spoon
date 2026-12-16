@@ -552,3 +552,47 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Follow-up documentation-triggered **LeafShield Core Tests** run #56, ID `49936332082`: SUCCESS.
 - **LeafShield GeckoView Host Compile** run #7, ID `49936226073`: SUCCESS. All 13 job steps completed, including isolated fixture assembly, extension asset verification, and Kotlin compilation against the pinned GeckoView 162 dependency.
 - Compile success confirms the host helper and extension package compile together; it does not prove runtime request cancellation on the phone.
+
+
+## 2026-12-17 — Normalized browser-independent request contract
+
+### Design
+- Added a dedicated contract module so browser adapters pass one normalized record to the LeafShield engine.
+- Request URL accepts HTTP, HTTPS, WS and WSS; URL credentials are rejected.
+- Method and resource type are normalized only when explicitly supplied and valid. Missing values remain null; the adapter skips evaluation rather than assuming GET or `other`.
+- Initiator URL and document URL are retained independently and never substituted for one another.
+- Third-party state is tri-state: true, false, or unknown. The module does not infer registrable domains or guess site relationships.
+- Invalid input returns a frozen invalid record with a non-sensitive reason category.
+
+### Files changed
+- `LEAFSHIELD/src/leafshield-request-contract.js` (new)
+- `LEAFSHIELD/src/ghostleaf-webrequest-adapter.js`
+- `LEAFSHIELD/src/ghostleaf-filter-runtime.js`
+- `LEAFSHIELD/geckoview-extension/src/leafshield-request-contract.js` (new package copy)
+- `LEAFSHIELD/geckoview-extension/src/ghostleaf-webrequest-adapter.js`
+- `LEAFSHIELD/geckoview-extension/src/ghostleaf-filter-runtime.js`
+- `LEAFSHIELD/geckoview-extension/manifest.json`
+- `LEAFSHIELD/geckoview-extension/background.js`
+- `LEAFSHIELD/tests/core-baseline.test.js`
+- `LEAFSHIELD/CORE_CONTRACT.md`
+- `LEAFSHIELD/PROJECT_LOG.md`
+
+### Commits
+- Contract module: `9d22b9069df28ab5f9e12b660fee8fd182f27436`
+- Contract tests: `55990b1ab83a5229b0fb026c0515b22517e680d2`
+- GeckoView package + manifest: `b32a5d6fe0a72d4f4a1807599d8152c9d10f2e15`, `9d671613287aa56234c12bd24f7a0f222985b1cb`
+- Adapter normalization: `c074fbc684e519f365b56df2fa7b63364c9d4ff3`
+- Runtime injection: `e34d43b1096103f6ed94e5aeff745a8084b61833`
+- GeckoView host wiring: `b6645678eab1dbde8718b90c41bcf59829542e9c`
+- Adapter tests and package sync: `91ebd97e842f677cf38061cc2928962654091366`, `4acd2adad378d495a41b58cf85c93dd1240a75ae`, `7b4196cf0819fc9cbb2c0f9fa69f6a4757ed0d08`
+- Contract documentation: `995d2ddf634704ab61eaf80957dcc24f0f598a3e`
+
+### Verification
+- Source and package changes committed.
+- Core tests and GeckoView host compile after this milestone: PENDING.
+- Device request interception: NOT VERIFIED.
+- MiniBrowser `MainActivity.kt`: not changed.
+- GhostLeaf remains paused; no production APK changes.
+
+### Next task
+- Run the core test suite and GeckoView host compile. Resolve any failures before moving to request-context provenance and host-specific capability checks.
