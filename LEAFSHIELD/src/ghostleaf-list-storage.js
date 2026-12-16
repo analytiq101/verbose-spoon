@@ -18,7 +18,8 @@
     if (!storageArea || typeof storageArea.get !== 'function' || typeof storageArea.set !== 'function') {
       throw new TypeError('A browser.storage.local-compatible area is required');
     }
-    const repositoryApi = options && options.repositoryApi;
+    const repositoryApi = (options && options.repositoryApi) ||
+      (typeof globalThis !== 'undefined' ? globalThis.LeafShieldRuleRepository : null);
     if (!repositoryApi || typeof repositoryApi.createRuleRepository !== 'function') {
       throw new TypeError('LeafShield rule repository module is required');
     }
