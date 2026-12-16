@@ -1,0 +1,52 @@
+name: LeafShield Source Extraction
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: leafshield-source-extraction
+  cancel-in-progress: false
+
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout LeafShield source branch
+        uses: actions/checkout@v4
+        with:
+          ref: minibrowser-standalone
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Extract canonical LeafShield modules
+        run: python .github/scripts/extract_leafshield.py
+
+      - name: Validate JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in LEAFSHIELD/src/*.js; do
+            node --check "$file"
+          done
+          echo "All extracted LeafShield modules passed Node.js syntax checks."
+
+      - name: Commit canonical source files
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add LEAFSHIELD/src
+          if git diff --cached --quiet; then
+            echo "No source changes to commit."
+          else
+            git commit -m "build(leafshield): extract canonical engine modules"
+            git push origin HEAD:minibrowser-standalone
+          fi
