@@ -197,3 +197,27 @@ Create a browser-independent test harness and inspect each extracted module's im
 - Static review of all seven canonical modules: PASS.
 - Automated test suite: PENDING GitHub Actions run.
 - GeckoView runtime interception and real-world ad filtering: NOT VERIFIED.
+
+
+## 2026-12-16 — First LeafShield baseline CI run passed
+
+### Workflow result
+
+- Workflow: **LeafShield Core Tests**
+- Run ID: `49808383665`
+- Run URL: https://github.com/analytiq101/verbose-spoon/actions/runs/49808383665
+- Commit tested: `c4077dc88602e74a583fa7dc8262893a19119489`
+- Result: SUCCESS.
+- Node.js: `v22.23.5`.
+- All seven source modules passed `node --check`.
+- Baseline test suite: 12 tests passed, 0 failed, 0 skipped.
+- Test duration: approximately 69 ms.
+
+### Workflow visibility
+
+- Added `.github/workflows/LeafShield-Core-Tests.yml` to default branch `main` as well, so the workflow can be manually dispatched from the Actions page.
+- Default-branch workflow commit: `4778ac7b34b3e24f79cb18cedca467449644ebcb`.
+
+### Verified boundary
+
+This is a passing Node.js unit/baseline test suite using mocked browser APIs. It does not yet verify GeckoView's actual WebExtension API support, real request interception, page rendering, or real ad removal. No APK was built and no Android app source was changed.
