@@ -66,3 +66,8 @@ The future app integration should copy the extension package to `app/src/main/as
 - Android persistence and restart behavior.
 - Cosmetic CSS behavior in GeckoView.
 - Real-world ad removal.
+
+
+## Isolated GeckoView runtime probe (diagnostic only)
+
+A separate source-only diagnostic app is maintained in `LEAFSHIELD/android-host-probe/`, with its own test extension in `LEAFSHIELD/geckoview-probe-extension/`. It uses a local server to test one matching script cancellation and one nonmatching control request. The probe's temporary rule is not part of the production extension. The compile workflow does not assemble an APK; a physical-device run is required before any live-interception claim.
