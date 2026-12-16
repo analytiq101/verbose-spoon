@@ -495,3 +495,15 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - GeckoView live request cancellation on device: NOT VERIFIED.
 - MiniBrowser `MainActivity.kt`: unchanged.
 
+### APK artifact publication guard added
+
+- Updated `.github/workflows/LeafShield-Runtime-Probe-APK.yml` on both branches.
+- The upload step now exposes its artifact ID, followed by a GitHub API verification step that checks the artifact is visible, unexpired, non-empty, has the expected name, and belongs to the current workflow run.
+- The workflow now has read-only Actions permission for that verification.
+- A run can no longer finish green merely because the upload action reported finalization while GitHub's artifact API cannot find the file.
+- Commits:
+  - `main`: `74e029f886217a240021e9a78efa5eee37065775`
+  - `minibrowser-standalone`: `95f0fa2d58c21345980101264e35e5e42f50a3a2`
+- Fetch-back/source verification: PENDING.
+- Fresh APK build and artifact API verification: PENDING manual workflow dispatch.
+
