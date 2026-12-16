@@ -5,6 +5,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 concurrency:
   group: leafshield-runtime-probe-apk
@@ -183,6 +184,7 @@ jobs:
           sha256sum output/LeafShield-Runtime-Probe-debug.apk | tee output/SHA256SUMS.txt
 
       - name: Upload diagnostic APK
+        id: upload_apk
         uses: actions/upload-artifact@v4
         with:
           name: LeafShield-Runtime-Probe-APK
@@ -191,3 +193,26 @@ jobs:
             host-check/output/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
+
+      - name: Verify artifact is available through GitHub
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ steps.upload_apk.outputs.artifact-id }}
+        run: |
+          set -euo pipefail
+          test -n "$ARTIFACT_ID" || { echo "::error::Upload action returned no artifact ID"; exit 1; }
+          for attempt in {1..8}; do
+            if artifact_json="$(gh api "repos/${GITHUB_REPOSITORY}/actions/artifacts/${ARTIFACT_ID}" 2>/dev/null)"; then
+              break
+            fi
+            artifact_json=""
+            sleep 3
+          done
+          test -n "$artifact_json" || { echo "::error::GitHub does not expose uploaded artifact ${ARTIFACT_ID}"; exit 1; }
+          echo "$artifact_json" | jq -e \
+            --arg run "$GITHUB_RUN_ID" \
+            --arg name "LeafShield-Runtime-Probe-APK" \
+            '.expired == false and .name == $name and (.size_in_bytes > 0) and ((.workflow_run.id | tostring) == $run)' >/dev/null
+          echo "Verified downloadable artifact ID: ${ARTIFACT_ID}"
+          echo "Artifact URL: https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/artifacts/${ARTIFACT_ID}"
