@@ -197,7 +197,7 @@ test('runtime starts with required request interception and reports cosmetic as 
     webRequest: { onBeforeRequest }
   };
   const runtime = runtimeModule.createRuntime(browserApi, {
-    engine, storage: storageModule, webRequest, youtube, cosmetic
+    engine, storage: storageModule, webRequest, youtube, cosmetic, requestContract
   }, [{ id: 'default', name: 'Default', enabled: true, source: 'BLOCK_DOMAIN ads.example.test' }]);
   const state = await runtime.start();
   assert.equal(state.started, true);
@@ -211,7 +211,7 @@ test('runtime starts with required request interception and reports cosmetic as 
 
 test('runtime refuses to start when required browser storage is missing', () => {
   assert.throws(() => runtimeModule.createRuntime({}, {
-    engine, storage: storageModule, webRequest, youtube
+    engine, storage: storageModule, webRequest, youtube, requestContract
   }, []), /browser.storage.local is required/);
 });
 
