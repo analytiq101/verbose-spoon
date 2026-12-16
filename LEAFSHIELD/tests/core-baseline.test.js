@@ -304,7 +304,7 @@ test('runtime health separates listener registration from observed callbacks and
     webRequest: { onBeforeRequest }
   };
   const runtime = runtimeModule.createRuntime(browserApi, {
-    engine, storage: storageModule, webRequest, youtube, cosmetic
+    engine, storage: storageModule, webRequest, youtube, cosmetic, requestContract
   }, [{ id: 'health', name: 'Health', enabled: true, source: 'BLOCK_DOMAIN ads.example.test' }]);
   const initial = await runtime.start();
   assert.equal(initial.started, true);
@@ -340,7 +340,7 @@ test('runtime records optional cosmetic installation failure without failing req
     }
   };
   const runtime = runtimeModule.createRuntime(browserApi, {
-    engine, storage: storageModule, webRequest, youtube, cosmetic: cosmeticFailure
+    engine, storage: storageModule, webRequest, youtube, cosmetic: cosmeticFailure, requestContract
   }, []);
   const state = await runtime.start();
   assert.equal(state.started, true);
