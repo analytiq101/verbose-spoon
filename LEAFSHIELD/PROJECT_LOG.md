@@ -409,3 +409,11 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Even a successful compile will not prove GeckoView accepts `webRequestBlocking`, invokes the listener for real network requests, or cancels a page resource.
 - The helper is not wired into MiniBrowser. The working `MainActivity.kt` remains unchanged.
 - No APK was built.
+
+
+### Follow-up compile correction and core CI
+
+- First host compile run #2 (ID `49815383188`) correctly caught Kotlin nullability: GeckoResult's Java callback parameters are nullable from Kotlin.
+- Updated `LeafShieldExtensionInstaller.kt` to explicitly handle a null extension and null error rather than passing nullable values to non-null callbacks.
+- Core tests after the correction: **LeafShield Core Tests run #40**, ID `49815673432`, SUCCESS; 23 passed, 0 failed.
+- The corrected GeckoView host compile is running as **LeafShield GeckoView Host Compile run #3**, ID `49815673686`. Result pending at the time of this log entry.
