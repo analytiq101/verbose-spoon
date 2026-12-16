@@ -384,7 +384,7 @@ jobs:
           grep -q 'ChoicePrompt.Type.MENU' app/src/main/java/com/minibrowser/app/MainActivity.kt
           grep -q 'ChoicePrompt.Type.SINGLE' app/src/main/java/com/minibrowser/app/MainActivity.kt
           grep -q 'ChoicePrompt.Type.MULTIPLE' app/src/main/java/com/minibrowser/app/MainActivity.kt
-          grep -q 'prompt.confirm(choices\[selectedIndex\])' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          grep -q 'result.complete(prompt.confirm(choices\[which\]))' app/src/main/java/com/minibrowser/app/MainActivity.kt
           grep -q 'prompt.confirm(selected)' app/src/main/java/com/minibrowser/app/MainActivity.kt
           grep -q 'prompt.dismiss()' app/src/main/java/com/minibrowser/app/MainActivity.kt
           echo "MiniBrowser source and all three GeckoView choice modes verified."
