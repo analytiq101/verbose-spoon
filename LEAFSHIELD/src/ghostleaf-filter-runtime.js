@@ -15,7 +15,7 @@
 
   function createRuntime(browserApi, modules, defaultLists, options) {
     if (!browserApi || !browserApi.storage || !browserApi.storage.local) throw new TypeError('browser.storage.local is required');
-    if (!modules || !modules.engine || !modules.storage || !modules.webRequest || !modules.youtube) {
+    if (!modules || !modules.engine || !modules.storage || !modules.webRequest || !modules.youtube || !modules.requestContract) {
       throw new TypeError('Core GhostLeaf filtering modules are required');
     }
 
@@ -37,7 +37,8 @@
       requestAdapter = modules.webRequest.createAdapter(browserApi, modules.engine, [], {
         requestGuard: youtubePolicy.evaluate,
         thirdPartyResolver: options && options.thirdPartyResolver,
-        manager: sharedManager
+        manager: sharedManager,
+        requestContract: modules.requestContract
       });
       try {
         requestAdapter.install();
