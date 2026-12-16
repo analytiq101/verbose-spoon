@@ -35,9 +35,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for file in LEAFSHIELD/src/*.js; do
+          for file in LEAFSHIELD/src/*.js LEAFSHIELD/geckoview-extension/*.js LEAFSHIELD/geckoview-extension/src/*.js; do
             node --check "$file"
           done
+          node -e "JSON.parse(require('node:fs').readFileSync('LEAFSHIELD/geckoview-extension/manifest.json', 'utf8'))"
 
       - name: Run browser-independent baseline tests
         run: node --test LEAFSHIELD/tests/*.test.js
