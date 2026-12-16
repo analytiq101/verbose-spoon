@@ -1,7 +1,7 @@
 /*
- * GhostLeaf WebRequest Adapter — 0.7.0
- * Connects the independent rule manager to a WebExtensions webRequest API.
- * It deliberately does not replace GhostLeaf's separate local-network policy.
+ * LeafShield WebRequest Host Adapter — diagnostics revision.
+ * Browser-specific bridge; the rule engine remains browser-independent.
+ * Fail-open behavior is intentional and is measured rather than hidden.
  */
 (function (root, factory) {
   'use strict';
@@ -36,28 +36,74 @@
     }
 
     let installed = false;
+    let callbackObserved = false;
+    let totalRequests = 0;
+    let evaluated = 0;
+    let blocked = 0;
+    let allowed = 0;
+    let skipped = 0;
+    let errors = 0;
     let guarded = 0;
+    let lastErrorCategory = null;
+    let lastSkipCategory = null;
     const requestGuard = options && typeof options.requestGuard === 'function' ? options.requestGuard : null;
+
     const listener = function (details) {
+      callbackObserved = true;
+      totalRequests++;
       try {
-        if (!details || typeof details.url !== 'string') return {};
+        if (!details || typeof details.url !== 'string' || !details.url) {
+          skipped++;
+          lastSkipCategory = 'invalid-request-details';
+          return {};
+        }
+
         const requestType = String(details.type || 'other').toLowerCase();
         const method = String(details.method || 'GET').toUpperCase();
-        // Never let ad rules cancel navigations, frames, media, WebSockets, objects,
-        // pings, CSP reports, or state-changing/non-GET requests.
+        // Preserve navigations, frames, media, WebSockets, objects, pings,
+        // CSP reports and state-changing/non-GET requests.
         const protectedTypes = new Set(['main_frame', 'sub_frame', 'media', 'object', 'object_subrequest', 'websocket', 'ping', 'csp_report']);
-        if (method !== 'GET' || protectedTypes.has(requestType)) return {};
+        if (method !== 'GET' || protectedTypes.has(requestType)) {
+          skipped++;
+          lastSkipCategory = method !== 'GET' ? 'non-get-method' : 'protected-request-type';
+          return {};
+        }
+
         if (requestGuard) {
-          const guardedDecision = requestGuard(details);
+          let guardedDecision;
+          try {
+            guardedDecision = requestGuard(details);
+          } catch (_) {
+            errors++;
+            lastErrorCategory = 'request-guard-error';
+            return {};
+          }
           if (guardedDecision && guardedDecision.action === 'allow') {
             guarded++;
+            allowed++;
             return {};
           }
         }
-        const decision = manager.decide(details.url, requestType, { thirdParty: details.thirdParty });
-        return decision.action === 'block' ? { cancel: true } : {};
+
+        let decision;
+        try {
+          evaluated++;
+          decision = manager.decide(details.url, requestType, { thirdParty: details.thirdParty });
+        } catch (_) {
+          errors++;
+          lastErrorCategory = 'rule-evaluation-error';
+          return {};
+        }
+
+        if (decision && decision.action === 'block') {
+          blocked++;
+          return { cancel: true };
+        }
+        allowed++;
+        return {};
       } catch (_) {
-        // A filtering error must not crash the browser's request pipeline.
+        errors++;
+        lastErrorCategory = 'adapter-error';
         return {};
       }
     };
@@ -83,12 +129,30 @@
       return true;
     }
 
+    function stats() {
+      return Object.freeze({
+        listenerInstalled: installed,
+        callbackObserved,
+        totalRequests,
+        evaluated,
+        blocked,
+        allowed,
+        skipped,
+        errors,
+        guarded,
+        lastErrorCategory,
+        lastSkipCategory,
+        // A host-level live-network probe is required for this stronger claim.
+        interceptionVerified: false
+      });
+    }
+
     return Object.freeze({
       manager,
       install,
       dispose,
       isInstalled: () => installed,
-      stats: () => Object.freeze({ guarded }),
+      stats,
       handleRequest: listener
     });
   }
