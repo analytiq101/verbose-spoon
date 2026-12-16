@@ -303,3 +303,38 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - The generated WebExtension bundle has not yet been updated to include `leafshield-rule-repository.js`; it must be included before the compatibility storage bridge when that bundle is next rebuilt.
 - GeckoView/Android live interception and real-world ad removal remain NOT VERIFIED.
 - No APK was built and MiniBrowser `MainActivity.kt` was not modified.
+
+
+## 2026-12-16 — GeckoView host adapter scaffold
+
+### Architecture decision
+
+- Use a bundled GeckoView WebExtension as the request-interception host. Keep the rule parser, matcher, and generic repository in browser-independent source modules.
+- Mozilla's GeckoView consumer documentation describes bundling extensions under APK assets and installing them with `WebExtensionController.installBuiltIn` / `ensureBuiltIn`. See:
+  - https://mozilla.github.io/geckoview/consumer/docs/web-extensions
+  - https://mozilla.github.io/geckoview/javadoc/mozilla-central/org/mozilla/geckoview/WebExtensionController.html
+- The Android host must reuse the existing process-wide GeckoRuntime. No second GeckoRuntime should be created for LeafShield.
+- This is a source package scaffold only. It has not been copied into MiniBrowser's APK, and no Activity code has been changed.
+
+### Host package added
+
+- Added `LEAFSHIELD/geckoview-extension/manifest.json` with Manifest V2, Gecko extension ID/version, persistent background script order, storage, webRequest, webRequestBlocking, and all-host permissions.
+- Added `background.js` to compose the existing LeafShield modules, use a LeafShield-specific storage key, start the host runtime, and expose an internal health message.
+- Added a self-contained `src/` copy of the seven required canonical modules. CI checks that every packaged copy is byte-for-byte identical to `LEAFSHIELD/src/`.
+- Added host packaging and verification notes in `LEAFSHIELD/geckoview-extension/README.md`.
+
+### Third-party context safety correction
+
+- Gecko WebRequest event details do not expose the adapter's previous assumed `details.thirdParty` contract as a dependable cross-host field.
+- Added an injected `thirdPartyResolver(details)` hook to the request adapter and runtime.
+- If no reliable boolean is supplied, the adapter records unknown context and passes it to the engine as unknown. Party-scoped rules do not match; the host does not guess registrable domains from the final two labels.
+- Added tests for unresolved context, trusted resolver output, and resolver exceptions. The GeckoView scaffold deliberately leaves the resolver unresolved until a reviewed public-suffix-aware implementation is supplied.
+
+### Verification and limits
+
+- Added tests for manifest permissions, in-package script paths, and exact canonical/package source synchronization.
+- The CI workflow now syntax-checks both canonical source files and GeckoView background/package scripts, and parses the manifest as JSON.
+- GeckoView's public docs confirm built-in extension installation and native messaging architecture, but do not by themselves prove that the pinned GeckoView 161 build accepts and enforces `webRequestBlocking` for this package.
+- Required next device test: install the built-in extension on the existing GeckoRuntime, confirm startup and listener registration, then load a controlled test resource and verify that the callback fires and the test rule cancels it.
+- GeckoView 161 permission acceptance, real request interception, first-navigation timing, cosmetic injection, and real-world ad removal: NOT VERIFIED.
+- No APK build triggered. MiniBrowser `MainActivity.kt` not modified.
