@@ -507,3 +507,37 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Fetch-back/source verification: PENDING.
 - Fresh APK build and artifact API verification: PENDING manual workflow dispatch.
 
+
+
+## 2026-12-17 — Concurrent rule-repository mutation safety
+
+### Issue addressed
+- The generic rule repository previously allowed overlapping list mutations to read the same prior definitions map, build independent candidates, and persist out of order. Concurrent calls could therefore overwrite one another and silently lose a list update.
+
+### Changes made
+- Added a serialized operation queue around repository load, replace, enable/disable, and remove operations.
+- The queue covers the complete read/modify/validate/compile/persist/activate sequence. A failed operation does not poison the queue; later operations can still proceed.
+- Updated the GeckoView packaged repository module to remain byte-for-byte synchronized with canonical source.
+- Added a deterministic concurrency regression test that pauses the first persistence write, starts a second mutation, then verifies both lists survive in memory and persisted storage.
+
+### Files changed
+- `LEAFSHIELD/src/leafshield-rule-repository.js`
+- `LEAFSHIELD/geckoview-extension/src/leafshield-rule-repository.js`
+- `LEAFSHIELD/tests/core-baseline.test.js`
+- `LEAFSHIELD/PROJECT_LOG.md`
+
+### Commits
+- Core repository: `ffec9c058474a94dbcc45364b636db2c4a2de525`
+- GeckoView package sync: `3b831ec38a791b25c623a34b242da70e6f64be0a`
+- Regression test: `d2400b109e8a9f8127a47700a8644e37f9cadba4`
+
+### Verification
+- Source edits committed: PASS.
+- GeckoView package copy updated: PASS.
+- Automated core CI after these commits: PENDING.
+- Device runtime / GeckoView request cancellation: NOT VERIFIED.
+- MiniBrowser `MainActivity.kt`: not changed.
+- GhostLeaf remains paused; no browser integration or production APK changes.
+
+### Next task
+- Confirm the core CI run passes. Then continue the portability audit by defining and testing a normalized host-request contract (URL, method, resource type, initiator/document URL, and explicit third-party context) without guessing unavailable context.
