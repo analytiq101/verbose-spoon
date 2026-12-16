@@ -442,6 +442,7 @@ test('GeckoView host package manifest is self-contained and declares blocking re
 test('GeckoView package source copies exactly match canonical LeafShield modules', () => {
   const extensionRoot = path.join(__dirname, '..', 'geckoview-extension');
   for (const file of [
+    'leafshield-request-contract.js',
     'ghostleaf-filter-engine.js',
     'leafshield-rule-repository.js',
     'ghostleaf-list-storage.js',
