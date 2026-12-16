@@ -943,6 +943,7 @@ jobs:
                       .ensureBuiltIn("resource://android/assets/ghostleaf/", "ghostleaf@ghostleaf.app")
                       .accept(
                           { extension ->
+                              if (extension != null) {
                               extension.setMessageDelegate(object : WebExtension.MessageDelegate {
                                   override fun onMessage(
                                       nativeApp: String,
@@ -972,6 +973,9 @@ jobs:
                                       showGhostLeafFailure("Filtering did not confirm readiness within 20 seconds.")
                                   }
                               }, 20000)
+                              } else {
+                                  runOnUiThread { showGhostLeafFailure("Built-in extension installation returned no extension.") }
+                              }
                           },
                           { error ->
                               runOnUiThread {
