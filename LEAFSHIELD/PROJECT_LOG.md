@@ -148,3 +148,52 @@ All seven modules were extracted into `LEAFSHIELD/src/`:
 
 ### Next engineering milestone
 Create a browser-independent test harness and inspect each extracted module's imports, globals, side effects, browser API assumptions, and rule-matching behavior. Do not refactor behavior until baseline tests characterize the existing implementation.
+
+
+## 2026-12-16 — Module boundary audit and baseline tests added
+
+### Module audit findings
+
+- `ghostleaf-filter-engine.js`: browser-independent rule parser, host/path/type matcher, indexed rule manager. Uses the standard `URL` global; no browser extension APIs, network calls, eval, or DOM access.
+- `ghostleaf-list-storage.js`: adapter around a `browser.storage.local`-compatible `get/set` interface. Its build/commit path compiles a candidate manager and persists before swapping active in-memory state.
+- `ghostleaf-webrequest-adapter.js`: browser-specific request interception adapter. It requires `webRequest.onBeforeRequest`, blocking listener support, and currently applies a conservative policy: only GET requests outside protected request types can be cancelled.
+- `ghostleaf-cosmetic-runtime.js`: browser-specific tabs/CSS adapter; optional and requires `tabs.insertCSS` and `tabs.onUpdated`.
+- `ghostleaf-youtube-policy.js`: browser-neutral compatibility guard. It preserves YouTube navigation, YouTube player API calls, and Google video media streams. It explicitly does not detect or remove in-stream YouTube ads.
+- `ghostleaf-filter-runtime.js`: WebExtension bootstrap, not a portable core. It requires browser storage and webRequest modules; cosmetic filtering is optional.
+- `ghostleaf-rule-registry.js`: browser-independent provenance and positive/negative test validator for authored rules.
+
+### Risks / limitations found before refactoring
+
+1. Request adapter catches all evaluation errors and returns an empty result (fail-open). This avoids breaking page loads but means filtering can silently stop for a request if a runtime error occurs. Future health reporting must count and expose such errors.
+2. Request adapter requires `details.thirdParty` for party-scoped rules to match. GeckoView/WebExtension adapters must supply a reliable first/third-party value; absent context intentionally does not match party-scoped rules.
+3. The current request adapter does not cancel main-frame/subframe navigations, media, WebSockets, objects, pings, CSP reports, or non-GET requests. This is a conservative compatibility policy, not comprehensive blocking.
+4. YouTube policy is a compatibility guard, not an ad detector. In-stream ads sharing the media pipeline are intentionally preserved.
+5. Runtime startup success currently means required storage load and request-listener installation completed. It does not prove that the host browser actually invokes the listener for live requests.
+6. Runtime's optional cosmetic adapter swallows installation errors and continues network filtering. The snapshot exposes whether it exists, but there is no explicit cosmetic failure reason yet.
+7. Names and storage keys remain GhostLeaf-branded. Neutral LeafShield naming/migration should be done after compatibility tests, with a storage migration plan rather than a blind rename.
+
+### Changes made
+
+- Added `LEAFSHIELD/tests/core-baseline.test.js` using only Node.js built-in `node:test` and `node:assert`.
+- Added `.github/workflows/LeafShield-Core-Tests.yml` to run syntax checks and the baseline suite on LeafShield changes and manual dispatch.
+- No runtime module behaviour changed.
+- No APK build triggered.
+- `MainActivity.kt` not modified.
+
+### Baseline test coverage
+
+- Rule parsing, exact/subdomain matching, path/type constraints and exception precedence.
+- Third-party context requirement.
+- Invalid directive/host/selector rejection.
+- Unsupported URL fail-open behavior.
+- Storage initialization and persistence-failure atomicity.
+- Request adapter install/dispose, protected request classes and evaluation-error fail-open.
+- Cosmetic host scoping and CSS insertion.
+- YouTube compatibility guard preservation behaviour.
+- Runtime startup and required-storage validation.
+
+### Verification
+
+- Static review of all seven canonical modules: PASS.
+- Automated test suite: PENDING GitHub Actions run.
+- GeckoView runtime interception and real-world ad filtering: NOT VERIFIED.
