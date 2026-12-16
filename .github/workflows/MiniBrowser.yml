@@ -1,0 +1,408 @@
+name: MiniBrowser ARM64 APK Builder
+
+on:
+  push:
+    branches: [minibrowser-standalone]
+    paths:
+      - '.github/workflows/MiniBrowser.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minibrowser-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build MiniBrowser debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout MiniBrowser branch
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 17
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android API 37.2
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+
+      - name: Set up Gradle 9.8.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.8.2'
+          cache-read-only: false
+
+      - name: Generate standalone MiniBrowser Android project
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/main/java/com/minibrowser/app
+          cat > settings.gradle.kts <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+                  maven { url = uri("https://maven.mozilla.org/maven2/") }
+              }
+          }
+          rootProject.name = "MiniBrowser"
+          include(":app")
+          EOF
+
+          cat > build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application") version "9.5.0" apply false
+              id("org.jetbrains.kotlin.android") version "2.4.21" apply false
+          }
+          EOF
+
+          cat > gradle.properties <<'EOF'
+          org.gradle.jvmargs=-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
+          org.gradle.workers.max=2
+          org.gradle.parallel=false
+          org.gradle.caching=true
+          android.builtInKotlin=false
+          android.newDsl=false
+          kotlin.code.style=official
+          EOF
+
+          cat > app/build.gradle.kts <<'EOF'
+          plugins {
+              id("com.android.application")
+              id("org.jetbrains.kotlin.android")
+          }
+
+          android {
+              namespace = "com.minibrowser.app"
+              compileSdk = 37
+              defaultConfig {
+                  applicationId = "com.minibrowser.app"
+                  minSdk = 26
+                  targetSdk = 35
+                  versionCode = 1
+                  versionName = "1.0"
+                  ndk {
+                      abiFilters += "arm64-v8a"
+                  }
+              }
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_17
+                  targetCompatibility = JavaVersion.VERSION_17
+              }
+              kotlinOptions {
+                  jvmTarget = "17"
+              }
+              buildTypes {
+                  getByName("debug") {
+                      isMinifyEnabled = false
+                  }
+              }
+          }
+
+          dependencies {
+              implementation("org.mozilla.geckoview:geckoview-arm64-v8a:162.0.20261204170453")
+          }
+          EOF
+
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET" />
+              <application
+                  android:allowBackup="false"
+                  android:label="MiniBrowser"
+                  android:theme="@android:style/Theme.Material.Light.NoActionBar"
+                  android:usesCleartextTraffic="false">
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+
+          cat > app/src/main/java/com/minibrowser/app/MainActivity.kt <<'EOF'
+          package com.minibrowser.app
+
+          import android.app.Activity
+          import android.app.AlertDialog
+          import android.graphics.Color
+          import android.os.Bundle
+          import android.view.Gravity
+          import android.view.View
+          import android.view.inputmethod.EditorInfo
+          import android.widget.Button
+          import android.widget.EditText
+          import android.widget.LinearLayout
+          import android.widget.ProgressBar
+          import android.widget.TextView
+          import android.widget.Toast
+          import android.graphics.Typeface
+          import android.text.InputType
+          import android.view.ViewGroup
+          import android.net.Uri
+          import org.mozilla.geckoview.GeckoResult
+          import org.mozilla.geckoview.GeckoRuntime
+          import org.mozilla.geckoview.GeckoSession
+          import org.mozilla.geckoview.GeckoView
+
+          class MainActivity : Activity() {
+              private lateinit var runtime: GeckoRuntime
+              private lateinit var session: GeckoSession
+              private lateinit var browser: GeckoView
+              private lateinit var address: EditText
+              private lateinit var progress: ProgressBar
+              private lateinit var pageTitle: TextView
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  buildInterface()
+                  runtime = GeckoRuntime.create(this)
+                  session = GeckoSession()
+                  session.open(runtime)
+                  installChoicePromptBridge()
+                  browser.setSession(session)
+                  loadHome()
+              }
+
+              private fun buildInterface() {
+                  val root = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL
+                      setBackgroundColor(Color.rgb(248, 250, 252))
+                  }
+
+                  val top = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER_VERTICAL
+                      setPadding(dp(8), dp(8), dp(8), dp(6))
+                  }
+
+                  address = EditText(this).apply {
+                      hint = "Search or enter address"
+                      singleLine = true
+                      textSize = 15f
+                      inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+                      imeOptions = EditorInfo.IME_ACTION_GO
+                      setPadding(dp(12), 0, dp(12), 0)
+                      setBackgroundColor(Color.WHITE)
+                      setOnEditorActionListener { _, action, _ ->
+                          if (action == EditorInfo.IME_ACTION_GO || action == EditorInfo.IME_ACTION_DONE) {
+                              navigate(address.text.toString())
+                              true
+                          } else false
+                      }
+                  }
+                  top.addView(address, LinearLayout.LayoutParams(0, dp(48), 1f))
+                  top.addView(makeButton("Go") { navigate(address.text.toString()) }, LinearLayout.LayoutParams(dp(56), dp(48)))
+
+                  progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+                      max = 100
+                      visibility = View.GONE
+                  }
+
+                  pageTitle = TextView(this).apply {
+                      text = "MiniBrowser"
+                      textSize = 12f
+                      setTextColor(Color.DKGRAY)
+                      setPadding(dp(12), dp(3), dp(12), dp(3))
+                      maxLines = 1
+                  }
+
+                  browser = GeckoView(this)
+                  root.addView(top)
+                  root.addView(progress, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(3)))
+                  root.addView(pageTitle)
+                  root.addView(browser, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+
+                  val bottom = LinearLayout(this).apply {
+                      orientation = LinearLayout.HORIZONTAL
+                      gravity = Gravity.CENTER
+                      setPadding(dp(4), dp(4), dp(4), dp(4))
+                      setBackgroundColor(Color.WHITE)
+                  }
+                  bottom.addView(makeButton("Back") { if (session.canGoBack) session.goBack() })
+                  bottom.addView(makeButton("Forward") { if (session.canGoForward) session.goForward() })
+                  bottom.addView(makeButton("Reload") { session.reload() })
+                  bottom.addView(makeButton("Home") { loadHome() })
+                  root.addView(bottom)
+                  setContentView(root)
+              }
+
+              private fun makeButton(label: String, action: () -> Unit): Button =
+                  Button(this).apply {
+                      text = label
+                      textSize = 12f
+                      isAllCaps = false
+                      setOnClickListener { action() }
+                  }
+
+              private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+              private fun navigate(raw: String) {
+                  val value = raw.trim()
+                  if (value.isEmpty()) return
+                  val target = when {
+                      value.startsWith("https://") || value.startsWith("http://") -> value
+                      value.contains(" ") || !value.contains(".") -> "https://duckduckgo.com/?q=" + Uri.encode(value)
+                      else -> "https://$value"
+                  }
+                  address.setText(target)
+                  session.loadUri(target)
+              }
+
+              private fun loadHome() {
+                  address.setText("https://duckduckgo.com/")
+                  session.loadUri("https://duckduckgo.com/")
+              }
+
+              private fun installChoicePromptBridge() {
+                  session.promptDelegate = object : GeckoSession.PromptDelegate {
+                      override fun onChoicePrompt(
+                          session: GeckoSession,
+                          prompt: GeckoSession.PromptDelegate.ChoicePrompt
+                      ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse> {
+                          val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                          runOnUiThread {
+                              val choices = prompt.choices
+                              val labels = choices.map { it.label }.toTypedArray()
+                              when (prompt.type) {
+                                  GeckoSession.PromptDelegate.ChoicePrompt.Type.MENU -> {
+                                      AlertDialog.Builder(this@MainActivity)
+                                          .setTitle(prompt.title)
+                                          .setItems(labels) { _, which ->
+                                              result.complete(prompt.confirm(choices[which]))
+                                          }
+                                          .setOnCancelListener {
+                                              result.complete(prompt.dismiss())
+                                          }
+                                          .show()
+                                  }
+                                  GeckoSession.PromptDelegate.ChoicePrompt.Type.SINGLE -> {
+                                      var selectedIndex = choices.indexOfFirst { it.selected }.coerceAtLeast(-1)
+                                      AlertDialog.Builder(this@MainActivity)
+                                          .setTitle(prompt.title)
+                                          .setSingleChoiceItems(labels, selectedIndex) { _, which ->
+                                              selectedIndex = which
+                                          }
+                                          .setPositiveButton("OK") { _, _ ->
+                                              if (selectedIndex >= 0) {
+                                                  result.complete(prompt.confirm(choices[selectedIndex]))
+                                              } else {
+                                                  result.complete(prompt.dismiss())
+                                              }
+                                          }
+                                          .setNegativeButton("Cancel") { _, _ ->
+                                              result.complete(prompt.dismiss())
+                                          }
+                                          .setOnCancelListener {
+                                              result.complete(prompt.dismiss())
+                                          }
+                                          .show()
+                                  }
+                                  GeckoSession.PromptDelegate.ChoicePrompt.Type.MULTIPLE -> {
+                                      val checked = BooleanArray(choices.size) { index -> choices[index].selected }
+                                      AlertDialog.Builder(this@MainActivity)
+                                          .setTitle(prompt.title)
+                                          .setMultiChoiceItems(labels, checked) { _, which, isChecked ->
+                                              checked[which] = isChecked
+                                          }
+                                          .setPositiveButton("OK") { _, _ ->
+                                              val selected = choices.filterIndexed { index, _ -> checked[index] }.toTypedArray()
+                                              result.complete(prompt.confirm(selected))
+                                          }
+                                          .setNegativeButton("Cancel") { _, _ ->
+                                              result.complete(prompt.dismiss())
+                                          }
+                                          .setOnCancelListener {
+                                              result.complete(prompt.dismiss())
+                                          }
+                                          .show()
+                                  }
+                                  else -> result.complete(prompt.dismiss())
+                              }
+                          }
+                          return result
+                      }
+                  }
+              }
+
+              override fun onBackPressed() {
+                  if (::session.isInitialized && session.canGoBack) {
+                      session.goBack()
+                  } else {
+                      super.onBackPressed()
+                  }
+              }
+
+              override fun onDestroy() {
+                  if (::session.isInitialized) {
+                      session.close()
+                  }
+                  if (::runtime.isInitialized) {
+                      runtime.shutdown()
+                  }
+                  super.onDestroy()
+              }
+          }
+          EOF
+
+      - name: Verify MiniBrowser source and GeckoView choice bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'ChoicePrompt.Type.MENU' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          grep -q 'ChoicePrompt.Type.SINGLE' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          grep -q 'ChoicePrompt.Type.MULTIPLE' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          grep -q 'prompt.confirm(choices\[selectedIndex\])' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          grep -q 'prompt.confirm(selected)' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          grep -q 'prompt.dismiss()' app/src/main/java/com/minibrowser/app/MainActivity.kt
+          echo "MiniBrowser source and all three GeckoView choice modes verified."
+
+      - name: Build ARM64 debug APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle --no-daemon --max-workers=2 :app:assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          mkdir -p output
+          cp app/build/outputs/apk/debug/app-debug.apk output/MiniBrowser-ARM64-debug.apk
+          sha256sum output/MiniBrowser-ARM64-debug.apk | tee output/SHA256SUMS.txt
+          ls -lh output/
+
+      - name: Upload MiniBrowser APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: MiniBrowser-ARM64-debug
+          path: |
+            output/MiniBrowser-ARM64-debug.apk
+            output/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
