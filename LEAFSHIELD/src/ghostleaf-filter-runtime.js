@@ -36,6 +36,7 @@
       const sharedManager = storage.getManagerFacade();
       requestAdapter = modules.webRequest.createAdapter(browserApi, modules.engine, [], {
         requestGuard: youtubePolicy.evaluate,
+        thirdPartyResolver: options && options.thirdPartyResolver,
         manager: sharedManager
       });
       try {
