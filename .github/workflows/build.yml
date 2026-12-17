@@ -3779,19 +3779,22 @@ jobs:
 
           class GhostLeafApp extends StatelessWidget {
             const GhostLeafApp({super.key, required this.settings});
-
             final AppSettings settings;
-
+            Color _accent() => const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][settings.accentColor.clamp(0, 2)];
             @override
             Widget build(BuildContext context) {
-              return MaterialApp(
-                title: 'GhostLeaf',
-                debugShowCheckedModeBanner: false,
-                theme: ThemeData.dark().copyWith(
-                  scaffoldBackgroundColor: const Color(0xFF0B0F17),
-                  colorScheme: const ColorScheme.dark(primary: Color(0xFF10B981), surface: Color(0xFF111827)),
-                ),
-                home: BrowserScreen(settings: settings),
+              return AnimatedBuilder(
+                animation: settings,
+                builder: (context, _) {
+                  final mode = switch (settings.themeMode) { 'light' => ThemeMode.light, 'system' => ThemeMode.system, _ => ThemeMode.dark };
+                  final accent = _accent();
+                  return MaterialApp(
+                    title: 'GhostLeaf', debugShowCheckedModeBanner: false, themeMode: mode,
+                    theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: const Color(0xFFF5F7FA), colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.light), useMaterial3: true),
+                    darkTheme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: const Color(0xFF0B0F17), colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark).copyWith(surface: const Color(0xFF111827)), useMaterial3: true),
+                    home: BrowserScreen(settings: settings),
+                  );
+                },
               );
             }
           }
@@ -6114,6 +6117,16 @@ jobs:
             /// Do not show previously selected tabs on startup unless the user opts in.
             bool get restoreSession => _p.getBool('restoreSession') ?? false;
             Future<void> setRestoreSession(bool v) => _set('restoreSession', v);
+            bool get showLibrary => _p.getBool('showLibrary') ?? false;
+            Future<void> setShowLibrary(bool v) => _set('showLibrary', v);
+            bool get showRecentlyVisited => _p.getBool('showRecentlyVisited') ?? false;
+            Future<void> setShowRecentlyVisited(bool v) => _set('showRecentlyVisited', v);
+            String get themeMode => _p.getString('themeMode') ?? 'dark';
+            Future<void> setThemeMode(String v) => _set('themeMode', v);
+            int get accentColor => _p.getInt('accentColor') ?? 0;
+            Future<void> setAccentColor(int v) => _set('accentColor', v);
+            bool get compactMode => _p.getBool('compactMode') ?? false;
+            Future<void> setCompactMode(bool v) => _set('compactMode', v);
 
             /// Android FLAG_SECURE. Enabled by default; disabling requires biometric/device authentication.
             bool get screenshotProtection => _p.getBool('screenshotProtection') ?? true;
@@ -6875,6 +6888,11 @@ jobs:
 
             @override
             Widget build(BuildContext context) {
+              final dark = Theme.of(context).brightness == Brightness.dark;
+              final accent = const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][_s.accentColor.clamp(0, 2)];
+              kBar = dark ? const Color(0xFF111827) : const Color(0xFFE8EDF2);
+              kCard = dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF);
+              kGreen = accent;
               if (!_booted) {
                 return const Scaffold(body: Center(child: CircularProgressIndicator()));
               }
@@ -6965,7 +6983,6 @@ jobs:
                               ]),
                             ),
                           Expanded(child: _body(a, t)),
-                          _browserControls(a, t),
                           _bottomBar(a, t),
                         ]),
                       ),
@@ -6985,88 +7002,67 @@ jobs:
 
             Widget _homeDashboard(IdentityInfo identity, TabInfo? tab) {
               final secure = tab?.secure ?? false;
+              final compact = _s.compactMode;
+              final gap = compact ? 12.0 : 20.0;
               return ListView(
-                padding: const EdgeInsets.fromLTRB(18, 22, 18, 24),
+                padding: EdgeInsets.fromLTRB(compact ? 14 : 20, compact ? 16 : 28, compact ? 14 : 20, 24),
                 children: [
-                  const SizedBox(height: 8),
+                  SizedBox(height: compact ? 2 : 10),
                   const Center(child: Icon(Icons.eco, size: 42, color: Color(0xFF5EEAD4))),
                   const SizedBox(height: 8),
                   const Center(child: Text('GhostLeaf', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: 0.4))),
                   const Center(child: Text('Private browsing, on your terms', style: TextStyle(color: Colors.white60, fontSize: 12))),
-                  const SizedBox(height: 22),
-                  Card(
-                    color: kCard,
-                    child: ListTile(
-                      leading: Icon(Icons.shield_outlined, color: secure ? kGreen : Colors.white54, size: 28),
-                      title: Text(secure ? 'Secure connection' : 'Security overview'),
-                      subtitle: Text('${tab?.blocked ?? 0} trackers blocked · ${identity.name} identity'),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => unawaited(_menu('security')),
-                    ),
-                  ),
-                  const SizedBox(height: 18),
+                  SizedBox(height: gap),
+                  Card(color: kCard, child: ListTile(
+                    leading: Icon(Icons.shield_outlined, color: secure ? kGreen : Colors.white54, size: 28),
+                    title: Text(secure ? 'Secure connection' : 'Security overview'),
+                    subtitle: Text('${tab?.blocked ?? 0} trackers blocked · ${identity.name} identity'),
+                    trailing: const Icon(Icons.chevron_right),
+                    onTap: () => unawaited(_menu('security')),
+                  )),
+                  SizedBox(height: gap),
                   const Text('Quick access', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                   const SizedBox(height: 10),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 10,
-                    children: [
-                      for (final site in const <(String, String, IconData)>[
-                        ('DuckDuckGo', 'https://duckduckgo.com', Icons.search),
-                        ('YouTube', 'https://www.youtube.com', Icons.play_circle_outline),
-                        ('Wikipedia', 'https://www.wikipedia.org', Icons.menu_book_outlined),
-                        ('GitHub', 'https://github.com', Icons.code),
-                      ])
-                        ActionChip(
-                          avatar: Icon(site.$3, size: 18),
-                          label: Text(site.$1),
-                          onPressed: () => unawaited(_navigateFromHome(site.$2)),
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 22),
-                  const Text('Your library', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                  const SizedBox(height: 8),
-                  Card(
-                    color: kCard,
-                    child: Column(children: [
+                  Wrap(spacing: 10, runSpacing: 10, children: [
+                    for (final site in const <(String, String, IconData)>[
+                      ('DuckDuckGo', 'https://duckduckgo.com', Icons.search),
+                      ('YouTube', 'https://www.youtube.com', Icons.play_circle_outline),
+                      ('Wikipedia', 'https://www.wikipedia.org', Icons.menu_book_outlined),
+                      ('GitHub', 'https://github.com', Icons.code),
+                    ])
+                      ActionChip(avatar: Icon(site.$3, size: 18), label: Text(site.$1), onPressed: () => unawaited(_navigateFromHome(site.$2))),
+                  ]),
+                  if (_s.showLibrary) ...[
+                    SizedBox(height: gap),
+                    const Text('Your library', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                    const SizedBox(height: 8),
+                    Card(color: kCard, child: Column(children: [
                       ListTile(leading: const Icon(Icons.bookmarks_outlined), title: const Text('Bookmarks'), trailing: const Icon(Icons.chevron_right), onTap: _openBookmarks),
                       const Divider(height: 1),
                       ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Downloads'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloads),
                       const Divider(height: 1),
                       ListTile(leading: const Icon(Icons.history), title: const Text('History'), trailing: const Icon(Icons.chevron_right), onTap: _openHistory),
+                    ])),
+                  ],
+                  if (_s.showRecentlyVisited) ...[
+                    SizedBox(height: gap),
+                    Row(children: [
+                      const Expanded(child: Text('Recently visited', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                      TextButton(onPressed: _openHistory, child: const Text('See all')),
                     ]),
-                  ),
-                  const SizedBox(height: 22),
-                  Row(children: [
-                    const Expanded(child: Text('Recently visited', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-                    TextButton(onPressed: _openHistory, child: const Text('See all')),
-                  ]),
-                  FutureBuilder<List<Map<Object?, Object?>>>(
-                    future: _homeHistory,
-                    builder: (context, snapshot) {
+                    FutureBuilder<List<Map<Object?, Object?>>>(future: _homeHistory, builder: (context, snapshot) {
                       final rows = snapshot.data ?? const <Map<Object?, Object?>>[];
-                      if (snapshot.connectionState == ConnectionState.waiting) {
-                        return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
-                      }
-                      if (rows.isEmpty) {
-                        return const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Your recent sites will appear here when history is enabled.', style: TextStyle(color: Colors.white54)));
-                      }
-                      return Card(
-                        color: kCard,
-                        child: Column(children: [
-                          for (final row in rows.take(5))
-                            ListTile(
-                              dense: true,
-                              leading: const Icon(Icons.public, size: 19),
-                              title: Text((row['title'] ?? row['url'] ?? 'Website').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              subtitle: Text((row['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-                              onTap: () => unawaited(_navigateFromHome((row['url'] ?? '').toString())),
-                            ),
-                        ]),
-                      );
-                    },
-                  ),
+                      if (snapshot.connectionState == ConnectionState.waiting) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+                      if (rows.isEmpty) return const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Your recent sites will appear here when history is enabled.', style: TextStyle(color: Colors.white54)));
+                      return Card(color: kCard, child: Column(children: [
+                        for (final row in rows.take(5))
+                          ListTile(dense: true, leading: const Icon(Icons.public, size: 19),
+                            title: Text((row['title'] ?? row['url'] ?? 'Website').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: Text((row['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                            onTap: () => unawaited(_navigateFromHome((row['url'] ?? '').toString()))),
+                      ]));
+                    }),
+                  ],
                 ],
               );
             }
@@ -7101,6 +7097,7 @@ jobs:
                         hintText: 'Search or enter address',
                         prefixIcon: Icon(t != null && t.secure ? Icons.lock : Icons.lock_open, size: 16, color: t != null && t.secure ? kGreen : Colors.white38),
                         prefixIconConstraints: const BoxConstraints(minWidth: 32),
+                        suffixIcon: t == null || _showHome ? null : IconButton(tooltip: t.loading ? 'Stop loading' : 'Refresh', visualDensity: VisualDensity.compact, icon: Icon(t.loading ? Icons.close : Icons.refresh, size: 19), onPressed: a == null || a.isLocked ? null : () => _tabAction(t.loading ? GeckoApi.stop : GeckoApi.reload)),
                         border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
                         contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
                       ),
@@ -7112,21 +7109,6 @@ jobs:
                       child: Tooltip(message: '${t.blocked} trackers blocked', child: Chip(avatar: const Icon(Icons.shield, size: 14, color: kGreen), label: Text('${t.blocked}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero)),
                     ),
                   IconButton(icon: const Icon(Icons.local_fire_department, color: Color(0xFFEF4444), size: 22), tooltip: 'Quick panic', onPressed: _quickPanic),
-                ]),
-              );
-            }
-
-            Widget _browserControls(IdentityInfo? a, TabInfo? t) {
-              final usable = a != null && !a.isLocked && t != null && !_showHome;
-              return Container(
-                height: 44,
-                color: kBar,
-                child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                  IconButton(tooltip: 'Back', visualDensity: VisualDensity.compact, icon: const Icon(Icons.arrow_back, size: 20), onPressed: usable && t.canBack ? () => _tabAction(GeckoApi.back) : null),
-                  IconButton(tooltip: 'Forward', visualDensity: VisualDensity.compact, icon: const Icon(Icons.arrow_forward, size: 20), onPressed: usable && t.canForward ? () => _tabAction(GeckoApi.forward) : null),
-                  IconButton(tooltip: t != null && t.loading ? 'Stop loading' : 'Refresh', visualDensity: VisualDensity.compact, icon: Icon(t != null && t.loading ? Icons.close : Icons.refresh, size: 20), onPressed: usable ? () => _tabAction(t.loading ? GeckoApi.stop : GeckoApi.reload) : null),
-                  IconButton(tooltip: 'Bookmark this page', visualDensity: VisualDensity.compact, icon: const Icon(Icons.bookmark_add_outlined, size: 20), onPressed: usable ? () => unawaited(_bookmarkThis()) : null),
-                  IconButton(tooltip: 'Tabs', visualDensity: VisualDensity.compact, icon: const Icon(Icons.tab, size: 20), onPressed: a != null && !a.isLocked ? _showTabs : null),
                 ]),
               );
             }
@@ -7315,11 +7297,11 @@ jobs:
                         ),
                       ),
                     const Divider(),
-                    ListTile(leading: const Icon(Icons.add_circle_outline, color: kGreen), title: const Text('New permanent identity'), onTap: () {
+                    ListTile(leading: Icon(Icons.add_circle_outline, color: kGreen), title: const Text('New permanent identity'), onTap: () {
                       Navigator.pop(ctx);
                       unawaited(showIdentityEditor(context, c, temporary: false));
                     }),
-                    ListTile(leading: const Icon(Icons.timer_outlined, color: kGreen), title: const Text('New temporary identity'), subtitle: const Text('Kept in memory only, destroyed by its policy'), onTap: () {
+                    ListTile(leading: Icon(Icons.timer_outlined, color: kGreen), title: const Text('New temporary identity'), subtitle: const Text('Kept in memory only, destroyed by its policy'), onTap: () {
                       Navigator.pop(ctx);
                       unawaited(showIdentityEditor(context, c, temporary: true));
                     }),
@@ -7829,7 +7811,7 @@ jobs:
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
                     child: Row(children: [
-                      const Expanded(child: Text('SECURITY LOG', style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1))),
+                      Expanded(child: Text('SECURITY LOG', style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1))),
                       TextButton(
                         onPressed: () async {
                           try {
@@ -7873,9 +7855,9 @@ jobs:
           import '../services/settings_store.dart';
           import 'vault_screens.dart';
 
-          const Color kBar = Color(0xFF111827);
-          const Color kGreen = Color(0xFF10B981);
-          const Color kCard = Color(0xFF1F2937);
+          Color kBar = const Color(0xFF111827);
+          Color kGreen = const Color(0xFF10B981);
+          Color kCard = const Color(0xFF1F2937);
 
           class IntegrityBlockedScreen extends StatelessWidget {
             const IntegrityBlockedScreen({super.key, required this.report, required this.onExit});
@@ -8279,7 +8261,7 @@ jobs:
 
             Widget _header(String t) => Padding(
                   padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
-                  child: Text(t.toUpperCase(), style: const TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1)),
+                  child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1)),
                 );
 
             Future<void> _setScreenshotProtection(bool enabled) async {
@@ -8333,6 +8315,13 @@ jobs:
                     _header('Search'),
                     _dropdown<SearchEngine>('Search engine', s.searchEngine,
                         {for (final e in SearchEngine.values) e: e.label}, s.setSearchEngine),
+                    _header('Home screen'),
+                    SwitchListTile(title: const Text('Show Library on Home'), subtitle: const Text('Shows Bookmarks, Downloads and History shortcuts.'), value: s.showLibrary, onChanged: s.setShowLibrary),
+                    SwitchListTile(title: const Text('Show Recently Visited on Home'), subtitle: const Text('Shows recent browsing history on the start page.'), value: s.showRecentlyVisited, onChanged: s.setShowRecentlyVisited),
+                    _header('Appearance'),
+                    _dropdown<String>('Theme', s.themeMode, const {'dark': 'Dark', 'light': 'Light', 'system': 'Follow system'}, s.setThemeMode),
+                    _dropdown<int>('Accent colour', s.accentColor, const {0: 'Mint', 1: 'Blue', 2: 'Violet'}, s.setAccentColor),
+                    SwitchListTile(title: const Text('Compact layout'), subtitle: const Text('Reduces spacing on the Home screen.'), value: s.compactMode, onChanged: s.setCompactMode),
                     _header('Startup'),
                     SwitchListTile(
                       title: const Text('Restore previous browsing session'),
