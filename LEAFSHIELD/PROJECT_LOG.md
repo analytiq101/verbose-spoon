@@ -858,3 +858,30 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Production host has no default rule pack; without independently authored and installed rules, it blocks no requests. No third-party filter lists were added.
 - Third-party classification, cosmetic filtering on-device, comprehensive ad removal, and production readiness remain unverified.
 - MiniBrowser `MainActivity.kt` and its existing build workflow remain unchanged. GhostLeaf browser/UI remains paused.
+
+
+## 2026-12-17 — First owned default rule pack activated
+
+### Changes
+- Added `LEAFSHIELD/src/leafshield-default-rules.js` and a byte-identical GeckoView package copy.
+- Authored five narrow rules in LeafShield's own syntax for documented Google Publisher Tag / AdSense script endpoints and Google Ad Manager ad-server paths.
+- Rule evidence links point to Google's own publisher documentation; no third-party filter list, external subscription, or adblock-rust dependency was added.
+- Updated the GeckoView manifest to load the default-rules module before the background entry point.
+- Updated the background entry point to pass the owned starter pack to the runtime instead of an empty default list. First startup persists the defaults through the generic rule repository.
+- Added `LEAFSHIELD/tests/default-rules.test.js` for positive matching, negative/control cases, evidence metadata, and repository persistence.
+- Documented that this is limited starter coverage, not comprehensive ad/tracker blocking or YouTube in-stream ad removal.
+
+### Verification status
+- Files committed to `minibrowser-standalone`: PASS.
+- Fresh core CI for the new rules: PENDING.
+- Fresh GeckoView package/host compile: PENDING.
+- Fresh production APK integration: NOT DONE.
+- Physical-device runtime cancellation: NOT VERIFIED; the separate 0.3.0 probe remains required.
+- MiniBrowser `MainActivity.kt` and existing MiniBrowser workflow: unchanged.
+- GhostLeaf browser/UI remains paused.
+
+### Next tasks
+1. Confirm core tests and GeckoView host compile pass with the default pack.
+2. Inspect the actual 0.3.0 probe APK on the user's Android phone and obtain its visible PASS/FAIL result.
+3. Audit the production host's extension-install/startup integration separately; do not edit MiniBrowser `MainActivity.kt` without an explicit integration decision.
+4. Expand the owned rule corpus only with documented, tested, narrowly scoped rules and preserve compatibility exceptions.
