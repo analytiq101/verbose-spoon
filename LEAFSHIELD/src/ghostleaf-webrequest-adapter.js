@@ -52,7 +52,9 @@
     const observedRequestFields = Object.create(null);
     const requestFieldNames = [
       'url', 'method', 'type', 'initiator', 'documentUrl', 'originUrl',
-      'frameId', 'parentFrameId', 'tabId', 'requestId', 'thirdParty'
+      'frameId', 'parentFrameId', 'frameType', 'frameAncestors',
+      'documentId', 'parentDocumentId', 'tabId', 'requestId',
+      'cookieStoreId', 'incognito', 'thirdParty'
     ];
     function observeRequestFields(details) {
       if (!details || typeof details !== 'object') return;
