@@ -297,8 +297,12 @@ jobs:
           cat > android/app/src/main/assets/ghostleaf/background.js <<'GHOSTLEAF_EOF'
           'use strict';
 
-          // Local synchronous request filtering; rules are generated from the in-workflow policy.
-          const blockedHosts = new Set(GHOSTLEAF_BLOCKED_HOSTS.map((h) => String(h).toLowerCase()));
+          // Local synchronous request filtering. All GhostLeaf categories stay enabled
+          // by default; this preserves the current protection behaviour.
+          const ruleCategories = GHOSTLEAF_RULES_BY_CATEGORY || {};
+          const enabledCategories = new Set(Object.keys(ruleCategories));
+          const blockedHosts = new Set(Object.keys(ruleCategories).reduce((all, key) =>
+            all.concat(ruleCategories[key] || []), []).map((h) => String(h).toLowerCase()));
           function isBlockedRequest(rawUrl) {
             try {
               const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
@@ -3912,37 +3916,44 @@ jobs:
             const NavigationDecision(this.allow, [this.reason = '']);
           }
 
-          /// Single source of truth for tracker hosts. The workflow exports this list into the built-in GeckoView WebExtension.
-          /// Entries match the domain itself and every subdomain. Bare registrable domains of services that
-          /// also host legitimate content (e.g. adjust.com) are deliberately NOT listed.
-          const List<String> kTrackerDomains = [
-            // Advertising
-            'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com',
-            'adnxs.com', 'adsrvr.org', 'rubiconproject.com', 'pubmatic.com', 'openx.net', 'casalemedia.com',
-            'indexww.com', 'smartadserver.com', 'criteo.com', 'criteo.net', 'taboola.com', 'outbrain.com',
-            'amazon-adsystem.com', 'adform.net', 'bidswitch.net', 'contextweb.com', 'lijit.com',
-            'sharethrough.com', 'teads.tv', '3lift.com', 'triplelift.com', 'yieldmo.com', 'moatads.com',
-            'adsafeprotected.com', 'doubleverify.com', 'serving-sys.com', 'mathtag.com', 'bluekai.com',
-            'krxd.net', 'exelator.com', 'rlcdn.com', 'agkn.com', 'tapad.com', 'liadm.com', 'id5-sync.com',
-            'demdex.net', 'omtrdc.net', '2o7.net', 'everesttech.net', 'adroll.com', 'rtbhouse.com',
-            'sitescout.com', 'ads.yahoo.com', 'advertising.com',
-            // Analytics / session replay
-            'google-analytics.com', 'googletagmanager.com', 'googletagservices.com', 'analytics.google.com',
-            'scorecardresearch.com', 'quantserve.com', 'quantcount.com', 'imrworldwide.com', 'chartbeat.net',
-            'chartbeat.com', 'hotjar.com', 'hotjar.io', 'mixpanel.com', 'segment.io', 'segment.com',
-            'amplitude.com', 'heapanalytics.com', 'fullstory.com', 'mouseflow.com', 'crazyegg.com',
-            'clarity.ms', 'luckyorange.com', 'inspectlet.com', 'smartlook.com', 'nr-data.net',
-            'optimizely.com', 'kissmetrics.com', 'woopra.com', 'statcounter.com', 'parsely.com',
-            'analytics.yahoo.com', 'app-measurement.com', 'tiqcdn.com', 'ensighten.com', 'bizible.com',
-            'hs-analytics.net', 'hsadspixel.net', 'mktoresp.com', 'pardot.com',
-            // Social pixels
-            'facebook.net', 'analytics.twitter.com', 'ads-twitter.com', 'ads.linkedin.com',
-            'px.ads.linkedin.com', 'snap.licdn.com', 'analytics.tiktok.com', 'ads.tiktok.com',
-            'business-api.tiktok.com', 'tr.snapchat.com', 'sc-static.net', 'ads.pinterest.com',
-            'ct.pinterest.com', 'log.pinterest.com', 'events.reddit.com', 'alb.reddit.com', 'bat.bing.com',
-            // Mobile attribution
-            'appsflyer.com', 'app.adjust.com', 'api.branch.io', 'kochava.com', 'singular.net', 'flurry.com',
-          ];
+          /// GhostLeaf-owned rule registry. Category keys are stable IDs for future
+          /// per-identity controls. Host matching includes each domain and its subdomains.
+          const Map<String, List<String>> kTrackerRuleCategories = {
+            'advertising': [
+              'doubleclick.net', 'googlesyndication.com', 'googleadservices.com', 'adservice.google.com',
+              'adnxs.com', 'adsrvr.org', 'rubiconproject.com', 'pubmatic.com', 'openx.net', 'casalemedia.com',
+              'indexww.com', 'smartadserver.com', 'criteo.com', 'criteo.net', 'taboola.com', 'outbrain.com',
+              'amazon-adsystem.com', 'adform.net', 'bidswitch.net', 'contextweb.com', 'lijit.com',
+              'sharethrough.com', 'teads.tv', '3lift.com', 'triplelift.com', 'yieldmo.com', 'moatads.com',
+              'adsafeprotected.com', 'doubleverify.com', 'serving-sys.com', 'mathtag.com', 'bluekai.com',
+              'krxd.net', 'exelator.com', 'rlcdn.com', 'agkn.com', 'tapad.com', 'liadm.com', 'id5-sync.com',
+              'demdex.net', 'omtrdc.net', '2o7.net', 'everesttech.net', 'adroll.com', 'rtbhouse.com',
+              'sitescout.com', 'ads.yahoo.com', 'advertising.com',
+            ],
+            'analytics': [
+              'google-analytics.com', 'googletagmanager.com', 'googletagservices.com', 'analytics.google.com',
+              'scorecardresearch.com', 'quantserve.com', 'quantcount.com', 'imrworldwide.com', 'chartbeat.net',
+              'chartbeat.com', 'hotjar.com', 'hotjar.io', 'mixpanel.com', 'segment.io', 'segment.com',
+              'amplitude.com', 'heapanalytics.com', 'fullstory.com', 'mouseflow.com', 'crazyegg.com',
+              'clarity.ms', 'luckyorange.com', 'inspectlet.com', 'smartlook.com', 'nr-data.net',
+              'optimizely.com', 'kissmetrics.com', 'woopra.com', 'statcounter.com', 'parsely.com',
+              'analytics.yahoo.com', 'app-measurement.com', 'tiqcdn.com', 'ensighten.com', 'bizible.com',
+              'hs-analytics.net', 'hsadspixel.net', 'mktoresp.com', 'pardot.com',
+            ],
+            'social': [
+              'facebook.net', 'analytics.twitter.com', 'ads-twitter.com', 'ads.linkedin.com',
+              'px.ads.linkedin.com', 'snap.licdn.com', 'analytics.tiktok.com', 'ads.tiktok.com',
+              'business-api.tiktok.com', 'tr.snapchat.com', 'sc-static.net', 'ads.pinterest.com',
+              'ct.pinterest.com', 'log.pinterest.com', 'events.reddit.com', 'alb.reddit.com', 'bat.bing.com',
+            ],
+            'attribution': [
+              'appsflyer.com', 'app.adjust.com', 'api.branch.io', 'kochava.com', 'singular.net', 'flurry.com',
+            ],
+          };
+
+          /// Compatibility view for existing policy checks; semantics remain unchanged.
+          final List<String> kTrackerDomains = List.unmodifiable(
+              kTrackerRuleCategories.values.expand((domains) => domains));
 
           /// Query parameters that exist only to follow you around. Matched case-insensitively.
           const Set<String> kTrackingParamNames = {
@@ -9405,6 +9416,18 @@ jobs:
               expect(SecurityShield.isTrackerOrAdHost('connect.facebook.net'), isTrue);
             });
 
+            test('rule registry has stable, disjoint categories', () {
+              expect(kTrackerRuleCategories.keys.toSet(),
+                  {'advertising', 'analytics', 'social', 'attribution'});
+              final all = kTrackerRuleCategories.values.expand((v) => v).toList();
+              expect(all.length, all.toSet().length);
+              expect(all.toSet(), kTrackerDomains.toSet());
+              expect(kTrackerRuleCategories['advertising'], contains('doubleclick.net'));
+              expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
+              expect(kTrackerRuleCategories['social'], contains('facebook.net'));
+              expect(kTrackerRuleCategories['attribution'], contains('appsflyer.com'));
+            });
+
             test('baseDomain handles multi-label suffixes', () {
               expect(SecurityShield.baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
               expect(SecurityShield.baseDomain('a.b.example.com'), 'example.com');
@@ -9646,23 +9669,34 @@ jobs:
           import re
 
           source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
-          match = re.search(r"const List<String> kTrackerDomains = \[(.*?)\];", source, re.S)
+          match = re.search(r"const Map<String, List<String>> kTrackerRuleCategories = \{(.*?)\n          \};", source, re.S)
           if not match:
-              raise SystemExit('Could not locate GhostLeaf kTrackerDomains policy')
+              raise SystemExit('Could not locate GhostLeaf rule registry')
 
-          hosts = re.findall(r"'([^']+)'", match.group(1))
-          if not hosts or any(not re.fullmatch(r'[a-z0-9.-]+', h) for h in hosts):
-              raise SystemExit('GhostLeaf-owned tracker rules failed validation')
+          categories = {}
+          for key, body in re.findall(r"'([a-z_]+)'\s*:\s*\[(.*?)\]", match.group(1), re.S):
+              hosts = re.findall(r"'([^']+)'", body)
+              if not hosts or any(not re.fullmatch(r'[a-z0-9.-]+', host) for host in hosts):
+                  raise SystemExit(f'Invalid GhostLeaf rules in category: {key}')
+              if len(hosts) != len(set(hosts)):
+                  raise SystemExit(f'Duplicate host rule in category: {key}')
+              categories[key] = sorted(hosts)
 
-          # Deliberately bundle only GhostLeaf-maintained rules. No external blocklists,
-          # downloaded rule feeds, or third-party ad-list dependencies are used.
-          hosts = sorted(set(hosts))
+          expected = {'advertising', 'analytics', 'social', 'attribution'}
+          if set(categories) != expected:
+              raise SystemExit(f'Rule categories mismatch: {sorted(categories)}')
+          flattened = [host for group in categories.values() for host in group]
+          if len(flattened) != len(set(flattened)):
+              raise SystemExit('A host appears in more than one GhostLeaf category')
+
+          # Only GhostLeaf-maintained rules are bundled; no external feeds are used.
           Path('android/app/src/main/assets/ghostleaf/blocked_hosts.js').write_text(
-              '// Generated exclusively from GhostLeaf security_shield.dart\n'
-              'var GHOSTLEAF_BLOCKED_HOSTS = ' + json.dumps(hosts, separators=(',', ':')) + ';\n',
+              '// Generated exclusively from GhostLeaf security_shield.dart\\n'
+              'var GHOSTLEAF_RULES_BY_CATEGORY = ' + json.dumps(categories, separators=(',', ':')) + ';\\n'
+              'var GHOSTLEAF_BLOCKED_HOSTS = Object.keys(GHOSTLEAF_RULES_BY_CATEGORY).reduce(function(all, key) { return all.concat(GHOSTLEAF_RULES_BY_CATEGORY[key]); }, []);\\n',
               encoding='utf-8'
           )
-          print(f'Bundled {len(hosts)} GhostLeaf-owned tracker/ad host rules')
+          print('Validated GhostLeaf categories: ' + ', '.join(f'{key}={len(value)}' for key, value in categories.items()))
           PYRULES
 
       - run: flutter pub get
