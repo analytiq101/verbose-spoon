@@ -176,6 +176,7 @@ jobs:
           print("Production and isolated probe extension assets are complete; manifest paths and IDs verified.")
           PY
 
+      # Also compiles the isolated probe Activity and its visible result screen.
       - name: Compile Kotlin host against pinned GeckoView
         working-directory: host-check
         shell: bash
