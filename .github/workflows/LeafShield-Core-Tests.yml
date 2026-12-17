@@ -40,6 +40,6 @@ jobs:
           done
           node -e "JSON.parse(require('node:fs').readFileSync('LEAFSHIELD/geckoview-extension/manifest.json', 'utf8'))"
 
-      # Includes normalized request contract 1.1 and GeckoView package parity regressions.
+      # Includes normalized request contract 1.1, probe 0.3.0 token checks, and GeckoView package parity regressions.
       - name: Run browser-independent baseline tests
         run: node --test LEAFSHIELD/tests/*.test.js
