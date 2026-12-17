@@ -1,5 +1,5 @@
 /*
- * GhostLeaf Original Filter Engine — 0.7.0
+ * LeafShield Original Filter Engine — 0.8.0
  * Independently authored, dependency-free parser, indexed matcher and list manager.
  * No third-party filter syntax, filter lists, network calls, eval, or dynamic code.
  * Copyright (c) 2026 GhostLeaf contributors. All rights reserved unless a separate
@@ -13,7 +13,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const VERSION = '0.7.0';
+  const VERSION = '0.8.0';
   const RESOURCE_TYPES = new Set([
     'main_frame', 'sub_frame', 'stylesheet', 'script', 'image', 'imageset', 'object',
     'object_subrequest', 'xmlhttprequest', 'websocket', 'ping', 'beacon', 'csp_report',
@@ -196,8 +196,7 @@
     return true;
   }
 
-  function createEngine(sourceOrRules) {
-    const rules = Array.isArray(sourceOrRules) ? sourceOrRules : parseRules(sourceOrRules);
+  function compileRules(rules) {
     const domainBlocks = new Map();
     const domainAllows = new Map();
     const requestBlocks = new Map();
@@ -255,6 +254,11 @@
     return Object.freeze({ version: VERSION, ruleCount: rules.length, stats, decide, cosmeticSelectors, getRules: () => rules });
   }
 
+  function createEngine(source) {
+    if (typeof source !== 'string') fail('Rule engine input must be rule-source text');
+    return compileRules(parseRules(source));
+  }
+
   function createRuleManager(options) {
     const limits = Object.freeze({
       maxSourceChars: configuredLimit(options, 'maxSourceChars'),
@@ -275,7 +279,7 @@
         if (totalRules > limits.maxRules) fail(`Combined rule count exceeds ${limits.maxRules}`);
         merged.push(...entry.rules);
       }
-      return createEngine(merged);
+      return compileRules(merged);
     }
 
     function replaceList(id, source, metadata) {
