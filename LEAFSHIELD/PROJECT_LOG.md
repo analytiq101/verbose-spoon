@@ -814,3 +814,20 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - MiniBrowser `MainActivity.kt`: unchanged.
 - Existing MiniBrowser build workflow: unchanged.
 - GhostLeaf browser/UI: remains paused.
+
+
+## 2026-12-17 — Fix isolated probe result-token mismatch
+
+### Audit finding
+- The probe page previously sent descriptive human-readable status strings, while the overall PASS predicate compared against exact lowercase tokens `cancelled` and `loaded`. A genuine blocked-script error could therefore never satisfy the PASS predicate.
+
+### Changes
+- Changed the probe page to report stable tokens: blocked script `cancelled` on error and `loaded` on load; control script `loaded` on load and `error` on error.
+- Kept server-side confirmation as a separate requirement: blocked resource must not reach the local server, and the allowed control resource must reach it.
+- Bumped probe extension/app version to 0.3.0 (Android versionCode 3).
+- Added a regression test that checks the Kotlin probe result tokens agree with the PASS predicate.
+
+### Verification
+- Core test and Android host compile reruns are triggered by this source update.
+- Fresh isolated probe APK build is expected from the path-filtered workflow.
+- Physical-device runtime result remains pending.
