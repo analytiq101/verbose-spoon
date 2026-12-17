@@ -300,7 +300,6 @@ jobs:
           // Local synchronous request filtering. All GhostLeaf categories stay enabled
           // by default; this preserves the current protection behaviour.
           const ruleCategories = GHOSTLEAF_RULES_BY_CATEGORY || {};
-          const enabledCategories = new Set(Object.keys(ruleCategories));
           const blockedHosts = new Set(Object.keys(ruleCategories).reduce((all, key) =>
             all.concat(ruleCategories[key] || []), []).map((h) => String(h).toLowerCase()));
           function isBlockedRequest(rawUrl) {
@@ -9669,7 +9668,7 @@ jobs:
           import re
 
           source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
-          match = re.search(r"const Map<String, List<String>> kTrackerRuleCategories = \{(.*?)\n          \};", source, re.S)
+          match = re.search(r"const Map<String, List<String>> kTrackerRuleCategories = \{(.*?)\n\s*\};", source, re.S)
           if not match:
               raise SystemExit('Could not locate GhostLeaf rule registry')
 
