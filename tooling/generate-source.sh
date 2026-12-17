@@ -6542,7 +6542,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
             final homeUrl = SecurityShield.homeFor(_s.searchEngine, searxBase: _s.searxBase);
-            if (t != null && t.url == homeUrl) {
+            // The Home screen is a browser UI state, not a navigation entry in Gecko history.
+            // Pressing Back from Home must exit even when the selected tab still holds a prior page.
+            if (_showHome || (t != null && t.url == homeUrl)) {
               unawaited(_exitApp());
             } else if (t != null && t.canBack) {
               unawaited(_tabAction(GeckoApi.back));
