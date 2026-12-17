@@ -92,6 +92,12 @@ test('engine rejects unsafe or nonsensical configured resource limits', () => {
   assert.doesNotThrow(() => engine.createRuleManager({ maxRules: 1, maxLists: 1, maxSourceChars: 1 }));
 });
 
+test('engine public compiler rejects caller-supplied parsed objects', () => {
+  assert.throws(() => engine.createEngine([{ kind: 'BLOCK_DOMAIN', host: 'example.test', line: 1 }]), /input must be rule-source text/);
+  assert.throws(() => engine.createEngine([{ kind: 'BLOCK_DOMAIN', host: 'example.test;evil.test', line: 1 }]), /input must be rule-source text/);
+  assert.equal(engine.createEngine('BLOCK_DOMAIN example.test').decide('https://example.test/', 'script').action, 'block');
+});
+
 test('engine parses, indexes and matches exact and subdomain hosts', () => {
   const rules = [
     'BLOCK_DOMAIN ads.example.test',
