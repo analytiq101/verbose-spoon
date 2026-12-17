@@ -11,7 +11,23 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  const VERSION = '0.1.0';
+  const VERSION = '0.2.0';
+  const LIMITS = Object.freeze({
+    maxLists: Object.freeze({ fallback: 64, ceiling: 1024 }),
+    maxTotalSourceChars: Object.freeze({ fallback: 8 * 1024 * 1024, ceiling: 32 * 1024 * 1024 }),
+    maxRules: Object.freeze({ fallback: 100000, ceiling: 1000000 })
+  });
+
+  function configuredLimit(options, key) {
+    const policy = LIMITS[key];
+    const value = options && options[key] !== undefined ? options[key] : policy.fallback;
+    if (!Number.isSafeInteger(value) || value < 1 || value > policy.ceiling) {
+      const error = new Error(`${key} must be a positive safe integer no greater than ${policy.ceiling}`);
+      error.name = 'LeafShieldRepositoryError';
+      throw error;
+    }
+    return value;
+  }
 
   function invalid(message) {
     const error = new Error(message);
@@ -34,9 +50,9 @@
     }
     if (!engineApi || typeof engineApi.createRuleManager !== 'function') throw new TypeError('LeafShield engine API is required');
 
-    const maxLists = options && options.maxLists || 64;
-    const maxTotalSourceChars = options && options.maxTotalSourceChars || 8 * 1024 * 1024;
-    const maxRules = options && options.maxRules || 100000;
+    const maxLists = configuredLimit(options, 'maxLists');
+    const maxTotalSourceChars = configuredLimit(options, 'maxTotalSourceChars');
+    const maxRules = configuredLimit(options, 'maxRules');
     let definitions = new Map();
     let manager = engineApi.createRuleManager({ maxLists, maxRules });
     let loaded = false;
