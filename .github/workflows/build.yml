@@ -9664,8 +9664,25 @@ jobs:
           set -euo pipefail
           python3 - <<'PYRULES'
           from pathlib import Path
+          import ipaddress
           import json
           import re
+
+          def valid_rule_host(host):
+              if not isinstance(host, str) or len(host) > 253 or host != host.lower():
+                  return False
+              if '*' in host or host.endswith('.') or '..' in host:
+                  return False
+              try:
+                  ipaddress.ip_address(host)
+                  return False
+              except ValueError:
+                  pass
+              labels = host.split('.')
+              if len(labels) < 2:
+                  return False
+              label_pattern = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
+              return all(1 <= len(label) <= 63 and label_pattern.fullmatch(label) for label in labels)
 
           source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
           match = re.search(r"const Map<String, List<String>> kTrackerRuleCategories = \{(.*?)\n\s*\};", source, re.S)
@@ -9675,8 +9692,8 @@ jobs:
           categories = {}
           for key, body in re.findall(r"'([a-z_]+)'\s*:\s*\[(.*?)\]", match.group(1), re.S):
               hosts = re.findall(r"'([^']+)'", body)
-              if not hosts or any(not re.fullmatch(r'[a-z0-9.-]+', host) for host in hosts):
-                  raise SystemExit(f'Invalid GhostLeaf rules in category: {key}')
+              if not hosts or any(not valid_rule_host(host) for host in hosts):
+                  raise SystemExit(f'Invalid GhostLeaf DNS host rule in category: {key}')
               if len(hosts) != len(set(hosts)):
                   raise SystemExit(f'Duplicate host rule in category: {key}')
               categories[key] = sorted(hosts)
