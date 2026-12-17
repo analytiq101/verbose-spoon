@@ -1645,7 +1645,22 @@ jobs:
               }
               @Synchronized
               fun lockAll() {
-                  for (i in map.values.toList()) if (i.locked) lock(i.id)
+                  // Quick Panic must lock every permanent identity, not only identities
+                  // that the user had previously configured with an identity lock.
+                  for (i in map.values.toList()) {
+                      if (i.temporary) continue
+                      if (i.lockMethod == "none") {
+                          // Use Android's device credential as the safe fallback.
+                          // Unlock remains gated by BiometricPrompt/DEVICE_CREDENTIAL.
+                          i.lockMethod = "device"
+                          i.autoLock = true
+                          i.lockSeconds = 0
+                      }
+                      i.locked = true
+                      db.update(i)
+                      db.updatePin(i)
+                      lock(i.id)
+                  }
               }
               /** Checks a PIN with exponential lockout after five wrong attempts. Returns normally only on success. */
               fun verifyPin(id: String, pin: String) {
@@ -3472,7 +3487,11 @@ jobs:
           class GhostLeafApp extends StatelessWidget {
             const GhostLeafApp({super.key, required this.settings});
             final AppSettings settings;
-            Color _accent() => const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][settings.accentColor.clamp(0, 2).toInt()];
+            Color _accent() => const [
+              Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6),
+              Color(0xFFEC4899), Color(0xFFF59E0B), Color(0xFF34D399),
+              Color(0xFFFB7185), Color(0xFF6366F1), Color(0xFF14B8A6),
+            ][settings.accentColor.clamp(0, 8).toInt()];
             @override
             Widget build(BuildContext context) {
               return AnimatedBuilder(
@@ -5853,24 +5872,64 @@ jobs:
                 ('settings', Icons.settings_outlined, 'Settings'),
                 ('exit', Icons.exit_to_app, 'Exit GhostLeaf'),
               ];
+              final dark = Theme.of(context).brightness == Brightness.dark;
               await showModalBottomSheet<void>(
                 context: context,
+                isScrollControlled: true,
                 backgroundColor: kBar,
                 builder: (ctx) => SafeArea(
-                  child: ListView(
-                    shrinkWrap: true,
-                    children: [
-                      const ListTile(title: Text('More', style: TextStyle(fontWeight: FontWeight.bold))),
-                      for (final action in actions)
-                        ListTile(
-                          leading: Icon(action.$2, color: action.$1 == 'exit' ? Colors.redAccent : null),
-                          title: Text(action.$3, style: TextStyle(color: action.$1 == 'exit' ? Colors.redAccent : null)),
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            unawaited(_menu(action.$1));
-                          },
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
+                      child: Column(mainAxisSize: MainAxisSize.min, children: [
+                        const Padding(
+                          padding: EdgeInsets.fromLTRB(8, 4, 8, 10),
+                          child: Row(children: [
+                            Expanded(child: Text('More', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                            Text('All actions', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                          ]),
                         ),
-                    ],
+                        Flexible(
+                          child: GridView.count(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 5,
+                            crossAxisSpacing: 7,
+                            childAspectRatio: 3.15,
+                            shrinkWrap: true,
+                            physics: const NeverScrollableScrollPhysics(),
+                            children: [
+                              for (final action in actions)
+                                Material(
+                                  color: dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF),
+                                  borderRadius: BorderRadius.circular(10),
+                                  child: InkWell(
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () {
+                                      Navigator.pop(ctx);
+                                      unawaited(_menu(action.$1));
+                                    },
+                                    child: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                      child: Row(children: [
+                                        Icon(action.$2, size: 18, color: action.$1 == 'exit' ? Colors.redAccent : kGreen),
+                                        const SizedBox(width: 7),
+                                        Expanded(child: Text(
+                                          action.$3,
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
+                                            color: action.$1 == 'exit' ? Colors.redAccent : null),
+                                        )),
+                                      ]),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ]),
+                    ),
                   ),
                 ),
               );
@@ -6363,21 +6422,45 @@ jobs:
               }
             }
             Future<void> _quickPanic() async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Quick Panic'),
+                  content: Text(_s.panicWipesVault
+                    ? 'This will destroy all temporary identities, lock every permanent identity, cancel active downloads, and permanently erase the encrypted download vault.'
+                    : 'This will destroy all temporary identities, lock every permanent identity, and cancel active downloads. Permanent identity data and saved vault downloads will be kept.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Confirm panic'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !mounted) return;
               try {
+                final authenticated = await GeckoApi.authenticate('Confirm Quick Panic');
+                if (!authenticated || !mounted) {
+                  _toast('Quick Panic cancelled: device authentication was not completed.');
+                  return;
+                }
                 await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
-                _stats.bump(wipe: 1);
                 await _downloads.cancelAll();
+                _stats.bump(wipe: 1);
                 await _c.refreshIdentities();
-                if (_c.identities.every((i) => i.id != _c.activeId)) {
-                  await _c.switchTo(_c.identities.first.id);
+                final current = _c.activeId;
+                if (current == null || _c.identities.every((i) => i.id != current)) {
+                  if (_c.identities.isNotEmpty) await _c.switchTo(_c.identities.first.id);
                 } else {
                   await _c.loadTabs();
                 }
-                _toast('Temporary identities removed; storage cleanup is queued for retry. Permanent identities locked.');
+                _toast('Quick Panic complete. Temporary identities removed; permanent identities are locked. Unlock an identity to continue.');
               } on NativeFailure catch (e) {
                 _toast(e.toString());
               } catch (e) {
-                _toast('Panic action failed: $e');
+                _toast('Quick Panic failed: $e');
               }
             }
             Future<void> _exitApp() async {
@@ -6402,7 +6485,11 @@ jobs:
             @override
             Widget build(BuildContext context) {
               final dark = Theme.of(context).brightness == Brightness.dark;
-              final accent = const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][_s.accentColor.clamp(0, 2).toInt()];
+              final accent = const [
+                Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6),
+                Color(0xFFEC4899), Color(0xFFF59E0B), Color(0xFF34D399),
+                Color(0xFFFB7185), Color(0xFF6366F1), Color(0xFF14B8A6),
+              ][_s.accentColor.clamp(0, 8).toInt()];
               kBar = dark ? const Color(0xFF111827) : const Color(0xFFE8EDF2);
               kCard = dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF);
               kGreen = accent;
@@ -6626,8 +6713,12 @@ jobs:
             }
             Widget _bottomBar(IdentityInfo? a, TabInfo? t) {
               final locked = a == null || a.isLocked;
+              final dark = Theme.of(context).brightness == Brightness.dark;
               return Container(
-                color: kBar,
+                decoration: BoxDecoration(
+                  color: kBar,
+                  border: Border(top: BorderSide(color: dark ? Colors.white10 : const Color(0xFFD5DCE5))),
+                ),
                 padding: const EdgeInsets.only(bottom: 2),
                 child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
                   _navItem(Icons.home_outlined, 'Home', _showHome, _home),
@@ -6639,15 +6730,19 @@ jobs:
               );
             }
             Widget _navItem(IconData icon, String label, bool selected, VoidCallback action, {bool disabled = false}) {
+              final dark = Theme.of(context).brightness == Brightness.dark;
+              final inactive = dark ? const Color(0xFFCBD5E1) : const Color(0xFF475569);
+              final disabledColor = dark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
               return Expanded(
                 child: InkWell(
                   onTap: disabled ? null : action,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(vertical: 7),
                     child: Column(mainAxisSize: MainAxisSize.min, children: [
-                      Icon(icon, size: 21, color: disabled ? Colors.white24 : selected ? kGreen : Colors.white70),
+                      Icon(icon, size: 21, color: disabled ? disabledColor : selected ? kGreen : inactive),
                       const SizedBox(height: 2),
-                      Text(label, style: TextStyle(fontSize: 10, color: disabled ? Colors.white24 : selected ? kGreen : Colors.white70)),
+                      Text(label, style: TextStyle(fontSize: 10, fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: disabled ? disabledColor : selected ? kGreen : inactive)),
                     ]),
                   ),
                 ),
@@ -7759,7 +7854,32 @@ jobs:
                     SwitchListTile(title: const Text('Show Recently Visited on Home'), subtitle: const Text('Shows recent browsing history on the start page.'), value: s.showRecentlyVisited, onChanged: s.setShowRecentlyVisited),
                     _header('Appearance'),
                     _dropdown<String>('Theme', s.themeMode, const {'dark': 'Dark', 'light': 'Light', 'system': 'Follow system'}, s.setThemeMode),
-                    _dropdown<int>('Accent colour', s.accentColor, const {0: 'Mint', 1: 'Blue', 2: 'Violet'}, s.setAccentColor),
+                    _dropdown<int>('Accent colour', s.accentColor, const {
+                      0: 'Mint', 1: 'Ocean blue', 2: 'Violet', 3: 'Rose',
+                      4: 'Amber', 5: 'Emerald', 6: 'Coral', 7: 'Indigo', 8: 'Teal',
+                    }, s.setAccentColor),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                      child: Wrap(spacing: 10, runSpacing: 8, children: [
+                        for (final entry in const <(int, Color)>[
+                          (0, Color(0xFF10B981)), (1, Color(0xFF3B82F6)), (2, Color(0xFF8B5CF6)),
+                          (3, Color(0xFFEC4899)), (4, Color(0xFFF59E0B)), (5, Color(0xFF34D399)),
+                          (6, Color(0xFFFB7185)), (7, Color(0xFF6366F1)), (8, Color(0xFF14B8A6)),
+                        ])
+                          InkWell(
+                            onTap: () => s.setAccentColor(entry.$1),
+                            borderRadius: BorderRadius.circular(22),
+                            child: Container(
+                              width: 30, height: 30,
+                              decoration: BoxDecoration(
+                                color: entry.$2, shape: BoxShape.circle,
+                                border: Border.all(color: s.accentColor == entry.$1 ? Theme.of(context).colorScheme.onSurface : Colors.transparent, width: 3),
+                              ),
+                              child: s.accentColor == entry.$1 ? const Icon(Icons.check, size: 17, color: Colors.white) : null,
+                            ),
+                          ),
+                      ]),
+                    ),
                     SwitchListTile(title: const Text('Compact layout'), subtitle: const Text('Reduces spacing on the Home screen.'), value: s.compactMode, onChanged: s.setCompactMode),
                     _header('Startup'),
                     SwitchListTile(
