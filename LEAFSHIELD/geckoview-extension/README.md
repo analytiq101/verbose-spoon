@@ -35,7 +35,7 @@ Health distinguishes:
 - request listener installed;
 - request callback observed;
 - request decisions and errors;
-- actual interception verification (still false until a real GeckoView probe is implemented).
+- actual interception verification (still false until the isolated probe passes on a physical GeckoView runtime).
 
 A message response is diagnostic only. It does not prove that live traffic was intercepted.
 
@@ -99,3 +99,8 @@ Mozilla's generic WebExtensions reference describes `originUrl` as the URL of th
 ### Runtime field diagnostics
 
 The adapter counts which documented-style request-detail keys are present on callbacks, without storing their values. This is an observation report, not a guarantee that every field exists in GeckoView or that a present value is authoritative for every request type. In particular, third-party status remains unknown unless an explicit boolean or reviewed resolver supplies it.
+
+
+## Default rule-pack status
+
+The production GeckoView host currently starts the repository with an empty default rule array (`[]`). This is deliberate: no third-party ad/filter lists are bundled, and no unverified domain inventory is presented as an original LeafShield rule pack. **With no rule lists installed, the production host has no rules to block requests.** The isolated runtime probe supplies one temporary loopback-only test rule; it is diagnostic-only and must never be copied into production. Before production use, LeafShield needs independently authored, evidence-backed rule packs with positive and negative tests, plus a supported way for the host to install and update them.
