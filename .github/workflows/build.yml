@@ -18,7 +18,7 @@ on:
   schedule:
     - cron: '30 3 * * 1'
   push:
-    branches: [main, ghostleaf-original-youtube-test-20261217]
+    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -6436,6 +6436,8 @@ jobs:
                 ('downloads', Icons.download_outlined, 'Downloads and vault'),
                 ('passwords', Icons.key_outlined, 'Password vault'),
                 ('reader', Icons.chrome_reader_mode_outlined, 'Reader mode'),
+                ('translate', Icons.translate, 'Translate page'),
+                ('copyLink', Icons.link, 'Copy page link'),
                 ('report', Icons.shield_outlined, 'Site privacy report'),
                 ('security', Icons.security, 'Security centre'),
                 ('privacy', Icons.privacy_tip_outlined, 'Privacy centre'),
@@ -6548,6 +6550,58 @@ jobs:
               } on NativeFailure catch (e) {
                 _toast(e.toString());
               }
+            }
+
+            Future<void> _translatePage() async {
+              final tab = _c.selected;
+              if (tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
+              final page = Uri.tryParse(tab.url);
+              if (page == null || !page.hasScheme || !{'http', 'https'}.contains(page.scheme)) {
+                return _toast('This page cannot be translated');
+              }
+              const languages = <(String, String)>[
+                ('Hindi', 'hi'), ('English', 'en'), ('Bengali', 'bn'), ('Tamil', 'ta'),
+                ('Telugu', 'te'), ('Marathi', 'mr'), ('Gujarati', 'gu'), ('Kannada', 'kn'),
+                ('Malayalam', 'ml'), ('Punjabi', 'pa'), ('Urdu', 'ur'),
+                ('French', 'fr'), ('German', 'de'), ('Spanish', 'es'), ('Japanese', 'ja'),
+              ];
+              final target = await showModalBottomSheet<String>(
+                context: context,
+                backgroundColor: kBar,
+                builder: (ctx) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      const ListTile(title: Text('Translate page', style: TextStyle(fontWeight: FontWeight.bold))),
+                      const Padding(
+                        padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: Text('The page URL will be sent to Google Translate. Choose a language.',
+                            style: TextStyle(color: Colors.white60, fontSize: 12)),
+                      ),
+                      for (final language in languages)
+                        ListTile(
+                          leading: const Icon(Icons.translate),
+                          title: Text(language.$1),
+                          onTap: () => Navigator.pop(ctx, language.$2),
+                        ),
+                    ],
+                  ),
+                ),
+              );
+              if (target == null || !mounted) return;
+              final translated = Uri.https('translate.google.com', '/translate', {
+                'sl': 'auto',
+                'tl': target,
+                'u': page.toString(),
+              }).toString();
+              await _navigateFromHome(translated);
+            }
+
+            Future<void> _copyPageLink() async {
+              final url = _c.selected?.url ?? '';
+              if (url.isEmpty) return _toast('Open a webpage first');
+              await Clipboard.setData(ClipboardData(text: url));
+              _toast('Page link copied');
             }
 
             Future<void> _report() async {
@@ -6816,6 +6870,10 @@ jobs:
                   return _openHistory();
                 case 'reader':
                   return _reader();
+                case 'translate':
+                  return _translatePage();
+                case 'copyLink':
+                  return _copyPageLink();
                 case 'report':
                   return _report();
                 case 'downloads':
