@@ -266,7 +266,7 @@
       maxLists: configuredLimit(options, 'maxLists')
     });
     let lists = new Map();
-    let compiled = createEngine([]);
+    let compiled = compileRules([]);
     let revision = 0;
 
     function compileCandidate(candidate) {
