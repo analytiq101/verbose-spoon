@@ -741,3 +741,21 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - GeckoView extension package parity and Kotlin host compile: pending.
 - Runtime request cancellation remains unverified until the isolated on-device probe reports PASS.
 - MiniBrowser `MainActivity.kt` and its existing workflow remain unchanged.
+
+
+## 2026-12-17 — Close public parsed-rule injection path
+
+### Audit finding
+- The engine's public `createEngine` accepted either source text or a caller-supplied array of pre-parsed objects. The array path bypassed the strict parser and could admit malformed or forged internal rule records.
+
+### Changes
+- Restricted the public compiler entry point to rule-source text, which always passes through the validated parser.
+- Introduced a private internal `compileRules` path used only by the rule manager after parsing and validation.
+- Added regression tests that reject forged parsed-object arrays while retaining valid text compilation.
+- Bumped the engine module version to 0.8.0 and synchronized the GeckoView package.
+
+### Verification
+- Core suite after this change: pending.
+- GeckoView package parity and host compile: pending.
+- No live request-cancellation claim until the isolated on-device probe passes.
+- MiniBrowser `MainActivity.kt` and its existing workflow remain unchanged.
