@@ -124,3 +124,8 @@ The GeckoView WebExtension host reports capability evidence in separate layers:
 - **Cancellation verified:** remains false until the isolated Android probe demonstrates both that the matching request never reaches its controlled server and that a nonmatching control request does.
 
 The adapter does not assume that Firefox desktop, Chrome, or current Mozilla documentation guarantees every request-detail property on the pinned GeckoView build. In particular, `initiator`, `documentUrl`, frame identifiers, and third-party classification are treated as optional host observations. Missing context remains unknown. Runtime API introspection and manifest declarations are diagnostic evidence only, not a substitute for the live probe.
+
+
+### Host request-field diagnostics
+
+The GeckoView adapter records only the presence/count of selected host request-detail fields (including origin/document URLs, frame identifiers, document identifiers, cookie-store identifier, and private-context flag). It does not retain their values in diagnostics, infer third-party status from them, or treat presence as proof that a field is semantically correct. Actual availability is reported from callbacks observed on the pinned runtime.
