@@ -58,7 +58,7 @@ Public API: `normalize(hostDetails)` returns a frozen, browser-independent reque
 - `url`: validated HTTP(S)/WS(S) URL, canonicalized by the standard URL parser.
 - `method`: uppercase method token, or `null` when missing/invalid.
 - `resourceType`: lowercase host resource type, or `null` when missing/invalid.
-- `initiatorUrl` and `documentUrl`: independently validated HTTP(S) URLs; neither is substituted for the other.
+- `initiatorUrl`, `originUrl`, and `documentUrl`: independently validated HTTP(S) URLs. Firefox WebRequest's `originUrl` is preserved as its own signal; it is never silently aliased to the Chromium-style `initiatorUrl` or to `documentUrl`.
 - `thirdParty`: explicit boolean or `null`; `contextStatus` identifies known first-party, known third-party, or unknown.
 
 Invalid/unsupported request URLs return a frozen invalid record with a reason category. Credentials in URLs are rejected. The contract does not infer a method, resource type, initiator, document URL, or site relationship. Host adapters must skip evaluation when method or resource type is unavailable, and party-scoped rules must not match when third-party context is unknown.
