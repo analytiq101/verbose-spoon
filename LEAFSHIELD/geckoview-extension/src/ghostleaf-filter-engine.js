@@ -24,6 +24,15 @@
     'HIDE_ELEMENT', 'ALLOW_ELEMENT'
   ]);
   const DEFAULT_LIMITS = Object.freeze({ maxSourceChars: 4 * 1024 * 1024, maxRules: 100000, maxLists: 64 });
+  const MAX_LIMITS = Object.freeze({ maxSourceChars: 32 * 1024 * 1024, maxRules: 1000000, maxLists: 1024 });
+
+  function configuredLimit(options, key) {
+    const value = options && options[key] !== undefined ? options[key] : DEFAULT_LIMITS[key];
+    if (!Number.isSafeInteger(value) || value < 1 || value > MAX_LIMITS[key]) {
+      fail(`${key} must be a positive safe integer no greater than ${MAX_LIMITS[key]}`);
+    }
+    return value;
+  }
 
   function fail(message, line) {
     const error = new Error(line ? `Line ${line}: ${message}` : message);
@@ -248,9 +257,9 @@
 
   function createRuleManager(options) {
     const limits = Object.freeze({
-      maxSourceChars: options && options.maxSourceChars || DEFAULT_LIMITS.maxSourceChars,
-      maxRules: options && options.maxRules || DEFAULT_LIMITS.maxRules,
-      maxLists: options && options.maxLists || DEFAULT_LIMITS.maxLists
+      maxSourceChars: configuredLimit(options, 'maxSourceChars'),
+      maxRules: configuredLimit(options, 'maxRules'),
+      maxLists: configuredLimit(options, 'maxLists')
     });
     let lists = new Map();
     let compiled = createEngine([]);
