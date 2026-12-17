@@ -2,6 +2,13 @@ name: LeafShield Runtime Probe APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [minibrowser-standalone]
+    paths:
+      - 'LEAFSHIELD/src/**'
+      - 'LEAFSHIELD/geckoview-probe-extension/**'
+      - 'LEAFSHIELD/android-host-probe/**'
+      - '.github/workflows/LeafShield-Runtime-Probe-APK.yml'
 
 permissions:
   contents: read
