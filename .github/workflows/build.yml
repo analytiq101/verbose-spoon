@@ -188,12 +188,14 @@ jobs:
                 var bg = backgrounds[Math.max(0, Math.min(4, Number(m.backgroundColor) || 0))];
                 var high = m.highContrast === true;
                 if (scale === 100 && !color && !bg && !high) return;
+                var factor = scale / 100;
+                var textTargets = 'body :is(p,span,a,li,td,th,blockquote,label,figcaption,h1,h2,h3,h4,h5,h6,dd,dt)';
                 var css = 'html{font-size:' + scale + '% !important;}';
-                css += 'body,body *{';
+                css += textTargets + '{font-size:calc(1em * ' + factor + ') !important;';
                 if (color) css += 'color:' + color + ' !important;';
-                if (bg) css += 'background-color:' + bg + ' !important;';
-                if (high) css += 'text-shadow:none !important; outline-color:currentColor !important; filter:none !important;';
                 css += '}';
+                if (bg) css += 'html,body{background-color:' + bg + ' !important;}';
+                if (high) css += textTargets + '{text-shadow:none !important;} a{text-decoration:underline !important;}';
                 accessibilityStyle = document.createElement('style');
                 accessibilityStyle.setAttribute('data-ghostleaf-accessibility','true');
                 accessibilityStyle.textContent = css;
@@ -5616,6 +5618,15 @@ jobs:
             Future<void> setWebBackgroundColor(int v) => _set('webBackgroundColor', v.clamp(0, 4));
             bool get webHighContrast => _p.getBool('webHighContrast') ?? false;
             Future<void> setWebHighContrast(bool v) => _set('webHighContrast', v);
+            Future<void> resetAccessibility() async {
+              await _p.setInt('appFontScale', 100);
+              await _p.setInt('appTextColor', 0);
+              await _p.setInt('webTextScale', 100);
+              await _p.setInt('webTextColor', 0);
+              await _p.setInt('webBackgroundColor', 0);
+              await _p.setBool('webHighContrast', false);
+              notifyListeners();
+            }
             bool get screenshotProtection => _p.getBool('screenshotProtection') ?? true;
             Future<void> setScreenshotProtection(bool v) => _set('screenshotProtection', v);
             bool get strictIntegrity => _p.getBool('strictIntegrity') ?? const String.fromEnvironment('EXPECTED_CERT_SHA256') != '';
@@ -8004,10 +8015,21 @@ jobs:
                     ),
                     _header('Accessibility — webpages'),
                     _dropdown<int>('Webpage text size', s.webTextScale, const {100: 'Normal', 125: 'Large', 150: 'Extra large', 175: 'Very large', 200: 'Maximum'}, s.setWebTextScale,
-                      subtitle: 'Saved preference. Page-level application is not enabled yet.'),
+                      subtitle: 'Applies to text in supported webpage content.'),
                     _dropdown<int>('Webpage text colour', s.webTextColor, const {0: 'Website default', 1: 'White', 2: 'Black', 3: 'Yellow', 4: 'Light blue'}, s.setWebTextColor),
                     _dropdown<int>('Webpage background', s.webBackgroundColor, const {0: 'Website default', 1: 'Black', 2: 'White', 3: 'Dark grey', 4: 'Cream'}, s.setWebBackgroundColor),
-                    SwitchListTile(title: const Text('High contrast webpages'), subtitle: const Text('Saved preference. Page-level application is not enabled yet.'), value: s.webHighContrast, onChanged: s.setWebHighContrast),
+                    SwitchListTile(title: const Text('High contrast webpages'), subtitle: const Text('Improves text contrast and link visibility.'), value: s.webHighContrast, onChanged: s.setWebHighContrast),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+                      child: OutlinedButton.icon(
+                        icon: const Icon(Icons.restart_alt),
+                        label: const Text('Reset accessibility settings'),
+                        onPressed: () async {
+                          await s.resetAccessibility();
+                          if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Accessibility settings reset')));
+                        },
+                      ),
+                    ),
                     _header('Startup'),
                     SwitchListTile(
                       title: const Text('Restore previous browsing session'),
