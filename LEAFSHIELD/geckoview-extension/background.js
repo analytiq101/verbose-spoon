@@ -62,7 +62,7 @@
   const runtime = globalThis.GhostLeafFilterRuntime.createRuntime(
     browser,
     modules(),
-    [],
+    globalThis.LeafShieldDefaultRules.getLists(),
     {
       storage: { key: 'leafshield.ruleLists.v1' },
       youtubeProtection: true,
