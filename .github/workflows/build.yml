@@ -8341,22 +8341,22 @@ jobs:
                         ),
                       ),
                     _header('Engine hardening (applies after restarting the app)'),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.layers_outlined, color: kGreen),
                       title: Text('Site isolation (Gecko Fission)'),
                       subtitle: Text('Enabled in the Gecko runtime configuration.'),
                     ),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.block, color: kGreen),
                       title: Text('Network tracker blocking'),
                       subtitle: Text('Always on · Tens of thousands of bundled ad, tracker and malware host rules. No rule downloads or remote code; rules change with signed app releases.'),
                     ),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.extension, color: kGreen),
                       title: Text('Third-party extensions'),
                       subtitle: Text('Not supported. Only GhostLeaf’s built-in page-tools and tracker-filter extension is installed.'),
                     ),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.warning_amber_rounded, color: kGreen),
                       title: Text('Local phishing heuristics'),
                       subtitle: Text('Checks look-alike domains and suspicious URL patterns locally. This is not a cloud AI model.'),
@@ -8404,7 +8404,7 @@ jobs:
                       onChanged: s.setBankingOnlyMode,
                     ),
                     _header('Downloads'),
-                    const ListTile(
+                    ListTile(
                       leading: Icon(Icons.all_inclusive, color: kGreen),
                       title: Text('No fixed per-file size limit'),
                       subtitle: Text('Downloads stop automatically before critically low device storage (256 MB reserve).'),
