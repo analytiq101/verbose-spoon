@@ -5705,10 +5705,15 @@ jobs:
             }
             void _syncUrl() {
               final t = _c.selected;
-              final u = t?.url ?? '';
+              // Home is a separate start surface: never expose the retained tab URL
+              // in the address field while Home is visible.
+              final u = _showHome ? '' : (t?.url ?? '');
               if (u != _shownUrl && !_urlFocus.hasFocus) {
                 _shownUrl = u;
-                _urlCtl.text = u;
+                _urlCtl.value = TextEditingValue(
+                  text: u,
+                  selection: TextSelection.collapsed(offset: u.length),
+                );
               }
             }
             void _onToast() {
@@ -5808,7 +5813,11 @@ jobs:
               _urlFocus.unfocus();
               final id = _c.activeId;
               if (id != null) _homeHistory = GeckoApi.history(id);
-              if (mounted) setState(() => _showHome = true);
+              if (mounted) {
+                setState(() => _showHome = true);
+                _shownUrl = '';
+                _urlCtl.clear();
+              }
             }
             Future<void> _navigateFromHome(String input) async {
               final url = SecurityShield.normalizeUserInput(input, engine: _s.searchEngine, searxBase: _s.searxBase);
