@@ -497,3 +497,36 @@ test('GeckoView package source copies exactly match canonical LeafShield modules
   }
 });
 
+
+test('request diagnostics record only presence counts for host request fields', () => {
+  const onBeforeRequest = eventHook();
+  const adapter = webRequest.createAdapter(
+    { webRequest: { onBeforeRequest } }, engine, [], {
+      manager: engine.createRuleManager(),
+      requestContract
+    }
+  );
+  adapter.handleRequest({
+    url: 'https://cdn.example.test/a.js',
+    method: 'GET',
+    type: 'script',
+    initiator: 'https://publisher.example.test/',
+    documentUrl: 'https://publisher.example.test/frame',
+    frameId: 4,
+    parentFrameId: 0,
+    tabId: 2,
+    requestId: 'private-request-id'
+  });
+  const fields = adapter.stats().observedRequestFields;
+  assert.equal(fields.url, 1);
+  assert.equal(fields.method, 1);
+  assert.equal(fields.type, 1);
+  assert.equal(fields.initiator, 1);
+  assert.equal(fields.documentUrl, 1);
+  assert.equal(fields.frameId, 1);
+  assert.equal(fields.parentFrameId, 1);
+  assert.equal(fields.tabId, 1);
+  assert.equal(fields.requestId, 1);
+  assert.equal(fields.thirdParty, undefined);
+  assert.equal(JSON.stringify(fields).includes('private-request-id'), false);
+});
