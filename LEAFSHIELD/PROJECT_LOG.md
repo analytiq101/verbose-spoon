@@ -759,3 +759,12 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - GeckoView package parity and host compile: pending.
 - No live request-cancellation claim until the isolated on-device probe passes.
 - MiniBrowser `MainActivity.kt` and its existing workflow remain unchanged.
+
+
+## 2026-12-17 — Expand request provenance field-presence diagnostics
+
+- Extended adapter field-presence counters to include `frameType`, `frameAncestors`, `documentId`, `parentDocumentId`, `cookieStoreId`, and `incognito`, alongside URL and frame fields already tracked.
+- Diagnostics retain only field-presence counts, not URLs, IDs, cookie-store values, or private-context values.
+- Added a regression test proving field presence is observed without making those fields part of a third-party inference.
+- Updated architecture and host documentation to clarify that observed fields are not automatically trusted or guaranteed by GeckoView.
+- Core tests and host package verification for this update: pending.
