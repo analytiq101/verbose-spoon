@@ -111,3 +111,16 @@ A Node mock test can prove callback behavior, not live GeckoView interception. L
 - The YouTube policy does not remove in-stream ads.
 - GeckoView live request interception, Android runtime behavior, and real-world ad removal have not yet been verified.
 - The repository abstraction is now separate in source, but any generated browser bundle must include `leafshield-rule-repository.js` before `ghostleaf-list-storage.js`.
+
+
+## Host capability and request-field provenance
+
+The GeckoView WebExtension host reports capability evidence in separate layers:
+- **Manifest declaration:** whether the packaged manifest requests `webRequest`, `webRequestBlocking`, and `<all_urls>`. This is not proof of permission enforcement.
+- **API presence:** whether `browser.webRequest.onBeforeRequest.addListener` exists in the running extension environment.
+- **Registration accepted:** whether the adapter's `addListener(..., ['blocking'])` call returned without throwing.
+- **Callback observed:** whether the registered listener received at least one request.
+- **Field observed:** per-field presence counters for selected request-detail properties. These counters record names/counts only, never URLs, IDs, or values.
+- **Cancellation verified:** remains false until the isolated Android probe demonstrates both that the matching request never reaches its controlled server and that a nonmatching control request does.
+
+The adapter does not assume that Firefox desktop, Chrome, or current Mozilla documentation guarantees every request-detail property on the pinned GeckoView build. In particular, `initiator`, `documentUrl`, frame identifiers, and third-party classification are treated as optional host observations. Missing context remains unknown. Runtime API introspection and manifest declarations are diagnostic evidence only, not a substitute for the live probe.
