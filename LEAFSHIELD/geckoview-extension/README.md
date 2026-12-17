@@ -84,3 +84,8 @@ The background health message now reports:
 Only field names and counts are retained; request values, URLs, identifiers, and page data are not stored in diagnostics. No GeckoView field is considered reliable merely because it exists in generic Firefox documentation. Fields are optional until observed on the pinned runtime, and party context remains unknown without a trusted resolver.
 
 The isolated probe now includes the normalized request-contract script required by the runtime. Its page displays a visible PASS, FAIL, or INCOMPLETE result. PASS requires both server-side conditions: the matching script never reached the server, while the allowed control script did. A page error alone is not sufficient.
+
+
+## GeckoView API support caution
+
+GeckoView supports bundled WebExtensions, but its consumer documentation does not provide a per-version guarantee for every WebExtensions API. A historical GeckoView issue reported `browser.webRequest` as undefined in an extension (issue #143, opened 2020; the issue has no documented resolution). That report is not proof of current GeckoView 162 behavior, but it reinforces why API presence and actual cancellation must be tested on the pinned runtime. The isolated probe treats a missing API or rejected listener as a failure, not as partial protection.
