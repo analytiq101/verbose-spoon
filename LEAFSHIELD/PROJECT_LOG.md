@@ -643,3 +643,11 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 
 ### Next checkpoint
 - Confirm both CI workflows pass, inspect the probe APK artifact, then have the user run the isolated probe and read the on-screen result. Only a device PASS can establish the narrow GeckoView cancellation capability.
+
+
+### Host compile failure and correction
+- GeckoView Host Compile run #19, ID `49939026038`, failed at Kotlin compilation in the new `/status` JSON response.
+- Root cause: a JavaScript-style ternary operator was accidentally used in Kotlin. Extension asset validation passed; the error was isolated to the probe Activity's status response.
+- Corrected the expression to Kotlin null-safe `let/?:` handling and added a visible on-screen setup-failure report so an extension-install/setup failure is distinguishable from a runtime PASS.
+- Research note: GeckoView's consumer documentation confirms bundled WebExtensions but does not publish a per-version API support matrix. Historical GeckoView issue #143 reported `browser.webRequest` undefined and remains open without a documented resolution. This is a warning, not proof of current GeckoView 162 behavior; the runtime probe remains mandatory.
+- Corrected host compile: pending.
