@@ -109,6 +109,7 @@ A Node mock test can prove callback behavior, not live GeckoView interception. L
 
 - The existing request adapter has a conservative request-class/method policy and is not comprehensive.
 - The YouTube policy does not remove in-stream ads.
+- The production GeckoView host currently loads an empty default rule set; without installed rule packs it blocks no requests.
 - GeckoView live request interception, Android runtime behavior, and real-world ad removal have not yet been verified.
 - The repository abstraction is now separate in source, but any generated browser bundle must include `leafshield-rule-repository.js` before `ghostleaf-list-storage.js`.
 
