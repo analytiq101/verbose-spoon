@@ -608,3 +608,38 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Added regression coverage for this fallback and synchronized the GeckoView package copy.
 - **LeafShield Core Tests** run #76, ID `49937187608`, commit `52df25780d3c5835ecdfc622077875a3b86d057d`: SUCCESS — 29 passed, 0 failed.
 - **LeafShield GeckoView Host Compile** run #13, ID `49937177546`, commit `3cf21345f0c7bb1dc773f769e861ba97ff58cf57`: SUCCESS.
+
+
+## 2026-12-17 — Host capability provenance and runtime probe correction
+
+### Audit finding
+- The isolated probe extension was missing the normalized request-contract script and did not inject `modules.requestContract`, although the shared runtime now requires it. The probe could therefore fail before reaching its network test.
+- The generic Mozilla WebExtensions documentation describes the `blocking` listener contract and `webRequestBlocking` permission, but it does not certify that the pinned GeckoView 162 build honors cancellation. API/manifest inspection must not be presented as live interception evidence.
+
+### Changes
+- Fixed the probe manifest load order and injected the normalized request contract into its runtime modules.
+- Added privacy-safe request-field provenance counters to the canonical adapter and synchronized GeckoView's packaged adapter. Counters record only whether selected fields exist, never their values.
+- Added runtime host-capability diagnostics for WebRequest API presence, listener-method presence, and manifest permission declarations. Permission enforcement remains explicitly unknown; cancellation verification remains false.
+- Expanded the isolated probe page with visible blocked/control resource statuses and an overall PASS/FAIL/INCOMPLETE result. PASS requires the blocked request to be absent from the local server and the allowed control request to reach it.
+- Updated the architecture contract and host README to document evidence levels and unknown-field policy.
+
+### Files changed
+- `LEAFSHIELD/src/ghostleaf-webrequest-adapter.js`
+- `LEAFSHIELD/geckoview-extension/src/ghostleaf-webrequest-adapter.js`
+- `LEAFSHIELD/geckoview-extension/background.js`
+- `LEAFSHIELD/geckoview-probe-extension/background.js`
+- `LEAFSHIELD/geckoview-probe-extension/manifest.json`
+- `LEAFSHIELD/android-host-probe/src/main/java/com/minibrowser/app/LeafShieldRuntimeProbeActivity.kt`
+- `LEAFSHIELD/tests/core-baseline.test.js`
+- `LEAFSHIELD/CORE_CONTRACT.md`
+- `LEAFSHIELD/geckoview-extension/README.md`
+
+### Verification
+- Source edits committed to `minibrowser-standalone`.
+- Core CI and isolated GeckoView host compile: pending.
+- Physical-device probe: not yet run; no ADB/Logcat access is assumed.
+- MiniBrowser `MainActivity.kt` and existing MiniBrowser workflow: not changed.
+- GhostLeaf browser/UI remains paused; no production APK integration performed.
+
+### Next checkpoint
+- Confirm both CI workflows pass, inspect the probe APK artifact, then have the user run the isolated probe and read the on-screen result. Only a device PASS can establish the narrow GeckoView cancellation capability.
