@@ -2,6 +2,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('node:fs');
 const path = require('node:path');
 const engine = require('../src/ghostleaf-filter-engine.js');
 const defaults = require('../src/leafshield-default-rules.js');
@@ -56,4 +57,18 @@ test('runtime defaults persist and load the owned starter pack', async () => {
     'https://securepubads.g.doubleclick.net/gampad/ads', 'xmlhttprequest'
   ).action, 'block');
   assert.equal(stored.schemaVersion, 1);
+});
+
+
+test('GeckoView production manifest loads owned defaults before the background bootstrap', () => {
+  const extensionRoot = path.join(__dirname, '..', 'geckoview-extension');
+  const manifest = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'manifest.json'), 'utf8'));
+  const scripts = manifest.background.scripts;
+  assert.ok(scripts.includes('src/leafshield-default-rules.js'));
+  assert.ok(scripts.includes('background.js'));
+  assert.ok(scripts.indexOf('src/leafshield-default-rules.js') < scripts.indexOf('background.js'));
+  assert.ok(fs.existsSync(path.join(extensionRoot, 'src/leafshield-default-rules.js')));
+  const background = fs.readFileSync(path.join(extensionRoot, 'background.js'), 'utf8');
+  assert.match(background, /globalThis\.LeafShieldDefaultRules\.getLists\(\)/);
+  assert.match(background, /globalThis\.GhostLeafFilterRuntime\.createRuntime\(/);
 });
