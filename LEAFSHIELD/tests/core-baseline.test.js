@@ -26,6 +26,10 @@ function eventHook() {
   };
 }
 
+test('normalized request contract exposes the current additive schema version', () => {
+  assert.equal(requestContract.VERSION, '1.1.0');
+});
+
 test('normalized request contract preserves explicit request fields and tri-state party context', () => {
   const request = requestContract.normalize({
     url: 'https://cdn.example.test/a.js?x=1',
