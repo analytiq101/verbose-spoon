@@ -9691,9 +9691,9 @@ jobs:
 
           # Only GhostLeaf-maintained rules are bundled; no external feeds are used.
           Path('android/app/src/main/assets/ghostleaf/blocked_hosts.js').write_text(
-              '// Generated exclusively from GhostLeaf security_shield.dart\\n'
-              'var GHOSTLEAF_RULES_BY_CATEGORY = ' + json.dumps(categories, separators=(',', ':')) + ';\\n'
-              'var GHOSTLEAF_BLOCKED_HOSTS = Object.keys(GHOSTLEAF_RULES_BY_CATEGORY).reduce(function(all, key) { return all.concat(GHOSTLEAF_RULES_BY_CATEGORY[key]); }, []);\\n',
+              '// Generated exclusively from GhostLeaf security_shield.dart\n'
+              'var GHOSTLEAF_RULES_BY_CATEGORY = ' + json.dumps(categories, separators=(',', ':')) + ';\n'
+              'var GHOSTLEAF_BLOCKED_HOSTS = Object.keys(GHOSTLEAF_RULES_BY_CATEGORY).reduce(function(all, key) { return all.concat(GHOSTLEAF_RULES_BY_CATEGORY[key]); }, []);\n',
               encoding='utf-8'
           )
           print('Validated GhostLeaf categories: ' + ', '.join(f'{key}={len(value)}' for key, value in categories.items()))
