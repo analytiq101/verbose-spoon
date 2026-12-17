@@ -25,6 +25,7 @@
       "src/ghostleaf-webrequest-adapter.js",
       "src/ghostleaf-cosmetic-runtime.js",
       "src/ghostleaf-filter-runtime.js",
+      "src/leafshield-default-rules.js",
       "background.js"
     ],
     "persistent": true
