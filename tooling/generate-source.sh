@@ -325,6 +325,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ProgressBar
+import android.util.Log
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
@@ -334,6 +335,34 @@ import org.mozilla.geckoview.GeckoView
 import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.ConcurrentHashMap
+/**
+ * Private bounded diagnostic log. Records lifecycle events and exception types only;
+ * never page URLs, titles, cookies, request headers, or page content.
+ */
+internal object CrashDiagnostics {
+    private const val FILE_NAME = "ghostleaf-diagnostics.log"
+    private const val MAX_BYTES = 65536L
+    @Volatile private var appContext: Context? = null
+    fun init(ctx: Context) { appContext = ctx.applicationContext; record("process_start") }
+    @Synchronized fun record(event: String, error: Throwable? = null) {
+        val ctx = appContext ?: return
+        val suffix = if (error == null) "" else " exception=" + error.javaClass.simpleName
+        val line = System.currentTimeMillis().toString() + " " + event + suffix + "\n"
+        try {
+            val file = File(ctx.filesDir, FILE_NAME)
+            file.appendText(line, Charsets.UTF_8)
+            if (file.length() > MAX_BYTES) {
+                val tail = file.readLines(Charsets.UTF_8).takeLast(500).joinToString("\n", postfix = "\n")
+                file.writeText(tail, Charsets.UTF_8)
+            }
+        } catch (e: Exception) { Log.e("GhostLeafDiag", "Could not persist diagnostic event: " + event, e) }
+    }
+    fun read(ctx: Context): String {
+        val file = File(ctx.applicationContext.filesDir, FILE_NAME)
+        return try { if (file.exists()) file.readText(Charsets.UTF_8).takeLast(MAX_BYTES.toInt()) else "No diagnostic events have been recorded yet." }
+        catch (e: Exception) { "Could not read diagnostic log: " + e.javaClass.simpleName }
+    }
+}
 /**
  * Streams a download out of the Gecko session that started it, so the request carries that identity's own
  * cookies and nothing else ever sees them. The file lands in app cache and is then sealed into the vault by Dart.
@@ -449,9 +478,11 @@ class GeckoPlatformView(
         root.addView(pullIndicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4).apply {
             gravity = android.view.Gravity.TOP
         })
+        CrashDiagnostics.record("geckoview_view_attach_begin")
         try {
             val s = tabs.activate(identityId, tabId)
             view.setSession(s)
+            CrashDiagnostics.record("geckoview_view_attach_success")
             var downX = 0f
             var downY = 0f
             var pullCandidate = false
@@ -520,11 +551,16 @@ class GeckoPlatformView(
             }
             view.requestFocus()
         } catch (e: Exception) {
+            Log.e("GhostLeaf", "GeckoView attach failed", e)
+            CrashDiagnostics.record("geckoview_view_attach_failed", e)
         }
     }
     override fun getView(): View = root
     override fun dispose() {
-        try { view.releaseSession() } catch (e: Exception) { }
+        try { view.releaseSession() } catch (e: Exception) {
+            Log.e("GhostLeaf", "GeckoView release failed", e)
+            CrashDiagnostics.record("geckoview_view_release_failed", e)
+        }
         root.removeAllViews()
     }
 }
@@ -1919,6 +1955,7 @@ package com.ghostleaf.ghostleaf
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
+import android.util.Log
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -2045,6 +2082,14 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingExportId: String? = null
     private var pendingExportResult: MethodChannel.Result? = null
     override fun onCreate(savedInstanceState: Bundle?) {
+        CrashDiagnostics.init(this)
+        val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            CrashDiagnostics.record("uncaught_exception_thread_" + thread.name, error)
+            Log.e("GhostLeaf", "Uncaught application exception", error)
+            if (previousHandler != null) previousHandler.uncaughtException(thread, error)
+            else android.os.Process.killProcess(android.os.Process.myPid())
+        }
         if (GeckoHost.flag(this, "screenshotProtection", true)) {
             window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
         } else {
@@ -2107,6 +2152,7 @@ class MainActivity : FlutterFragmentActivity() {
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "tempDir" -> result.success(tempDir().absolutePath)
+            "readDiagnostics" -> result.success(CrashDiagnostics.read(this))
             "availableSpace" -> result.success(android.os.StatFs(cacheDir.absolutePath).availableBytes)
             "setScreenshotProtection" -> {
                 val enabled = call.argument<Boolean>("enabled") ?: true
@@ -2471,13 +2517,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         val s = newSession(i, tab)
         wire(tab, s, i)
         tab.session = s
+        CrashDiagnostics.record("gecko_session_open_begin")
         s.open(GeckoHost.get(ctx))
+        CrashDiagnostics.record("gecko_session_open_returned")
         attachExtension(tab)
         if (tab.state.isNotEmpty()) {
             val st = try { GeckoSession.SessionState.fromString(tab.state) } catch (e: Exception) { null }
             if (st != null) s.restoreState(st) else if (tab.url.isNotEmpty()) s.loadUri(tab.url)
         } else if (tab.url.isNotEmpty()) {
+            CrashDiagnostics.record("gecko_initial_navigation_begin")
             s.loadUri(tab.url)
+            CrashDiagnostics.record("gecko_initial_navigation_returned")
         }
         enforceCap(tab)
         return s
@@ -2683,10 +2733,14 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 closeTab(tab.identityId, tab.id)
             }
             override fun onCrash(session: GeckoSession) {
+                android.util.Log.e("GhostLeaf", "Gecko content process crashed")
+                CrashDiagnostics.record("gecko_content_process_crash")
                 suspend(tab)
                 EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
             }
             override fun onKill(session: GeckoSession) {
+                android.util.Log.e("GhostLeaf", "Gecko content process was killed")
+                CrashDiagnostics.record("gecko_content_process_killed")
                 suspend(tab)
                 EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
             }
@@ -5314,6 +5368,8 @@ class NativeBridge {
   }
   static Future<int> availableSpace() async =>
       await _ch.invokeMethod<int>('availableSpace') ?? 0;
+  static Future<String> readDiagnostics() async =>
+      await _ch.invokeMethod<String>('readDiagnostics') ?? 'No diagnostic data returned.';
   static Future<void> setScreenshotProtection(bool enabled) async {
     await _ch.invokeMethod<void>('setScreenshotProtection', <String, Object>{'enabled': enabled});
   }
@@ -7825,6 +7881,19 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await widget.settings.setFilterCategory(widget.identityId, category, enabled);
     await GeckoApi.refreshFilterConfig(widget.identityId);
   }
+  Future<void> _copyDiagnostics() async {
+    try {
+      final log = await NativeBridge.readDiagnostics();
+      await Clipboard.setData(ClipboardData(text: log));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Diagnostic log copied. Paste it into this chat.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read diagnostic log: $e')),
+      );
+    }
+  }
   Future<void> _setScreenshotProtection(bool enabled) async {
     final s = widget.settings;
     if (!enabled) {
@@ -7994,6 +8063,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   onPressed: () => _removeFilterException(action, host),
                 ),
               ),
+          _header('Diagnostics'),
+          ListTile(
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('Copy diagnostic log'),
+            subtitle: const Text('Copies recent browser lifecycle and crash events. Does not include webpage URLs or page content.'),
+            trailing: const Icon(Icons.copy),
+            onTap: _copyDiagnostics,
+          ),
           _header('Engine hardening (applies after restarting the app)'),
           ListTile(
             leading: Icon(Icons.layers_outlined, color: kGreen),
