@@ -399,6 +399,22 @@ test('host adapter requires an explicit third-party resolver and never guesses',
   assert.equal(resolved.stats().unknownThirdPartyContext, 0);
 });
 
+test('host adapter uses explicit normalized party context when resolver returns unknown', () => {
+  const onBeforeRequest = eventHook();
+  const manager = engine.createRuleManager();
+  manager.replaceList('party-fallback', 'BLOCK_REQUEST host=tracker.example.test types=script party=third');
+  const adapter = webRequest.createAdapter({ webRequest: { onBeforeRequest } }, engine, [], {
+    manager,
+    requestContract,
+    thirdPartyResolver() { return undefined; }
+  });
+  assert.deepEqual(adapter.handleRequest({
+    url: 'https://tracker.example.test/a.js', method: 'GET', type: 'script',
+    thirdParty: true
+  }), { cancel: true });
+  assert.equal(adapter.stats().unknownThirdPartyContext, 0);
+});
+
 test('host adapter records third-party resolver failures and fails open', () => {
   const onBeforeRequest = eventHook();
   const adapter = webRequest.createAdapter({ webRequest: { onBeforeRequest } }, engine, [], {
