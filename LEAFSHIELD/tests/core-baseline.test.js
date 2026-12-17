@@ -1,4 +1,4 @@
-/* Browser-independent baseline tests for LeafShield's extracted 0.7.0 modules. */
+/* Browser-independent LeafShield core and GeckoView probe contract tests. */
 'use strict';
 
 const test = require('node:test');
