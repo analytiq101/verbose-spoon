@@ -177,6 +177,29 @@ jobs:
                 }
               } catch (e) { /* page without a document element yet */ }
             }
+            var accessibilityStyle = null;
+            function setAccessibility(m) {
+              try {
+                if (accessibilityStyle) { accessibilityStyle.remove(); accessibilityStyle = null; }
+                var scale = Math.max(100, Math.min(200, Number(m.textScale) || 100));
+                var textColors = ['', '#ffffff', '#000000', '#ffff00', '#bfefff'];
+                var backgrounds = ['', '#000000', '#ffffff', '#252525', '#fff4d6'];
+                var color = textColors[Math.max(0, Math.min(4, Number(m.textColor) || 0))];
+                var bg = backgrounds[Math.max(0, Math.min(4, Number(m.backgroundColor) || 0))];
+                var high = m.highContrast === true;
+                if (scale === 100 && !color && !bg && !high) return;
+                var css = 'html{font-size:' + scale + '% !important;}';
+                css += 'body,body *{';
+                if (color) css += 'color:' + color + ' !important;';
+                if (bg) css += 'background-color:' + bg + ' !important;';
+                if (high) css += 'text-shadow:none !important; outline-color:currentColor !important; filter:none !important;';
+                css += '}';
+                accessibilityStyle = document.createElement('style');
+                accessibilityStyle.setAttribute('data-ghostleaf-accessibility','true');
+                accessibilityStyle.textContent = css;
+                (document.head || document.documentElement).appendChild(accessibilityStyle);
+              } catch (e) { /* some pages restrict styling */ }
+            }
             setCosmetic(true);
             function reader() {
               var out = [];
@@ -214,6 +237,7 @@ jobs:
                   try { browser.runtime.sendMessage({ cmd: 'ghostleaf-tab-config', config: m.filter || {} }); } catch (e) { /* background config bridge unavailable */ }
                   return;
                 }
+                if (m.cmd === 'accessibility') { setAccessibility(m); return; }
                 var res = null;
                 if (m.cmd === 'reader') { res = reader(); }
                 else if (m.cmd === 'report') { res = report(); }
@@ -810,6 +834,7 @@ jobs:
                           tabs.toggleDesktopMode(id, c.s("tabId"))
                       }
                       "setCosmetic" -> Reply.ui(r) { tabs.updateCosmetic(c.b("on", true)); null }
+                      "setAccessibility" -> Reply.ui(r) { tabs.updateAccessibility(id); null }
                       "refreshFilterConfig" -> Reply.ui(r) { tabs.refreshFilterConfig(id); null }
                       "downloadStart" -> Reply.ui(r) {
                           ids.open(id)
@@ -2405,6 +2430,7 @@ jobs:
                               }
                           })
                           port.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", cosmetic).put("filter", filterConfig(tab.identityId)))
+                          port.postMessage(accessibilityConfig(tab.identityId))
                       }
                   }, "ghostleaf")
               }
@@ -2438,6 +2464,20 @@ jobs:
                           tab.port?.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", cosmetic).put("filter", config))
                       }
                   }
+              }
+              private fun accessibilityConfig(identityId: String): JSONObject {
+                  val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                  return JSONObject()
+                      .put("cmd", "accessibility")
+                      .put("textScale", prefs.getInt("flutter.webTextScale", 100))
+                      .put("textColor", prefs.getInt("flutter.webTextColor", 0))
+                      .put("backgroundColor", prefs.getInt("flutter.webBackgroundColor", 0))
+                      .put("highContrast", prefs.getBoolean("flutter.webHighContrast", false))
+              }
+              fun updateAccessibility(identityId: String) {
+                  ids.open(identityId)
+                  val config = accessibilityConfig(identityId)
+                  for (tab in tabs.values) if (tab.identityId == identityId) tab.port?.postMessage(config)
               }
               fun updateCosmetic(on: Boolean) {
                   cosmetic = on
@@ -4983,6 +5023,7 @@ jobs:
               return d == true;
             }
             static Future<void> setCosmetic(String identityId, bool on) => _call(_browser, 'setCosmetic', {'identityId': identityId, 'on': on});
+            static Future<void> setAccessibility(String identityId) => _call(_browser, 'setAccessibility', {'identityId': identityId});
             static Future<void> refreshFilterConfig(String identityId) => _call(_browser, 'refreshFilterConfig', {'identityId': identityId});
             static Future<void> downloadStart(String identityId, String token, int maxBytes) =>
                 _call(_browser, 'downloadStart', {'identityId': identityId, 'token': token, 'maxBytes': maxBytes});
@@ -5723,6 +5764,7 @@ jobs:
               super.initState();
               WidgetsBinding.instance.addObserver(this);
               _c.addListener(_syncUrl);
+              _s.addListener(_onSettingsChanged);
               _c.downloadOffer.addListener(_onOffer);
               _c.redirectWarning.addListener(_onRedirectWarning);
               _c.securityWarning.addListener(_onSecurityWarning);
@@ -5733,6 +5775,7 @@ jobs:
             void dispose() {
               WidgetsBinding.instance.removeObserver(this);
               _c.removeListener(_syncUrl);
+              _s.removeListener(_onSettingsChanged);
               _c.downloadOffer.removeListener(_onOffer);
               _c.redirectWarning.removeListener(_onRedirectWarning);
               _c.securityWarning.removeListener(_onSecurityWarning);
@@ -5750,6 +5793,7 @@ jobs:
               if (!_integrity.compromised || !_s.strictIntegrity) {
                 await _c.start();
                 await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
+                await GeckoApi.setAccessibility(_c.activeId ?? '').then((_) {}, onError: (Object _) {});
               }
               final homeIdentity = _c.activeId;
               if (homeIdentity != null) _homeHistory = GeckoApi.history(homeIdentity);
@@ -5770,6 +5814,10 @@ jobs:
                   }
                 }());
               }
+            }
+            void _onSettingsChanged() {
+              final id = _c.activeId;
+              if (id != null) unawaited(GeckoApi.setAccessibility(id).then((_) {}, onError: (Object _) {}));
             }
             void _syncUrl() {
               final t = _c.selected;
