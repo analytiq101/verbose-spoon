@@ -254,6 +254,19 @@ jobs:
                 var res = null;
                 if (m.cmd === 'reader') { res = reader(); }
                 else if (m.cmd === 'report') { res = report(); }
+                else if (m.cmd === 'findPage') {
+                  var found = false;
+                  try {
+                    if (!m.query) {
+                      var selection = window.getSelection();
+                      if (selection) { selection.removeAllRanges(); }
+                      found = true;
+                    } else {
+                      found = window.find(String(m.query), false, m.backward === true, true, false, false, false);
+                    }
+                  } catch (e) { found = false; }
+                  res = { found: found };
+                }
                 if (res) { res.rid = m.rid; port.postMessage(res); }
               });
             } catch (e) { /* no native port: cosmetic CSS still applies */ }
@@ -795,6 +808,18 @@ jobs:
                           try {
                               tabs.askPage(id, c.s("tabId"), c.method) { res ->
                                   if (res == null || res.isEmpty()) Reply.fail(r, "NO_PAGE_SCRIPT", "The page could not be inspected") else Reply.ok(r, res)
+                              }
+                          } catch (e: Exception) {
+                              fail(r, e)
+                          }
+                      }
+                      "findPage" -> Io.ui {
+                          try {
+                              tabs.askPage(id, c.s("tabId"), c.method, mapOf(
+                                  "query" to c.s("query"),
+                                  "backward" to c.b("backward", false)
+                              )) { res ->
+                                  if (res == null || res.isEmpty()) Reply.fail(r, "NO_PAGE_SCRIPT", "The page could not be searched") else Reply.ok(r, res)
                               }
                           } catch (e: Exception) {
                               fail(r, e)
@@ -2569,13 +2594,15 @@ jobs:
               }
 
               /** Asks the page script for something (reader text, site report). Times out after five seconds. */
-              fun askPage(identityId: String, tabId: String, cmd: String, done: (Map<String, Any?>?) -> Unit) {
+              fun askPage(identityId: String, tabId: String, cmd: String, payload: Map<String, Any?> = emptyMap(), done: (Map<String, Any?>?) -> Unit) {
                   val tab = owned(identityId, tabId)
                   val port = tab.port
                   if (port == null) { done(null); return }
                   val rid = UUID.randomUUID().toString()
                   tab.waiting[rid] = { r -> done(r) }
-                  port.postMessage(JSONObject().put("cmd", cmd).put("rid", rid))
+                  val message = JSONObject().put("cmd", cmd).put("rid", rid)
+                  payload.forEach { (key, value) -> message.put(key, value) }
+                  port.postMessage(message)
                   Io.main.postDelayed({ tab.waiting.remove(rid)?.invoke(emptyMap()) }, 5000)
               }
 
@@ -5419,6 +5446,13 @@ jobs:
               return d is Map ? Map<Object?, Object?>.from(d) : const <Object?, Object?>{};
             }
 
+            static Future<bool> findPage(String identityId, String tabId, String query, {bool backward = false}) async {
+              final d = await _call(_browser, 'findPage', {
+                'identityId': identityId, 'tabId': tabId, 'query': query, 'backward': backward,
+              });
+              return d is Map && d['found'] == true;
+            }
+
             static Future<void> setCosmetic(String identityId, bool on) => _call(_browser, 'setCosmetic', {'identityId': identityId, 'on': on});
             static Future<void> downloadStart(String identityId, String token, int maxBytes) =>
                 _call(_browser, 'downloadStart', {'identityId': identityId, 'token': token, 'maxBytes': maxBytes});
@@ -6437,6 +6471,7 @@ jobs:
                 ('passwords', Icons.key_outlined, 'Password vault'),
                 ('reader', Icons.chrome_reader_mode_outlined, 'Reader mode'),
                 ('translate', Icons.translate, 'Translate page'),
+                ('find', Icons.search, 'Find in page'),
                 ('copyLink', Icons.link, 'Copy page link'),
                 ('report', Icons.shield_outlined, 'Site privacy report'),
                 ('security', Icons.security, 'Security centre'),
@@ -6595,6 +6630,42 @@ jobs:
                 'u': page.toString(),
               }).toString();
               await _navigateFromHome(translated);
+            }
+
+            Future<void> _findPage(String query, {bool backward = false}) async {
+              final id = _c.activeId;
+              final tab = _c.selected;
+              if (id == null || tab == null) return _toast('Open a webpage first');
+              try {
+                final found = await GeckoApi.findPage(id, tab.id, query, backward: backward);
+                if (query.isNotEmpty) _toast(found ? 'Match found' : 'No further match');
+              } on NativeFailure catch (e) {
+                _toast(e.toString());
+              }
+            }
+
+            Future<void> _findInPage() async {
+              final controller = TextEditingController();
+              await showDialog<void>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Find in page'),
+                  content: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    textInputAction: TextInputAction.search,
+                    decoration: const InputDecoration(hintText: 'Search this page'),
+                    onSubmitted: (value) => unawaited(_findPage(value)),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => unawaited(_findPage('')), child: const Text('Clear')),
+                    TextButton(onPressed: () => unawaited(_findPage(controller.text, backward: true)), child: const Text('Previous')),
+                    FilledButton(onPressed: () => unawaited(_findPage(controller.text)), child: const Text('Next')),
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+                  ],
+                ),
+              );
+              controller.dispose();
             }
 
             Future<void> _copyPageLink() async {
@@ -6872,6 +6943,8 @@ jobs:
                   return _reader();
                 case 'translate':
                   return _translatePage();
+                case 'find':
+                  return _findInPage();
                 case 'copyLink':
                   return _copyPageLink();
                 case 'report':
