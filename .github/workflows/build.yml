@@ -825,8 +825,8 @@ jobs:
                               fail(r, e)
                           }
                       }
-                      "setDesktopMode" -> Reply.ui(r) {
-                          tabs.setDesktopMode(id, c.s("tabId"), c.b("enabled", false))
+                      "toggleDesktopMode" -> Reply.ui(r) {
+                          tabs.toggleDesktopMode(id, c.s("tabId"))
                       }
                       "setCosmetic" -> Reply.ui(r) { tabs.updateCosmetic(c.b("on", true)); null }
                       "downloadStart" -> Reply.ui(r) {
@@ -2692,9 +2692,9 @@ jobs:
                   return GeckoSession(settings)
               }
 
-              fun setDesktopMode(identityId: String, tabId: String, enabled: Boolean): Boolean {
+              fun toggleDesktopMode(identityId: String, tabId: String): Boolean {
                   val tab = owned(identityId, tabId)
-                  if (tab.desktopMode == enabled) return enabled
+                  val enabled = !tab.desktopMode
                   tab.desktopMode = enabled
                   val session = tab.session
                   if (session != null) {
@@ -5473,9 +5473,9 @@ jobs:
               return d is Map && d['found'] == true;
             }
 
-            static Future<bool> setDesktopMode(String identityId, String tabId, bool enabled) async {
-              final d = await _call(_browser, 'setDesktopMode', {
-                'identityId': identityId, 'tabId': tabId, 'enabled': enabled,
+            static Future<bool> toggleDesktopMode(String identityId, String tabId) async {
+              final d = await _call(_browser, 'toggleDesktopMode', {
+                'identityId': identityId, 'tabId': tabId,
               });
               return d == true;
             }
@@ -6701,7 +6701,7 @@ jobs:
               final tab = _c.selected;
               if (id == null || tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
               try {
-                final enabled = await GeckoApi.setDesktopMode(id, tab.id, true);
+                final enabled = await GeckoApi.toggleDesktopMode(id, tab.id);
                 _toast(enabled ? 'Desktop site requested. Reloading page…' : 'Mobile site requested. Reloading page…');
               } on NativeFailure catch (e) {
                 _toast(e.toString());
