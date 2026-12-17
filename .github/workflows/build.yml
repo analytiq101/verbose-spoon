@@ -9673,6 +9673,10 @@ jobs:
                   return False
               if '*' in host or host.endswith('.') or '..' in host:
                   return False
+              # A dotted-quad made only of digits is an IPv4 literal candidate.
+              # Reject it even when its octets are out of range (for example 256.256.256.256).
+              if re.fullmatch(r'[0-9]+(?:\\.[0-9]+){3}', host):
+                  return False
               try:
                   ipaddress.ip_address(host)
                   return False
@@ -9689,7 +9693,8 @@ jobs:
           assert valid_rule_host('metrics.example.co.in')
           for invalid in ('localhost', '*.example.com', '.example.com', 'example..com',
                           'example.com.', '-bad.example', 'bad-.example', '256.256.256.256',
-                          'UPPER.example', 'bad host.example'):
+                          'UPPER.example', 'bad host.example', '8.8.8.8',
+                          '256.256.256.256', '999.1.1.1'):
               assert not valid_rule_host(invalid), f'Unexpectedly accepted rule host: {invalid}'
 
           source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
