@@ -788,3 +788,29 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Core Tests run #127, ID `49945554822`, reached the test step successfully: **37 tests passed, 0 failed** (including resource-limit validation, public compiler rejection, request-field presence counters, simulated host cancellation, and package-copy equality).
 - GitHub marked the overall run cancelled under rapid-push concurrency after the test step completed, so the test-step result is positive but a clean completed workflow run is still desirable.
 - GeckoView Host Compile run #33, ID `49945554732`, is still in progress; wait for the final result before calling the Android host compile verified.
+
+
+## 2026-12-17 — Compiler, limits, provenance, and host build verified
+
+### Final automated verification checkpoint
+- **LeafShield Core Tests** run #127, ID `49945554822`: SUCCESS — **37 passed, 0 failed**. JavaScript syntax checks passed; GeckoView package copies matched canonical source.
+- **LeafShield GeckoView Host Compile** run #33, ID `49945554732`: SUCCESS — extension asset package validation passed and Kotlin host/probe Activity compiled against the pinned GeckoView 162 dependency.
+- Core workflow concurrency was changed to avoid cancelling an active test run during rapid commits. This run completed successfully.
+
+### Verified changes included in the run
+- Request contract 1.1.0 preserves `initiatorUrl`, `originUrl`, and `documentUrl` independently.
+- Engine 0.8.0 accepts rule-source text only at the public compiler boundary; parsed rule arrays are now internal-only.
+- Engine and repository configured limits reject zero, negative, fractional, infinite, and over-ceiling values.
+- Repository 0.2.0 applies validated list/source/rule limits.
+- Request diagnostics count presence of frame/document/provenance fields without storing their values.
+- GeckoView packaged JS copies match canonical modules.
+
+### Still not verified
+- Live GeckoView 162 request cancellation on a physical Android device.
+- Broad ad removal, third-party classification, and production readiness.
+- The isolated runtime probe remains the required device-level proof. A probe PASS will prove only the narrow controlled request-cancellation scenario.
+
+### Protected files and workflow
+- MiniBrowser `MainActivity.kt`: unchanged.
+- Existing MiniBrowser build workflow: unchanged.
+- GhostLeaf browser/UI: remains paused.
