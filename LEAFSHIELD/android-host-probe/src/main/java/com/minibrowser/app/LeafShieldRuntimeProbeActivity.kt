@@ -106,10 +106,25 @@ class LeafShieldRuntimeProbeActivity : Activity() {
                 when {
                     path == "/" -> {
                         contentType = "text/html; charset=utf-8"
-                        body = """<!doctype html><meta charset="utf-8"><title>LeafShield runtime probe</title>
-<script src="/blocked.js" onload="fetch('/report?which=blocked&result=loaded')" onerror="fetch('/report?which=blocked&result=cancelled')"></script>
-<script src="/allowed.js" onload="fetch('/report?which=allowed&result=loaded')" onerror="fetch('/report?which=allowed&result=error')"></script>
-<p>LeafShield controlled GeckoView request probe</p>"""
+                        body = """<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>LeafShield runtime probe</title>
+<style>body{font:16px system-ui,sans-serif;background:#101719;color:#e6f3f1;padding:22px}h2{color:#5eead4}section{background:#1b2629;border-radius:12px;padding:14px;margin:12px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style>
+<h2>LeafShield GeckoView runtime test</h2><p>This isolated test checks one blocked script and one allowed control script.</p>
+<section><b>Blocked test resource</b><pre id="blocked">Waiting for browser request…</pre></section>
+<section><b>Allowed control resource</b><pre id="allowed">Waiting for browser request…</pre></section>
+<section><b>Overall result</b><pre id="overall">RUNNING — do not close this screen yet.</pre></section>
+<script>
+function report(which,result){document.getElementById(which).textContent=result;fetch('/report?which='+which+'&result='+result).catch(()=>{});}
+</script>
+<script src="/blocked.js" onload="report('blocked','LOADED — FAIL: matching request was not cancelled')" onerror="report('blocked','CANCELLED — pending server-side confirmation')"></script>
+<script src="/allowed.js" onload="report('allowed','LOADED — expected')" onerror="report('allowed','ERROR — FAIL: control request did not load')"></script>
+<script>
+let elapsed=0;const poll=setInterval(async()=>{elapsed+=500;try{const r=await fetch('/status',{cache:'no-store'});const s=await r.json();
+if(s.blockedReport){document.getElementById('blocked').textContent=s.blockedReport.toUpperCase()+(s.blockedRequestReached?' — server received request':' — server did not receive request');}
+if(s.allowedReport){document.getElementById('allowed').textContent=s.allowedReport.toUpperCase()+(s.allowedRequestReached?' — server received request':' — server did not receive request');}
+if(s.blockedReport&&s.allowedReport){const pass=s.blockedReport==='cancelled'&&!s.blockedRequestReached&&s.allowedReport==='loaded'&&s.allowedRequestReached;document.getElementById('overall').textContent=pass?'PASS — GeckoView cancelled the matching request and allowed the control request.':'FAIL — see the two test results above.';clearInterval(poll);}
+else if(elapsed>=15000){document.getElementById('overall').textContent='INCOMPLETE — timed out waiting for browser reports. This is not a pass.';clearInterval(poll);}
+}catch(e){}},500);
+</script>"""
                     }
                     path.startsWith("/blocked.js") -> {
                         blockedRequestReached = true
@@ -121,6 +136,13 @@ class LeafShieldRuntimeProbeActivity : Activity() {
                         contentType = "application/javascript"
                         body = "window.leafShieldAllowedScriptExecuted = true;"
                     }
+                    path == "/status" -> {
+                        contentType = "application/json"
+                        body = "{\"blockedRequestReached\":" + blockedRequestReached +
+                            ",\"allowedRequestReached\":" + allowedRequestReached +
+                            ",\"blockedReport\":" + (blockedReport == null ? "null" : "\""+blockedReport+"\"") +
+                            ",\"allowedReport\":" + (allowedReport == null ? "null" : "\""+allowedReport+"\"") + "}"
+                    }
                     path.startsWith("/report?") -> {
                         val query = path.substringAfter("?", "")
                         val fields = query.split("&").associate {
@@ -129,6 +151,7 @@ class LeafShieldRuntimeProbeActivity : Activity() {
                         if (fields["which"] == "blocked") blockedReport = fields["result"]
                         if (fields["which"] == "allowed") allowedReport = fields["result"]
                         Log.i(TAG, "PROBE_REPORT which=${fields["which"]} result=${fields["result"]}")
+                        Log.i(TAG, "PROBE_STATUS blockedReached=$blockedRequestReached allowedReached=$allowedRequestReached blockedReport=$blockedReport allowedReport=$allowedReport")
                         if (blockedReport != null && allowedReport != null) {
                             val passed = blockedReport == "cancelled" &&
                                 !blockedRequestReached &&
