@@ -95,7 +95,7 @@ jobs:
 
           (
             cd dist
-            find LeafShield-GeckoView-Integration -type f -print0 | sort -z | xargs -0 sha256sum > LeafShield-GeckoView-Integration/SHA256SUMS.txt
+            find LeafShield-GeckoView-Integration -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > LeafShield-GeckoView-Integration/SHA256SUMS.txt
             zip -qr LeafShield-GeckoView-Integration.zip LeafShield-GeckoView-Integration
             sha256sum LeafShield-GeckoView-Integration.zip > LeafShield-GeckoView-Integration.zip.sha256
           )
