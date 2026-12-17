@@ -22,11 +22,36 @@
     };
   }
 
+  function hostCapabilities() {
+    let declaredPermissions = [];
+    try {
+      const manifest = browser.runtime && typeof browser.runtime.getManifest === 'function'
+        ? browser.runtime.getManifest() : null;
+      if (manifest && Array.isArray(manifest.permissions)) declaredPermissions = manifest.permissions.slice();
+    } catch (_) {}
+    const webRequest = browser && browser.webRequest;
+    const event = webRequest && webRequest.onBeforeRequest;
+    return Object.freeze({
+      source: 'runtime-api-introspection',
+      webRequestApiPresent: !!webRequest,
+      onBeforeRequestPresent: !!event,
+      addListenerPresent: !!(event && typeof event.addListener === 'function'),
+      removeListenerPresent: !!(event && typeof event.removeListener === 'function'),
+      manifestRequestsWebRequest: declaredPermissions.includes('webRequest'),
+      manifestRequestsBlockingPermission: declaredPermissions.includes('webRequestBlocking'),
+      manifestRequestsAllUrls: declaredPermissions.includes('<all_urls>'),
+      // Manifest declarations and API presence do not prove host enforcement.
+      permissionGrantedOrEnforced: null,
+      blockingCancellationVerified: false
+    });
+  }
+
   function healthSnapshot() {
     return Object.freeze({
       host: 'geckoview-webextension',
       startup: state.startup,
       failureCategory: state.failureCategory,
+      capabilities: hostCapabilities(),
       runtime: state.runtime ? state.runtime.snapshot() : null
     });
   }
