@@ -6208,6 +6208,8 @@ jobs:
             final FocusNode _urlFocus = FocusNode();
             IntegrityReport _integrity = IntegrityReport.unknown;
             bool _booted = false;
+            bool _showHome = true;
+            Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
             String _shownUrl = '';
 
             AppSettings get _s => widget.settings;
@@ -6247,7 +6249,9 @@ jobs:
                 await _c.start();
                 await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
               }
-              if (mounted) setState(() => _booted = true);
+              final homeIdentity = _c.activeId;
+              if (homeIdentity != null) _homeHistory = GeckoApi.history(homeIdentity);
+              if (mounted) setState(() { _booted = true; _showHome = true; });
             }
 
             @override
@@ -6369,12 +6373,67 @@ jobs:
             Future<void> _submit(String text) async {
               _urlFocus.unfocus();
               final url = SecurityShield.normalizeUserInput(text, engine: _s.searchEngine, searxBase: _s.searxBase);
+              if (mounted) setState(() => _showHome = false);
               await _c.go(url);
               final id = _c.activeId;
               if (id != null) unawaited(GeckoApi.touch(id).then((_) {}, onError: (Object _) {}));
             }
 
-            Future<void> _home() => _c.go(SecurityShield.homeFor(_s.searchEngine, searxBase: _s.searxBase));
+            Future<void> _home() async {
+              _urlFocus.unfocus();
+              final id = _c.activeId;
+              if (id != null) _homeHistory = GeckoApi.history(id);
+              if (mounted) setState(() => _showHome = true);
+            }
+
+            Future<void> _navigateFromHome(String input) async {
+              final url = SecurityShield.normalizeUserInput(input, engine: _s.searchEngine, searxBase: _s.searxBase);
+              if (mounted) setState(() => _showHome = false);
+              await _c.go(url);
+            }
+
+            void _focusSearch() {
+              if (mounted) setState(() => _showHome = true);
+              _urlFocus.requestFocus();
+              _urlCtl.selection = TextSelection(baseOffset: 0, extentOffset: _urlCtl.text.length);
+            }
+
+            Future<void> _showMoreSheet() async {
+              final actions = <(String, IconData, String)>[
+                ('newTab', Icons.add_box_outlined, 'New tab'),
+                ('bookmark', Icons.bookmark_add_outlined, 'Bookmark this page'),
+                ('history', Icons.history, 'History'),
+                ('downloads', Icons.download_outlined, 'Downloads and vault'),
+                ('passwords', Icons.key_outlined, 'Password vault'),
+                ('reader', Icons.chrome_reader_mode_outlined, 'Reader mode'),
+                ('report', Icons.shield_outlined, 'Site privacy report'),
+                ('security', Icons.security, 'Security centre'),
+                ('privacy', Icons.privacy_tip_outlined, 'Privacy centre'),
+                ('settings', Icons.settings_outlined, 'Settings'),
+                ('exit', Icons.exit_to_app, 'Exit GhostLeaf'),
+              ];
+              await showModalBottomSheet<void>(
+                context: context,
+                backgroundColor: kBar,
+                builder: (ctx) => SafeArea(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      const ListTile(title: Text('More', style: TextStyle(fontWeight: FontWeight.bold))),
+                      for (final action in actions)
+                        ListTile(
+                          leading: Icon(action.$2, color: action.$1 == 'exit' ? Colors.redAccent : null),
+                          title: Text(action.$3, style: TextStyle(color: action.$1 == 'exit' ? Colors.redAccent : null)),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            unawaited(_menu(action.$1));
+                          },
+                        ),
+                    ],
+                  ),
+                ),
+              );
+            }
 
             Future<void> _tabAction(Future<void> Function(String id, String tab) f) async {
               final id = _c.activeId;
@@ -6585,6 +6644,7 @@ jobs:
                           subtitle: Text(t.host, maxLines: 1, overflow: TextOverflow.ellipsis),
                           onTap: () {
                             Navigator.pop(ctx);
+                            if (mounted) setState(() => _showHome = false);
                             unawaited(_c.selectTab(t.id));
                           },
                           trailing: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -6775,6 +6835,7 @@ jobs:
                               ]),
                             ),
                           Expanded(child: _body(a, t)),
+                          _browserControls(a, t),
                           _bottomBar(a, t),
                         ]),
                       ),
@@ -6787,8 +6848,97 @@ jobs:
             Widget _body(IdentityInfo? a, TabInfo? t) {
               if (a == null) return const Center(child: CircularProgressIndicator());
               if (a.isLocked) return IdentityLockedView(key: ValueKey<String>('lock-${a.id}'), controller: _c, identity: a);
+              if (_showHome) return _homeDashboard(a, t);
               if (t == null) return const Center(child: CircularProgressIndicator());
               return GeckoSurface(identityId: a.id, tabId: t.id);
+            }
+
+            Widget _homeDashboard(IdentityInfo identity, TabInfo? tab) {
+              final secure = tab?.secure ?? false;
+              return ListView(
+                padding: const EdgeInsets.fromLTRB(18, 22, 18, 24),
+                children: [
+                  const SizedBox(height: 8),
+                  const Center(child: Icon(Icons.eco, size: 42, color: Color(0xFF5EEAD4))),
+                  const SizedBox(height: 8),
+                  const Center(child: Text('GhostLeaf', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: 0.4))),
+                  const Center(child: Text('Private browsing, on your terms', style: TextStyle(color: Colors.white60, fontSize: 12))),
+                  const SizedBox(height: 22),
+                  Card(
+                    color: kCard,
+                    child: ListTile(
+                      leading: Icon(Icons.shield_outlined, color: secure ? kGreen : Colors.white54, size: 28),
+                      title: Text(secure ? 'Secure connection' : 'Security overview'),
+                      subtitle: Text('${tab?.blocked ?? 0} trackers blocked · ${identity.name} identity'),
+                      trailing: const Icon(Icons.chevron_right),
+                      onTap: () => unawaited(_menu('security')),
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  const Text('Quick access', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 10,
+                    runSpacing: 10,
+                    children: [
+                      for (final site in const <(String, String, IconData)>[
+                        ('DuckDuckGo', 'https://duckduckgo.com', Icons.search),
+                        ('YouTube', 'https://www.youtube.com', Icons.play_circle_outline),
+                        ('Wikipedia', 'https://www.wikipedia.org', Icons.menu_book_outlined),
+                        ('GitHub', 'https://github.com', Icons.code),
+                      ])
+                        ActionChip(
+                          avatar: Icon(site.$3, size: 18),
+                          label: Text(site.$1),
+                          onPressed: () => unawaited(_navigateFromHome(site.$2)),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 22),
+                  const Text('Your library', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Card(
+                    color: kCard,
+                    child: Column(children: [
+                      ListTile(leading: const Icon(Icons.bookmarks_outlined), title: const Text('Bookmarks'), trailing: const Icon(Icons.chevron_right), onTap: _openBookmarks),
+                      const Divider(height: 1),
+                      ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Downloads'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloads),
+                      const Divider(height: 1),
+                      ListTile(leading: const Icon(Icons.history), title: const Text('History'), trailing: const Icon(Icons.chevron_right), onTap: _openHistory),
+                    ]),
+                  ),
+                  const SizedBox(height: 22),
+                  Row(children: [
+                    const Expanded(child: Text('Recently visited', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                    TextButton(onPressed: _openHistory, child: const Text('See all')),
+                  ]),
+                  FutureBuilder<List<Map<Object?, Object?>>>(
+                    future: _homeHistory,
+                    builder: (context, snapshot) {
+                      final rows = snapshot.data ?? const <Map<Object?, Object?>>[];
+                      if (snapshot.connectionState == ConnectionState.waiting) {
+                        return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+                      }
+                      if (rows.isEmpty) {
+                        return const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Your recent sites will appear here when history is enabled.', style: TextStyle(color: Colors.white54)));
+                      }
+                      return Card(
+                        color: kCard,
+                        child: Column(children: [
+                          for (final row in rows.take(5))
+                            ListTile(
+                              dense: true,
+                              leading: const Icon(Icons.public, size: 19),
+                              title: Text((row['title'] ?? row['url'] ?? 'Website').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              subtitle: Text((row['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                              onTap: () => unawaited(_navigateFromHome((row['url'] ?? '').toString())),
+                            ),
+                        ]),
+                      );
+                    },
+                  ),
+                ],
+              );
             }
 
             Widget _topBar(IdentityInfo? a, TabInfo? t) {
@@ -6836,49 +6986,49 @@ jobs:
               );
             }
 
+            Widget _browserControls(IdentityInfo? a, TabInfo? t) {
+              final usable = a != null && !a.isLocked && t != null && !_showHome;
+              return Container(
+                height: 44,
+                color: kBar,
+                child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+                  IconButton(tooltip: 'Back', visualDensity: VisualDensity.compact, icon: const Icon(Icons.arrow_back, size: 20), onPressed: usable && t.canBack ? () => _tabAction(GeckoApi.back) : null),
+                  IconButton(tooltip: 'Forward', visualDensity: VisualDensity.compact, icon: const Icon(Icons.arrow_forward, size: 20), onPressed: usable && t.canForward ? () => _tabAction(GeckoApi.forward) : null),
+                  IconButton(tooltip: t != null && t.loading ? 'Stop loading' : 'Refresh', visualDensity: VisualDensity.compact, icon: Icon(t != null && t.loading ? Icons.close : Icons.refresh, size: 20), onPressed: usable ? () => _tabAction(t.loading ? GeckoApi.stop : GeckoApi.reload) : null),
+                  IconButton(tooltip: 'Bookmark this page', visualDensity: VisualDensity.compact, icon: const Icon(Icons.bookmark_add_outlined, size: 20), onPressed: usable ? () => unawaited(_bookmarkThis()) : null),
+                  IconButton(tooltip: 'Tabs', visualDensity: VisualDensity.compact, icon: const Icon(Icons.tab, size: 20), onPressed: a != null && !a.isLocked ? _showTabs : null),
+                ]),
+              );
+            }
+
             Widget _bottomBar(IdentityInfo? a, TabInfo? t) {
-              final usable = a != null && !a.isLocked && t != null;
+              final locked = a == null || a.isLocked;
               return Container(
                 color: kBar,
+                padding: const EdgeInsets.only(bottom: 2),
                 child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
-                  IconButton(icon: const Icon(Icons.arrow_back), onPressed: usable && t.canBack ? () => _tabAction(GeckoApi.back) : null),
-                  IconButton(icon: const Icon(Icons.arrow_forward), onPressed: usable && t.canForward ? () => _tabAction(GeckoApi.forward) : null),
-                  IconButton(
-                    icon: Icon(usable && t.loading ? Icons.close : Icons.refresh),
-                    onPressed: usable ? () => _tabAction(t.loading ? GeckoApi.stop : GeckoApi.reload) : null,
-                  ),
-                  IconButton(icon: const Icon(Icons.home_outlined), onPressed: usable ? _home : null),
-                  InkWell(
-                    onTap: a == null || a.isLocked ? null : _showTabs,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-                      decoration: BoxDecoration(border: Border.all(color: Colors.white70), borderRadius: BorderRadius.circular(6)),
-                      child: Text('${_c.tabs.length}', style: const TextStyle(fontSize: 12)),
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    icon: const Icon(Icons.more_vert),
-                    onSelected: (v) => unawaited(_menu(v)),
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(value: 'newTab', child: Text('New tab')),
-                      const PopupMenuItem(value: 'bookmark', child: Text('Bookmark this page')),
-                      const PopupMenuItem(value: 'bookmarks', child: Text('Bookmarks')),
-                      const PopupMenuItem(value: 'history', child: Text('History')),
-                      const PopupMenuItem(value: 'reader', child: Text('Reader mode')),
-                      const PopupMenuItem(value: 'report', child: Text('Site privacy report')),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(value: 'downloads', child: Text('Downloads and vault')),
-                      const PopupMenuItem(value: 'passwords', child: Text('Password vault')),
-                      const PopupMenuDivider(),
-                      if (a != null && a.hasLock && !a.isLocked) const PopupMenuItem(value: 'lock', child: Text('Lock this identity')),
-                      const PopupMenuItem(value: 'privacy', child: Text('Privacy centre')),
-                      const PopupMenuItem(value: 'security', child: Text('Security centre')),
-                      const PopupMenuItem(value: 'settings', child: Text('Settings')),
-                      const PopupMenuDivider(),
-                      const PopupMenuItem(value: 'exit', child: Text('Exit GhostLeaf', style: TextStyle(color: Colors.redAccent))),
-                    ],
-                  ),
+                  _navItem(Icons.home_outlined, 'Home', _showHome, _home),
+                  _navItem(Icons.bookmarks_outlined, 'Bookmarks', false, _openBookmarks, disabled: locked),
+                  _navItem(Icons.search, 'Search', false, _focusSearch, disabled: locked),
+                  _navItem(Icons.tab, 'Tabs ${_c.tabs.length}', false, _showTabs, disabled: locked),
+                  _navItem(Icons.more_horiz, 'More', false, _showMoreSheet),
                 ]),
+              );
+            }
+
+            Widget _navItem(IconData icon, String label, bool selected, VoidCallback action, {bool disabled = false}) {
+              return Expanded(
+                child: InkWell(
+                  onTap: disabled ? null : action,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+                      Icon(icon, size: 21, color: disabled ? Colors.white24 : selected ? kGreen : Colors.white70),
+                      const SizedBox(height: 2),
+                      Text(label, style: TextStyle(fontSize: 10, color: disabled ? Colors.white24 : selected ? kGreen : Colors.white70)),
+                    ]),
+                  ),
+                ),
               );
             }
           }
