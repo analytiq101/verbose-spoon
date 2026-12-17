@@ -768,3 +768,12 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Added a regression test proving field presence is observed without making those fields part of a third-party inference.
 - Updated architecture and host documentation to clarify that observed fields are not automatically trusted or guaranteed by GeckoView.
 - Core tests and host package verification for this update: pending.
+
+
+## 2026-12-17 — Correct compiler hardening integration regression
+
+- Core Tests run #119, ID `49945426629`, initially failed after the public compiler was restricted to source text.
+- The failure was caused by one internal initialization call in `createRuleManager` still calling the public text-only `createEngine([])` with an empty parsed array. The private `compileRules([])` path is the correct internal initializer.
+- Corrected the initializer in canonical and GeckoView-packaged engine modules. The test failures were integration regressions from this refactor, not rule matching failures; a fresh core run is required before declaring the fix verified.
+- Expanded field-presence diagnostics and their regression test are included in the pending rerun.
+- MiniBrowser Activity and existing build workflow remain unchanged.
