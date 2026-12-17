@@ -7465,6 +7465,7 @@ mkdir -p "$(dirname lib/ui/screens.dart)"
 cat > lib/ui/screens.dart <<'GHOSTLEAF_EOF'
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../security/security_shield.dart';
 import '../services/download_manager.dart';
 import '../services/download_utils.dart';
