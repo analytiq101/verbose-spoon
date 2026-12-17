@@ -691,3 +691,25 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 ### Verified checkpoint and next task
 - Source provenance diagnostics, normalized request contract, probe package wiring, host compile, APK assembly, and automated unit tests are complete.
 - Remaining blocker to a full runtime claim is the on-device visible probe result. Do not mark GeckoView interception verified until the user reports PASS from the installed 0.2.0 probe APK.
+
+
+## 2026-12-17 — Preserve Firefox originUrl provenance
+
+### Audit finding
+- Mozilla's WebExtensions request details document `originUrl` separately from `documentUrl`; Chromium-style hosts may expose `initiator`. These are related provenance signals but are not interchangeable.
+- The normalized request contract previously retained `initiator` and `documentUrl` but discarded `originUrl`, losing a potentially useful Gecko/Firefox host signal.
+
+### Changes
+- Added independently validated `originUrl` to the browser-independent normalized request record.
+- Kept `initiatorUrl`, `originUrl`, and `documentUrl` distinct; no automatic substitution or site-party inference was added.
+- Added regression coverage for Firefox-style `originUrl` input and for the unknown/default case.
+- Synchronized the GeckoView packaged contract and updated architecture/host documentation.
+
+### Verification
+- Core test suite: pending.
+- GeckoView host compile and extension asset validation: pending.
+- Live GeckoView runtime cancellation: still requires the isolated on-device probe.
+- MiniBrowser `MainActivity.kt` and existing MiniBrowser workflow: unchanged.
+
+### Next checkpoint
+- Run core tests and host compile; then continue reviewing core rule semantics, storage, and runtime safety before considering production integration.
