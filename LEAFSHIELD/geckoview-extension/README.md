@@ -89,3 +89,8 @@ The isolated probe now includes the normalized request-contract script required 
 ## GeckoView API support caution
 
 GeckoView supports bundled WebExtensions, but its consumer documentation does not provide a per-version guarantee for every WebExtensions API. A historical GeckoView issue reported `browser.webRequest` as undefined in an extension (issue #143, opened 2020; the issue has no documented resolution). That report is not proof of current GeckoView 162 behavior, but it reinforces why API presence and actual cancellation must be tested on the pinned runtime. The isolated probe treats a missing API or rejected listener as a failure, not as partial protection.
+
+
+### Request-field semantics note
+
+Mozilla's generic WebExtensions reference describes `originUrl` as the URL of the resource that triggered a request and distinguishes it from `documentUrl`; Chromium-style request details may instead expose `initiator`. LeafShield retains these fields independently. This documentation describes the generic WebExtensions contract, not a GeckoView 162 support guarantee. The pinned GeckoView runtime must still be checked by the isolated probe, and actual field presence is measured only from runtime callbacks.
