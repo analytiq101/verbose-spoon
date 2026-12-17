@@ -83,6 +83,15 @@ test('normalized request contract rejects unsafe URLs and malformed request deta
   assert.equal(requestContract.normalize({ url: 'not a URL' }).valid, false);
 });
 
+test('engine rejects unsafe or nonsensical configured resource limits', () => {
+  for (const options of [
+    { maxSourceChars: 0 }, { maxRules: -1 }, { maxLists: 1.5 },
+    { maxRules: Number.POSITIVE_INFINITY }, { maxLists: 1025 },
+    { maxSourceChars: 32 * 1024 * 1024 + 1 }
+  ]) assert.throws(() => engine.createRuleManager(options), /positive safe integer/);
+  assert.doesNotThrow(() => engine.createRuleManager({ maxRules: 1, maxLists: 1, maxSourceChars: 1 }));
+});
+
 test('engine parses, indexes and matches exact and subdomain hosts', () => {
   const rules = [
     'BLOCK_DOMAIN ads.example.test',
@@ -123,6 +132,18 @@ test('engine fails open for invalid or unsupported request URLs', () => {
   const compiled = engine.createEngine('BLOCK_DOMAIN example.test');
   assert.equal(compiled.decide('file:///etc/passwd', 'other').reason, 'unsupported-or-invalid-url');
   assert.equal(compiled.decide('not a url', 'script').action, 'allow');
+});
+
+test('rule repository rejects unsafe configured resource limits', () => {
+  const persistence = { async read() { return undefined; }, async write() {} };
+  for (const options of [
+    { maxLists: 0 }, { maxTotalSourceChars: -1 }, { maxRules: 1.25 },
+    { maxRules: Number.POSITIVE_INFINITY }, { maxLists: 1025 },
+    { maxTotalSourceChars: 32 * 1024 * 1024 + 1 }
+  ]) assert.throws(() => repositoryModule.createRuleRepository(persistence, engine, options), /positive safe integer/);
+  assert.doesNotThrow(() => repositoryModule.createRuleRepository(persistence, engine, {
+    maxLists: 1, maxRules: 1, maxTotalSourceChars: 1
+  }));
 });
 
 test('storage loads defaults and commits only after persistence succeeds', async () => {
