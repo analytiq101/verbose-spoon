@@ -40,10 +40,24 @@ test('normalized request contract preserves explicit request fields and tri-stat
   assert.equal(request.method, 'GET');
   assert.equal(request.resourceType, 'script');
   assert.equal(request.initiatorUrl, 'https://publisher.example.test/page');
+  assert.equal(request.originUrl, null);
   assert.equal(request.documentUrl, 'https://publisher.example.test/frame');
   assert.equal(request.thirdParty, true);
   assert.equal(request.contextStatus, 'known-third-party');
   assert.equal(Object.isFrozen(request), true);
+});
+
+test('normalized request contract preserves Firefox originUrl without aliasing initiator or documentUrl', () => {
+  const request = requestContract.normalize({
+    url: 'https://cdn.example.test/a.js',
+    method: 'GET',
+    type: 'script',
+    originUrl: 'https://publisher.example.test/iframe-page',
+    documentUrl: 'https://publisher.example.test/parent-page'
+  });
+  assert.equal(request.originUrl, 'https://publisher.example.test/iframe-page');
+  assert.equal(request.initiatorUrl, null);
+  assert.equal(request.documentUrl, 'https://publisher.example.test/parent-page');
 });
 
 test('normalized request contract does not infer missing method, type or party context', () => {
@@ -52,6 +66,7 @@ test('normalized request contract does not infer missing method, type or party c
   assert.equal(request.method, null);
   assert.equal(request.resourceType, null);
   assert.equal(request.initiatorUrl, null);
+  assert.equal(request.originUrl, null);
   assert.equal(request.documentUrl, null);
   assert.equal(request.thirdParty, null);
   assert.equal(request.contextStatus, 'unknown');
