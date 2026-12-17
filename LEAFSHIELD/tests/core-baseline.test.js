@@ -545,6 +545,6 @@ test('isolated GeckoView probe rule and request-contract wiring are valid', () =
   assert.ok(scripts.indexOf('src/leafshield-request-contract.js') <
     scripts.indexOf('src/ghostleaf-filter-runtime.js'));
   const background = fs.readFileSync(path.join(probeRoot, 'background.js'), 'utf8');
-  assert.match(background, /requestContract:\\s*globalThis\\.LeafShieldRequestContract/);
+  assert.match(background, /requestContract:\s*globalThis\.LeafShieldRequestContract/);
   assert.equal(manifest.version, '0.2.0');
 });
