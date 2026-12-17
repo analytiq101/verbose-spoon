@@ -1,0 +1,59 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const engine = require('../src/ghostleaf-filter-engine.js');
+const defaults = require('../src/leafshield-default-rules.js');
+const repository = require('../src/leafshield-rule-repository.js');
+
+test('owned starter pack is small, versioned, and not an imported list', () => {
+  assert.equal(defaults.VERSION, '0.1.0');
+  assert.equal(defaults.getLists().length, 1);
+  assert.equal(defaults.getLists()[0].enabled, true);
+  assert.equal(defaults.getLists()[0].source.split('\n').length, 5);
+  assert.ok(defaults.SOURCE_EVIDENCE.every(url => url.startsWith('https://')));
+});
+
+test('owned starter rules block documented Google ad tag and ad-server paths', () => {
+  const manager = engine.createRuleManager();
+  for (const list of defaults.getLists()) {
+    manager.replaceList(list.id, list.source, { name: list.name, enabled: list.enabled });
+  }
+  const cases = [
+    ['https://securepubads.g.doubleclick.net/tag/js/gpt.js', 'script'],
+    ['https://securepubads.g.doubleclick.net/gampad/ads?iu=/123/home', 'xmlhttprequest'],
+    ['https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js', 'script'],
+    ['https://pagead2.googlesyndication.com/pagead/show_ads.js', 'script'],
+    ['https://www.googletagservices.com/tag/js/gpt.js', 'script']
+  ];
+  for (const [url, type] of cases) {
+    assert.equal(manager.decide(url, type).action, 'block', url);
+  }
+});
+
+test('owned starter rules preserve unrelated paths, hosts, and resource types', () => {
+  const manager = engine.createRuleManager();
+  for (const list of defaults.getLists()) {
+    manager.replaceList(list.id, list.source, { name: list.name, enabled: list.enabled });
+  }
+  assert.equal(manager.decide('https://securepubads.g.doubleclick.net/pagead/fpm', 'xmlhttprequest').action, 'allow');
+  assert.equal(manager.decide('https://example.com/tag/js/gpt.js', 'script').action, 'allow');
+  assert.equal(manager.decide('https://securepubads.g.doubleclick.net/tag/js/gpt.js', 'image').action, 'allow');
+});
+
+test('runtime defaults persist and load the owned starter pack', async () => {
+  let stored;
+  const repo = repository.createRuleRepository({
+    async read() { return stored; },
+    async write(value) { stored = value; }
+  }, engine);
+  const state = await repo.load(defaults.getLists());
+  assert.equal(state.loaded, true);
+  assert.equal(state.listCount, 1);
+  assert.equal(state.lists[0].id, 'leafshield-owned-starter-ads');
+  assert.equal(repo.getManagerFacade().decide(
+    'https://securepubads.g.doubleclick.net/gampad/ads', 'xmlhttprequest'
+  ).action, 'block');
+  assert.equal(stored.schemaVersion, 1);
+});
