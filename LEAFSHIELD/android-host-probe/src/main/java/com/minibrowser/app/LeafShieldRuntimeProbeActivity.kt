@@ -118,8 +118,8 @@ class LeafShieldRuntimeProbeActivity : Activity() {
 <script>
 function report(which,result){document.getElementById(which).textContent=result;fetch('/report?which='+which+'&result='+result).catch(()=>{});}
 </script>
-<script src="/blocked.js" onload="report('blocked','LOADED — FAIL: matching request was not cancelled')" onerror="report('blocked','CANCELLED — pending server-side confirmation')"></script>
-<script src="/allowed.js" onload="report('allowed','LOADED — expected')" onerror="report('allowed','ERROR — FAIL: control request did not load')"></script>
+<script src="/blocked.js" onload="report('blocked','loaded')" onerror="report('blocked','cancelled')"></script>
+<script src="/allowed.js" onload="report('allowed','loaded')" onerror="report('allowed','error')"></script>
 <script>
 let elapsed=0;const poll=setInterval(async()=>{elapsed+=500;try{const r=await fetch('/status',{cache:'no-store'});const s=await r.json();
 if(s.blockedReport){document.getElementById('blocked').textContent=s.blockedReport.toUpperCase()+(s.blockedRequestReached?' — server received request':' — server did not receive request');}
