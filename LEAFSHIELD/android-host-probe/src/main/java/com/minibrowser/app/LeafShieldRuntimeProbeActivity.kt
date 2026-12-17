@@ -1,8 +1,10 @@
 package com.minibrowser.app
 
 import android.app.Activity
+import android.graphics.Color
 import android.os.Bundle
 import android.util.Log
+import android.widget.TextView
 import org.mozilla.geckoview.GeckoRuntime
 import org.mozilla.geckoview.GeckoSession
 import org.mozilla.geckoview.GeckoView
@@ -138,10 +140,9 @@ else if(elapsed>=15000){document.getElementById('overall').textContent='INCOMPLE
                     }
                     path == "/status" -> {
                         contentType = "application/json"
-                        body = "{\"blockedRequestReached\":" + blockedRequestReached +
-                            ",\"allowedRequestReached\":" + allowedRequestReached +
-                            ",\"blockedReport\":" + (blockedReport == null ? "null" : "\""+blockedReport+"\"") +
-                            ",\"allowedReport\":" + (allowedReport == null ? "null" : "\""+allowedReport+"\"") + "}"
+                        val blockedJson = blockedReport?.let { "\\"$it\\"" } ?: "null"
+                        val allowedJson = allowedReport?.let { "\\"$it\\"" } ?: "null"
+                        body = """{"blockedRequestReached":$blockedRequestReached,"allowedRequestReached":$allowedRequestReached,"blockedReport":$blockedJson,"allowedReport":$allowedJson}"""
                     }
                     path.startsWith("/report?") -> {
                         val query = path.substringAfter("?", "")
@@ -183,6 +184,17 @@ else if(elapsed>=15000){document.getElementById('overall').textContent='INCOMPLE
 
     private fun fail(category: String) {
         Log.e(TAG, "LEAFSHIELD_RUNTIME_PROBE_SETUP_FAIL category=$category")
+        runOnUiThread {
+            if (!isFinishing && !isDestroyed) {
+                val report = TextView(this)
+                report.text = "LeafShield runtime probe could not start.\\n\\n$category\\n\\nThis is a setup failure, not a pass."
+                report.textSize = 18f
+                report.setTextColor(Color.WHITE)
+                report.setBackgroundColor(Color.rgb(16, 23, 25))
+                report.setPadding(32, 48, 32, 48)
+                setContentView(report)
+            }
+        }
     }
 
     override fun onDestroy() {
