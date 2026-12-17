@@ -401,6 +401,8 @@ jobs:
           import android.content.Context
           import android.view.View
           import android.view.ViewGroup
+          import android.view.MotionEvent
+          import android.view.ViewConfiguration
           import android.widget.FrameLayout
           import io.flutter.plugin.common.StandardMessageCodec
           import io.flutter.plugin.platform.PlatformView
@@ -530,10 +532,51 @@ jobs:
                   try {
                       val s = tabs.activate(identityId, tabId)
                       view.setSession(s)
+                      var downX = 0f
+                      var downY = 0f
+                      var pullCandidate = false
+                      var pullArmed = false
+                      val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
+                      val refreshDistance = 96f * ctx.resources.displayMetrics.density
                       view.setOnTouchListener { v, event ->
-                          if (event.action == android.view.MotionEvent.ACTION_DOWN) {
-                              v.requestFocus()
-                              v.requestFocusFromTouch()
+                          when (event.actionMasked) {
+                              MotionEvent.ACTION_DOWN -> {
+                                  v.requestFocus()
+                                  v.requestFocusFromTouch()
+                                  downX = event.x
+                                  downY = event.y
+                                  pullCandidate = tabs.isAtTop(identityId, tabId)
+                                  pullArmed = false
+                              }
+                              MotionEvent.ACTION_MOVE -> {
+                                  if (pullCandidate) {
+                                      val dx = event.x - downX
+                                      val dy = event.y - downY
+                                      if (dy < 0f || kotlin.math.abs(dx) > kotlin.math.abs(dy) * 0.8f) {
+                                          pullCandidate = false
+                                          pullArmed = false
+                                      } else if (dy > touchSlop * 1.5f && dy > kotlin.math.abs(dx) * 1.25f &&
+                                          tabs.isAtTop(identityId, tabId)) {
+                                          pullArmed = dy >= refreshDistance
+                                      } else if (!tabs.isAtTop(identityId, tabId)) {
+                                          pullCandidate = false
+                                          pullArmed = false
+                                      }
+                                  }
+                              }
+                              MotionEvent.ACTION_UP -> {
+                                  val dy = event.y - downY
+                                  if (pullCandidate && pullArmed && dy >= refreshDistance &&
+                                      tabs.isAtTop(identityId, tabId)) {
+                                      tabs.reload(identityId, tabId)
+                                  }
+                                  pullCandidate = false
+                                  pullArmed = false
+                              }
+                              MotionEvent.ACTION_CANCEL -> {
+                                  pullCandidate = false
+                                  pullArmed = false
+                              }
                           }
                           ids.touch(identityId)
                           false
@@ -2436,6 +2479,7 @@ jobs:
               var secure = false
               var blocked = 0
               var state = ""
+              @Volatile var scrollY = 0f
               var historyRow = -1L
               var lastUsed = System.currentTimeMillis()
               var port: WebExtension.Port? = null
@@ -2809,7 +2853,22 @@ jobs:
                       }
                   }
 
+                  s.compositorScrollDelegate = object : GeckoSession.CompositorScrollDelegate {
+                      override fun onScrollChanged(session: GeckoSession, update: GeckoSession.ScrollPositionUpdate) {
+                          tab.scrollY = update.scrollY
+                      }
+                  }
+
                   s.contentDelegate = object : GeckoSession.ContentDelegate {
+                      override fun onContextMenu(
+                          session: GeckoSession,
+                          screenX: Int,
+                          screenY: Int,
+                          element: GeckoSession.ContentDelegate.ContextElement,
+                      ) {
+                          showWebContextMenu(tab.identityId, tab.id, element)
+                      }
+
                       override fun onTitleChange(session: GeckoSession, title: String?) {
                           tab.title = title ?: ""
                           changed(tab)
@@ -2875,6 +2934,75 @@ jobs:
                           // GhostLeaf declares no camera, microphone or location permission of its own
                           callback.reject()
                       }
+                  }
+              }
+
+              fun isAtTop(identityId: String, tabId: String): Boolean =
+                  owned(identityId, tabId).scrollY <= 0.5f
+
+              /** Native GeckoView long-press menu for links, images and media. */
+              private fun showWebContextMenu(
+                  identityId: String,
+                  tabId: String,
+                  element: GeckoSession.ContentDelegate.ContextElement,
+              ) {
+                  val act = activity ?: return
+                  val link = element.linkUri?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                  val media = element.srcUri?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                  val image = element.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE
+                  val actions = ArrayList<Pair<String, () -> Unit>>()
+
+                  if (link != null) {
+                      actions.add("Open link in new tab" to { open(identityId, link) })
+                      actions.add("Copy link" to {
+                          val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                          cm.setPrimaryClip(android.content.ClipData.newPlainText("Link", link))
+                      })
+                      actions.add("Share link" to {
+                          val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                              type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, link)
+                          }
+                          act.startActivity(android.content.Intent.createChooser(send, "Share link"))
+                      })
+                  }
+
+                  if (media != null) {
+                      val label = if (image) "image" else "media"
+                      actions.add("Open $label in new tab" to { open(identityId, media) })
+                      if (image) {
+                          actions.add("Download image" to {
+                              val request = android.app.DownloadManager.Request(Uri.parse(media))
+                                  .setTitle(element.title?.takeIf { it.isNotBlank() } ?: "Image")
+                                  .setDescription("Downloading image")
+                                  .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                              val manager = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
+                              manager.enqueue(request)
+                          })
+                      }
+                      actions.add("Share $label" to {
+                          val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                              type = if (image) "image/*" else "text/plain"
+                              putExtra(android.content.Intent.EXTRA_TEXT, media)
+                          }
+                          act.startActivity(android.content.Intent.createChooser(send, "Share $label"))
+                      })
+                  }
+
+                  if (actions.isEmpty()) return
+                  val heading = element.title?.takeIf { it.isNotBlank() }
+                      ?: element.altText?.takeIf { it.isNotBlank() }
+                      ?: element.linkText?.takeIf { it.isNotBlank() }
+                      ?: "Webpage item"
+                  act.runOnUiThread {
+                      android.app.AlertDialog.Builder(act)
+                          .setTitle(heading.take(100))
+                          .setItems(actions.map { it.first }.toTypedArray()) { _, which ->
+                              try { actions[which].second.invoke() } catch (e: Exception) {
+                                  android.widget.Toast.makeText(act, "Action unavailable", android.widget.Toast.LENGTH_SHORT).show()
+                              }
+                          }
+                          .setOnCancelListener { }
+                          .show()
                   }
               }
 
