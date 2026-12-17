@@ -250,7 +250,11 @@ jobs:
               port = browser.runtime.connectNative('ghostleaf');
               port.onMessage.addListener(function (m) {
                 if (!m || typeof m !== 'object') { return; }
-                if (m.cmd === 'cfg') { setCosmetic(m.cosmetic !== false); return; }
+                if (m.cmd === 'cfg') {
+                  setCosmetic(m.cosmetic !== false);
+                  try { browser.runtime.sendMessage({ cmd: 'ghostleaf-tab-config', config: m.filter || {} }); } catch (e) { /* background config bridge unavailable */ }
+                  return;
+                }
                 var res = null;
                 if (m.cmd === 'reader') { res = reader(); }
                 else if (m.cmd === 'report') { res = report(); }
@@ -297,19 +301,56 @@ jobs:
           cat > android/app/src/main/assets/ghostleaf/background.js <<'GHOSTLEAF_EOF'
           'use strict';
 
-          // Local synchronous request filtering. All GhostLeaf categories stay enabled
-          // by default; this preserves the current protection behaviour.
+          // Per-tab policy is keyed by Gecko's extension sender tab ID. Unknown tabs
+          // keep all categories enabled until their identity policy arrives.
           const ruleCategories = GHOSTLEAF_RULES_BY_CATEGORY || {};
-          const blockedHosts = new Set(Object.keys(ruleCategories).reduce((all, key) =>
-            all.concat(ruleCategories[key] || []), []).map((h) => String(h).toLowerCase()));
-          function isBlockedRequest(rawUrl) {
+          const categoryNames = ['advertising', 'analytics', 'social', 'attribution'];
+          const tabConfigs = new Map();
+
+          function normalizeHost(value) {
+            const host = String(value || '').trim().toLowerCase().replace(/\.$/, '');
+            if (host.length > 253 || !/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/.test(host)) return '';
+            return host;
+          }
+
+          function normalizeTabConfig(input) {
+            const cfg = input && typeof input === 'object' ? input : {};
+            const categories = cfg.categories && typeof cfg.categories === 'object' ? cfg.categories : {};
+            return {
+              categories: Object.fromEntries(categoryNames.map((key) => [key, categories[key] !== false])),
+              allow: Array.isArray(cfg.allow) ? cfg.allow.map(normalizeHost).filter(Boolean) : [],
+              block: Array.isArray(cfg.block) ? cfg.block.map(normalizeHost).filter(Boolean) : []
+            };
+          }
+
+          browser.runtime.onMessage.addListener((message, sender) => {
+            if (!message || message.cmd !== 'ghostleaf-tab-config' || !sender || !sender.tab ||
+                !Number.isInteger(sender.tab.id)) return undefined;
+            tabConfigs.set(sender.tab.id, normalizeTabConfig(message.config));
+            return Promise.resolve({ ok: true });
+          });
+          if (browser.tabs && browser.tabs.onRemoved) {
+            browser.tabs.onRemoved.addListener((tabId) => tabConfigs.delete(tabId));
+          }
+
+          function hostMatches(host, domain) {
+            return host === domain || host.endsWith('.' + domain);
+          }
+
+          function isBlockedRequest(rawUrl, tabId) {
             try {
               const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
+              const cfg = tabConfigs.get(tabId) || normalizeTabConfig(null);
+              if (cfg.allow.some((domain) => hostMatches(host, domain))) return false;
+              if (cfg.block.some((domain) => hostMatches(host, domain))) return true;
               const labels = host.split('.');
               for (let k = 0; k < labels.length - 1; k++) {
-                if (blockedHosts.has(labels.slice(k).join('.'))) return true;
+                const ruleHost = labels.slice(k).join('.');
+                for (const category of categoryNames) {
+                  if (cfg.categories[category] && (ruleCategories[category] || []).some((entry) => entry === ruleHost)) return true;
+                }
               }
-          } catch (_) { return false; }
+            } catch (_) { return false; }
             return false;
           }
           // Keep this classifier aligned with GhostleafNetworkPolicy in MainActivity.kt.
@@ -404,7 +445,7 @@ jobs:
             } catch (_) { return true; }
           }
           browser.webRequest.onBeforeRequest.addListener(
-            (details) => isLocalRequest(details.url) || isBlockedRequest(details.url) ? { cancel: true } : {},
+            (details) => isLocalRequest(details.url) || isBlockedRequest(details.url, details.tabId) ? { cancel: true } : {},
             { urls: ['<all_urls>'] },
             ['blocking']
           );
@@ -842,6 +883,7 @@ jobs:
                           tabs.toggleDesktopMode(id, c.s("tabId"))
                       }
                       "setCosmetic" -> Reply.ui(r) { tabs.updateCosmetic(c.b("on", true)); null }
+                      "refreshFilterConfig" -> Reply.ui(r) { tabs.refreshFilterConfig(id); null }
                       "downloadStart" -> Reply.ui(r) {
                           ids.open(id)
                           downloads.start(id, c.s("token"), (c.argument<Number>("maxBytes") ?: 0L).toLong()); null
@@ -2644,7 +2686,7 @@ jobs:
                                   if (tab.port === port) tab.port = null
                               }
                           })
-                          port.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", cosmetic))
+                          port.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", cosmetic).put("filter", filterConfig(tab.identityId)))
                       }
                   }, "ghostleaf")
               }
@@ -2668,9 +2710,27 @@ jobs:
                   Io.main.postDelayed({ tab.waiting.remove(rid)?.invoke(emptyMap()) }, 5000)
               }
 
+              private fun filterConfig(identityId: String): JSONObject {
+                  val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+                  val raw = prefs.getString("flutter.filterConfig.$identityId", null)
+                  return try { JSONObject(raw ?: "{}") } catch (_: Exception) { JSONObject() }
+              }
+
+              fun refreshFilterConfig(identityId: String) {
+                  ids.open(identityId)
+                  val config = filterConfig(identityId)
+                  for (tab in tabs.values) {
+                      if (tab.identityId == identityId) {
+                          tab.port?.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", cosmetic).put("filter", config))
+                      }
+                  }
+              }
+
               fun updateCosmetic(on: Boolean) {
                   cosmetic = on
-                  for (t in tabs.values) t.port?.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", on))
+                  for (t in tabs.values) t.port?.postMessage(
+                      JSONObject().put("cmd", "cfg").put("cosmetic", on).put("filter", filterConfig(t.identityId))
+                  )
               }
 
               // ------------------------------------------------------------------ lookup and ownership
@@ -5551,6 +5611,7 @@ jobs:
             }
 
             static Future<void> setCosmetic(String identityId, bool on) => _call(_browser, 'setCosmetic', {'identityId': identityId, 'on': on});
+            static Future<void> refreshFilterConfig(String identityId) => _call(_browser, 'refreshFilterConfig', {'identityId': identityId});
             static Future<void> downloadStart(String identityId, String token, int maxBytes) =>
                 _call(_browser, 'downloadStart', {'identityId': identityId, 'token': token, 'maxBytes': maxBytes});
             static Future<void> downloadCancel(String identityId, String token) => _call(_browser, 'downloadCancel', {'identityId': identityId, 'token': token});
@@ -6164,6 +6225,7 @@ jobs:
 
           mkdir -p "$(dirname lib/services/settings_store.dart)"
           cat > lib/services/settings_store.dart <<'GHOSTLEAF_EOF'
+          import 'dart:convert';
           import 'dart:math' as math;
 
           import 'package:flutter/foundation.dart';
@@ -6276,6 +6338,68 @@ jobs:
 
             int get segments => _p.getInt('segments') ?? 4;
             Future<void> setSegments(int v) => _set('segments', v);
+
+            // Identity-scoped request-filter policy, persisted in app-private preferences.
+            Map<String, Object?> _filterConfig(String identityId) {
+              final raw = _p.getString('filterConfig.$identityId');
+              Map<String, dynamic> saved = <String, dynamic>{};
+              if (raw != null) {
+                try {
+                  final decoded = jsonDecode(raw);
+                  if (decoded is Map) saved = Map<String, dynamic>.from(decoded);
+                } catch (_) {}
+              }
+              final stored = saved['categories'] is Map
+                  ? Map<String, dynamic>.from(saved['categories'] as Map)
+                  : <String, dynamic>{};
+              return <String, Object?>{
+                'categories': <String, bool>{
+                  for (final key in const ['advertising', 'analytics', 'social', 'attribution'])
+                    key: stored[key] != false,
+                },
+                'allow': saved['allow'] is List ? List<String>.from((saved['allow'] as List).whereType<String>()) : <String>[],
+                'block': saved['block'] is List ? List<String>.from((saved['block'] as List).whereType<String>()) : <String>[],
+              };
+            }
+
+            Map<String, bool> filterCategories(String identityId) =>
+                Map<String, bool>.from(_filterConfig(identityId)['categories'] as Map);
+
+            List<String> filterExceptions(String identityId, String action) =>
+                List<String>.from(_filterConfig(identityId)[action] as List);
+
+            Future<void> setFilterCategory(String identityId, String category, bool enabled) async {
+              const valid = {'advertising', 'analytics', 'social', 'attribution'};
+              if (!valid.contains(category)) throw ArgumentError('Unknown filter category');
+              final config = _filterConfig(identityId);
+              final categories = Map<String, bool>.from(config['categories'] as Map);
+              categories[category] = enabled;
+              config['categories'] = categories;
+              await _set('filterConfig.$identityId', jsonEncode(config));
+            }
+
+            Future<void> addFilterException(String identityId, String action, String rawHost) async {
+              if (action != 'allow' && action != 'block') throw ArgumentError('Invalid exception action');
+              final host = rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+              final validHost = host.length <= 253 &&
+                  RegExp(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$').hasMatch(host);
+              if (!validHost) throw ArgumentError('Enter a valid domain name, such as example.com');
+              final config = _filterConfig(identityId);
+              final opposite = action == 'allow' ? 'block' : 'allow';
+              final oppositeList = List<String>.from(config[opposite] as List)..remove(host);
+              final target = List<String>.from(config[action] as List);
+              if (!target.contains(host)) target.add(host);
+              config[opposite] = oppositeList;
+              config[action] = target;
+              await _set('filterConfig.$identityId', jsonEncode(config));
+            }
+
+            Future<void> removeFilterException(String identityId, String action, String host) async {
+              final config = _filterConfig(identityId);
+              final values = List<String>.from(config[action] as List)..remove(host);
+              config[action] = values;
+              await _set('filterConfig.$identityId', jsonEncode(config));
+            }
           }
 
           /// Session-only counters for the privacy dashboard. Never persisted, never transmitted.
@@ -7102,7 +7226,9 @@ jobs:
                       builder: (_) => PrivacyScreen(stats: _stats, settings: _s, integrity: _integrity, identity: _c.active, biometric: _c.biometric || _c.credential)));
                   return;
                 case 'settings':
-                  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(settings: _s)));
+                  final settingsIdentity = _c.activeId;
+                  if (settingsIdentity == null) return;
+                  await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(settings: _s, identityId: settingsIdentity)));
                   if (mounted) setState(() {});
                   unawaited(GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {}));
                   return;
@@ -8500,8 +8626,9 @@ jobs:
           // ---------------------------------------------------------------- settings
 
           class SettingsScreen extends StatefulWidget {
-            const SettingsScreen({super.key, required this.settings});
+            const SettingsScreen({super.key, required this.settings, required this.identityId});
             final AppSettings settings;
+            final String identityId;
 
             @override
             State<SettingsScreen> createState() => _SettingsScreenState();
@@ -8537,6 +8664,46 @@ jobs:
                   padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
                   child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1)),
                 );
+
+            Future<void> _addFilterException() async {
+              final controller = TextEditingController();
+              final choice = await showDialog<String>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Website exception'),
+                  content: TextField(
+                    controller: controller,
+                    autofocus: true,
+                    keyboardType: TextInputType.url,
+                    decoration: const InputDecoration(labelText: 'Domain', hintText: 'example.com', helperText: 'Applies to this domain and its subdomains.'),
+                  ),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+                    TextButton(onPressed: () => Navigator.pop(ctx, 'allow'), child: const Text('Allow trackers')),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, 'block'), child: const Text('Block trackers')),
+                  ],
+                ),
+              );
+              final host = controller.text;
+              controller.dispose();
+              if (choice == null || !mounted) return;
+              try {
+                await widget.settings.addFilterException(widget.identityId, choice, host);
+                await GeckoApi.refreshFilterConfig(widget.identityId);
+              } catch (e) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+              }
+            }
+
+            Future<void> _removeFilterException(String action, String host) async {
+              await widget.settings.removeFilterException(widget.identityId, action, host);
+              await GeckoApi.refreshFilterConfig(widget.identityId);
+            }
+
+            Future<void> _setFilterCategory(String category, bool enabled) async {
+              await widget.settings.setFilterCategory(widget.identityId, category, enabled);
+              await GeckoApi.refreshFilterConfig(widget.identityId);
+            }
 
             Future<void> _setScreenshotProtection(bool enabled) async {
               final s = widget.settings;
@@ -8614,6 +8781,45 @@ jobs:
                           onEditingComplete: () => s.setSearxBase(_searx.text),
                         ),
                       ),
+                    _header('Network protection'),
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: 16),
+                      child: Text(
+                        'GhostLeaf-owned rules are configured separately for each identity. Changes apply to its open tabs immediately. Local and private-network destinations remain blocked.',
+                        style: TextStyle(fontSize: 12, color: Colors.white60),
+                      ),
+                    ),
+                    for (final entry in const <(String, String)>[
+                      ('advertising', 'Advertising'),
+                      ('analytics', 'Analytics'),
+                      ('social', 'Social widgets'),
+                      ('attribution', 'Attribution'),
+                    ])
+                      SwitchListTile(
+                        title: Text(entry.$2),
+                        subtitle: const Text('Block this category of tracker hosts'),
+                        value: s.filterCategories(widget.identityId)[entry.$1] ?? true,
+                        onChanged: (v) => _setFilterCategory(entry.$1, v),
+                      ),
+                    ListTile(
+                      title: const Text('Website exceptions'),
+                      subtitle: const Text('Allow exceptions override tracker categories. Block exceptions force tracker blocking for a domain and its subdomains.'),
+                      trailing: IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: _addFilterException),
+                    ),
+                    for (final action in const ['allow', 'block'])
+                      for (final host in s.filterExceptions(widget.identityId, action))
+                        ListTile(
+                          dense: true,
+                          leading: Icon(action == 'allow' ? Icons.check_circle_outline : Icons.block,
+                              color: action == 'allow' ? kGreen : Colors.orange),
+                          title: Text(host),
+                          subtitle: Text(action == 'allow' ? 'Trackers allowed' : 'Trackers blocked'),
+                          trailing: IconButton(
+                            tooltip: 'Remove exception',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () => _removeFilterException(action, host),
+                          ),
+                        ),
                     _header('Engine hardening (applies after restarting the app)'),
                     ListTile(
                       leading: Icon(Icons.layers_outlined, color: kGreen),
@@ -8623,7 +8829,7 @@ jobs:
                     ListTile(
                       leading: Icon(Icons.block, color: kGreen),
                       title: Text('Network tracker blocking'),
-                      subtitle: Text('Always on · Tens of thousands of bundled ad, tracker and malware host rules. No rule downloads or remote code; rules change with signed app releases.'),
+                      subtitle: Text('GhostLeaf-owned advertising, analytics, social and attribution rules. Categories and website exceptions are configured per identity above.'),
                     ),
                     ListTile(
                       leading: Icon(Icons.extension, color: kGreen),
@@ -9737,7 +9943,11 @@ jobs:
           const assert = require('node:assert/strict');
 
           let requestHandler = null;
+          let messageHandler = null;
+          const removedListeners = [];
           const browser = {
+            runtime: { onMessage: { addListener(handler) { messageHandler = handler; } } },
+            tabs: { onRemoved: { addListener(handler) { removedListeners.push(handler); } } },
             webRequest: {
               onBeforeRequest: {
                 addListener(handler) { requestHandler = handler; }
@@ -9749,10 +9959,11 @@ jobs:
             fs.readFileSync('android/app/src/main/assets/ghostleaf/blocked_hosts.js', 'utf8') +
             '\n' +
             fs.readFileSync('android/app/src/main/assets/ghostleaf/background.js', 'utf8');
-          vm.runInNewContext(source, { browser, URL, Set, Object, String, Number, Math, Array, RegExp });
+          vm.runInNewContext(source, { browser, URL, Set, Map, Object, String, Number, Math, Array, RegExp, Promise });
           assert.equal(typeof requestHandler, 'function', 'request filter listener must register');
 
-          const blocked = (url) => requestHandler({ url }).cancel === true;
+          const blocked = (url, tabId = 1) => requestHandler({ url, tabId }).cancel === true;
+          const configure = (tabId, config) => messageHandler({ cmd: 'ghostleaf-tab-config', config }, { tab: { id: tabId } });
           const cases = [
             ['https://doubleclick.net/ads.js', true, 'exact tracker host'],
             ['https://sub.doubleclick.net/ads.js', true, 'tracker subdomain'],
@@ -9768,7 +9979,24 @@ jobs:
           for (const [url, expected, label] of cases) {
             assert.equal(blocked(url), expected, label + ': ' + url);
           }
-          console.log('Passed ' + cases.length + ' generated request-filter runtime cases.');
+
+          configure(7, {
+            categories: { advertising: false, analytics: true, social: true, attribution: true },
+            allow: ['doubleclick.net'],
+            block: ['example.org']
+          });
+          assert.equal(blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides category');
+          assert.equal(blocked('https://sub.doubleclick.net/ad.js', 7), false, 'allow exception covers subdomains');
+          assert.equal(blocked('https://google-analytics.com/collect', 7), true, 'enabled analytics category remains blocked');
+          assert.equal(blocked('https://example.org/page', 7), true, 'block exception forces blocking');
+          assert.equal(blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
+          assert.equal(blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
+          assert.equal(blocked('https://doubleclick.net/ad.js', 8), true, 'other tabs keep their independent default policy');
+          assert.equal(blocked('http://127.0.0.1/', 7), true, 'local-network protection cannot be bypassed by allow');
+          for (const fn of removedListeners) fn(7);
+          assert.equal(blocked('https://doubleclick.net/ad.js', 7), true, 'removed tab configuration is discarded');
+
+          console.log('Passed ' + (cases.length + 9) + ' generated request-filter runtime cases.');
           NODE
 
       - run: flutter pub get
