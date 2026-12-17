@@ -802,6 +802,16 @@ jobs:
                           db.addBookmark(i, c.s("url"), c.s("title")); null
                       }
                       "removeBookmark" -> Reply.io(r) { db.removeBookmark(ids.open(id), (c.argument<Number>("rowId") ?: 0).toLong()); null }
+                      "readingList" -> Reply.io(r) { jsonToList(db.listReadingItems(ids.open(id))) }
+                      "saveReadingItem" -> Reply.io(r) {
+                          val i = ids.open(id)
+                          if (i.temporary) throw NativeError("TEMPORARY", "Temporary identities do not keep a reading list")
+                          val url = c.s("url")
+                          if (url.isBlank() || url.length > 8192 || !(url.startsWith("https://") || url.startsWith("http://")))
+                              throw NativeError("BAD_URL", "Only valid HTTP or HTTPS pages can be saved")
+                          db.addReadingItem(i, url, c.s("title").take(512)); null
+                      }
+                      "removeReadingItem" -> Reply.io(r) { db.removeReadingItem(ids.open(id), (c.argument<Number>("rowId") ?: 0).toLong()); null }
                       "history" -> Reply.io(r) { jsonToList(db.listHistory(ids.open(id), c.n("limit") ?: 200)) }
                       "clearHistory" -> Reply.io(r) { db.clearHistory(ids.open(id)); null }
                       "reader", "report" -> Io.ui {
@@ -1167,7 +1177,7 @@ jobs:
            * verified in this single-file build. The schema and constraints are the same ones Room would produce.
            */
           class IdentityDb(ctx: Context, private val keys: KeyVault) :
-              SQLiteOpenHelper(ctx.applicationContext, "ghostleaf_identities.db", null, 1) {
+              SQLiteOpenHelper(ctx.applicationContext, "ghostleaf_identities.db", null, 2) {
 
               override fun onConfigure(db: SQLiteDatabase) {
                   db.setForeignKeyConstraintsEnabled(true)
@@ -1215,6 +1225,12 @@ jobs:
                           url BLOB NOT NULL, title BLOB NOT NULL, created INTEGER NOT NULL)"""
                   )
                   db.execSQL("CREATE INDEX idx_bookmarks_identity ON identity_bookmarks(identity_id, created)")
+                  db.execSQL("""CREATE TABLE identity_reading_list(
+                      id INTEGER PRIMARY KEY AUTOINCREMENT,
+                      identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                      url BLOB NOT NULL, title BLOB NOT NULL, url_hash TEXT NOT NULL,
+                      saved INTEGER NOT NULL, UNIQUE(identity_id, url_hash))""")
+                  db.execSQL("CREATE INDEX idx_reading_identity ON identity_reading_list(identity_id, saved)")
                   db.execSQL(
                       """CREATE TABLE identity_history(
                           id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1237,7 +1253,14 @@ jobs:
               }
 
               override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-                  // version 1 only
+                  if (oldVersion < 2) {
+                      db.execSQL("""CREATE TABLE identity_reading_list(
+                          id INTEGER PRIMARY KEY AUTOINCREMENT,
+                          identity_id TEXT NOT NULL REFERENCES identities(id) ON DELETE CASCADE,
+                          url BLOB NOT NULL, title BLOB NOT NULL, url_hash TEXT NOT NULL,
+                          saved INTEGER NOT NULL, UNIQUE(identity_id, url_hash))""")
+                      db.execSQL("CREATE INDEX idx_reading_identity ON identity_reading_list(identity_id, saved)")
+                  }
               }
 
               // ---------------------------------------------------------------- crypto helpers
@@ -1408,6 +1431,38 @@ jobs:
 
               fun removeBookmark(i: Identity, rowId: Long) {
                   writableDatabase.delete("identity_bookmarks", "id=? AND identity_id=?", arrayOf(rowId.toString(), i.id))
+              }
+
+              // Reading-list URLs are identity-scoped and encrypted; a keyed hash prevents duplicates without storing plaintext URLs.
+              fun addReadingItem(i: Identity, url: String, title: String) {
+                  val k = keys.key(i.id, i.wrappedKey)
+                  val hash = keys.hmacHex(k, url)
+                  writableDatabase.insertWithOnConflict("identity_reading_list", null, ContentValues().apply {
+                      put("identity_id", i.id)
+                      put("url", enc(i, "read.url", url))
+                      put("title", enc(i, "read.title", title))
+                      put("url_hash", hash)
+                      put("saved", System.currentTimeMillis())
+                  }, SQLiteDatabase.CONFLICT_IGNORE)
+              }
+
+              fun listReadingItems(i: Identity): String {
+                  val arr = JSONArray()
+                  readableDatabase.rawQuery(
+                      "SELECT id,url,title,saved FROM identity_reading_list WHERE identity_id=? ORDER BY saved DESC", arrayOf(i.id)
+                  ).use { c ->
+                      while (c.moveToNext()) {
+                          arr.put(JSONObject().put("id", c.getLong(0))
+                              .put("url", dec(i, "read.url", c.getBlob(1)))
+                              .put("title", dec(i, "read.title", c.getBlob(2)))
+                              .put("saved", c.getLong(3)))
+                      }
+                  }
+                  return arr.toString()
+              }
+
+              fun removeReadingItem(i: Identity, rowId: Long) {
+                  writableDatabase.delete("identity_reading_list", "id=? AND identity_id=?", arrayOf(rowId.toString(), i.id))
               }
 
               // ---------------------------------------------------------------- history
@@ -5458,6 +5513,11 @@ jobs:
             static Future<void> addBookmark(String identityId, String url, String title) =>
                 _call(_browser, 'addBookmark', {'identityId': identityId, 'url': url, 'title': title});
             static Future<void> removeBookmark(String identityId, int rowId) => _call(_browser, 'removeBookmark', {'identityId': identityId, 'rowId': rowId});
+            static Future<List<Map<Object?, Object?>>> readingList(String identityId) async => _rows(await _call(_browser, 'readingList', {'identityId': identityId}));
+            static Future<void> saveReadingItem(String identityId, String url, String title) =>
+                _call(_browser, 'saveReadingItem', {'identityId': identityId, 'url': url, 'title': title});
+            static Future<void> removeReadingItem(String identityId, int rowId) =>
+                _call(_browser, 'removeReadingItem', {'identityId': identityId, 'rowId': rowId});
             static Future<List<Map<Object?, Object?>>> history(String identityId) async => _rows(await _call(_browser, 'history', {'identityId': identityId, 'limit': 200}));
             static Future<void> clearHistory(String identityId) => _call(_browser, 'clearHistory', {'identityId': identityId});
 
@@ -6493,6 +6553,7 @@ jobs:
               final actions = <(String, IconData, String)>[
                 ('newTab', Icons.add_box_outlined, 'New tab'),
                 ('bookmark', Icons.bookmark_add_outlined, 'Bookmark this page'),
+                ('saveLater', Icons.bookmark_added_outlined, 'Save to reading list'),
                 ('history', Icons.history, 'History'),
                 ('downloads', Icons.download_outlined, 'Downloads and vault'),
                 ('passwords', Icons.key_outlined, 'Password vault'),
@@ -6778,6 +6839,29 @@ jobs:
               }
             }
 
+            Future<void> _saveForLater() async {
+              final id = _c.activeId;
+              final t = _c.selected;
+              if (id == null || t == null || t.url.isEmpty) return _toast('Open a webpage first');
+              try {
+                await GeckoApi.saveReadingItem(id, t.url, t.title);
+                _toast('Saved to Reading List');
+              } on NativeFailure catch (e) {
+                _toast(e.toString());
+              }
+            }
+
+            Future<void> _openReadingList() async {
+              final id = _c.activeId;
+              if (id == null) return;
+              final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(
+                builder: (_) => ReadingListScreen(identityId: id, title: 'Reading List: ${_c.active?.name ?? ''}')));
+              if (url != null) {
+                if (mounted) setState(() => _showHome = false);
+                if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+              }
+            }
+
             Future<void> _openHistory() async {
               final id = _c.activeId;
               if (id == null) return;
@@ -6977,6 +7061,10 @@ jobs:
                   return _bookmarkThis();
                 case 'bookmarks':
                   return _openBookmarks();
+                case 'saveLater':
+                  return _saveForLater();
+                case 'readingList':
+                  return _openReadingList();
                 case 'history':
                   return _openHistory();
                 case 'reader':
@@ -7211,6 +7299,8 @@ jobs:
                     const SizedBox(height: 8),
                     Card(color: kCard, child: Column(children: [
                       ListTile(leading: const Icon(Icons.bookmarks_outlined), title: const Text('Bookmarks'), trailing: const Icon(Icons.chevron_right), onTap: _openBookmarks),
+                      const Divider(height: 1),
+                      ListTile(leading: const Icon(Icons.bookmark_added_outlined), title: const Text('Reading List'), trailing: const Icon(Icons.chevron_right), onTap: _openReadingList),
                       const Divider(height: 1),
                       ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Downloads'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloads),
                       const Divider(height: 1),
@@ -8863,6 +8953,75 @@ jobs:
                                         try {
                                           await GeckoApi.removeBookmark(widget.identityId, (b['id'] as num?)?.toInt() ?? 0);
                                         } catch (_) {}
+                                        await _load();
+                                      },
+                                    ),
+                                  ),
+                              ]),
+              );
+            }
+          }
+
+          /// Saved-for-later pages. Items are encrypted and scoped to the active identity.
+          class ReadingListScreen extends StatefulWidget {
+            const ReadingListScreen({super.key, required this.identityId, required this.title});
+            final String identityId;
+            final String title;
+
+            @override
+            State<ReadingListScreen> createState() => _ReadingListScreenState();
+          }
+
+          class _ReadingListScreenState extends State<ReadingListScreen> {
+            List<Map<Object?, Object?>>? _rows;
+            String? _error;
+
+            @override
+            void initState() {
+              super.initState();
+              _load();
+            }
+
+            Future<void> _load() async {
+              try {
+                final rows = await GeckoApi.readingList(widget.identityId);
+                if (mounted) setState(() { _rows = rows; _error = null; });
+              } catch (e) {
+                if (mounted) setState(() => _error = e.toString());
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final rows = _rows;
+              return Scaffold(
+                appBar: AppBar(backgroundColor: kBar, title: Text(widget.title)),
+                body: _error != null
+                    ? Center(child: Text(_error!))
+                    : rows == null
+                        ? const Center(child: CircularProgressIndicator())
+                        : rows.isEmpty
+                            ? const Center(child: Padding(
+                                padding: EdgeInsets.all(24),
+                                child: Text('Your Reading List is empty. Save a webpage from More to read it later.',
+                                  textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                              ))
+                            : ListView(children: [
+                                for (final item in rows)
+                                  ListTile(
+                                    leading: const Icon(Icons.article_outlined),
+                                    title: Text((item['title'] ?? '').toString().isEmpty
+                                      ? (item['url'] ?? '').toString()
+                                      : (item['title'] ?? '').toString(),
+                                      maxLines: 2, overflow: TextOverflow.ellipsis),
+                                    subtitle: Text((item['url'] ?? '').toString(),
+                                      maxLines: 1, overflow: TextOverflow.ellipsis),
+                                    onTap: () => Navigator.pop(context, (item['url'] ?? '').toString()),
+                                    trailing: IconButton(
+                                      tooltip: 'Remove from Reading List',
+                                      icon: const Icon(Icons.delete_outline),
+                                      onPressed: () async {
+                                        await GeckoApi.removeReadingItem(widget.identityId, (item['id'] as num?)?.toInt() ?? 0);
                                         await _load();
                                       },
                                     ),
