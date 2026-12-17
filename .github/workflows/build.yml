@@ -498,6 +498,13 @@ jobs:
           ) : PlatformView {
               private val root = FrameLayout(ctx)
               private val view = GeckoView(ctx)
+              private val pullIndicator = ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal).apply {
+                  max = 100
+                  progress = 0
+                  visibility = View.GONE
+                  isIndeterminate = false
+                  alpha = 0.95f
+              }
               private val identityId = (args?.get("identityId") as? String) ?: ""
               private val tabId = (args?.get("tabId") as? String) ?: ""
               init {
@@ -506,6 +513,9 @@ jobs:
                   root.isFocusable = true
                   root.isFocusableInTouchMode = true
                   root.addView(view, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+                  root.addView(pullIndicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4).apply {
+                      gravity = android.view.Gravity.TOP
+                  })
                   try {
                       val s = tabs.activate(identityId, tabId)
                       view.setSession(s)
@@ -532,8 +542,11 @@ jobs:
                                       if (dy < 0f || kotlin.math.abs(dx) > kotlin.math.abs(dy) * 0.8f) {
                                           pullCandidate = false
                                           pullArmed = false
-                                      } else if (dy > touchSlop * 1.5f && dy > kotlin.math.abs(dx) * 1.25f &&
+                                      } else if (dy > touchSlop * 2.0f && dy > kotlin.math.abs(dx) * 1.35f &&
                                           tabs.isAtTop(identityId, tabId)) {
+                                          pullIndicator.visibility = View.VISIBLE
+                                          pullIndicator.isIndeterminate = false
+                                          pullIndicator.progress = ((dy / refreshDistance) * 100f).toInt().coerceIn(0, 100)
                                           pullArmed = dy >= refreshDistance
                                       } else if (!tabs.isAtTop(identityId, tabId)) {
                                           pullCandidate = false
@@ -545,12 +558,26 @@ jobs:
                                   val dy = event.y - downY
                                   if (pullCandidate && pullArmed && dy >= refreshDistance &&
                                       tabs.isAtTop(identityId, tabId)) {
+                                      pullIndicator.visibility = View.VISIBLE
+                                      pullIndicator.isIndeterminate = true
                                       tabs.reload(identityId, tabId)
+                                      pullIndicator.postDelayed({
+                                          pullIndicator.isIndeterminate = false
+                                          pullIndicator.progress = 0
+                                          pullIndicator.visibility = View.GONE
+                                      }, 1400)
+                                  } else {
+                                      pullIndicator.isIndeterminate = false
+                                      pullIndicator.progress = 0
+                                      pullIndicator.visibility = View.GONE
                                   }
                                   pullCandidate = false
                                   pullArmed = false
                               }
                               MotionEvent.ACTION_CANCEL -> {
+                                  pullIndicator.isIndeterminate = false
+                                  pullIndicator.progress = 0
+                                  pullIndicator.visibility = View.GONE
                                   pullCandidate = false
                                   pullArmed = false
                               }
@@ -3499,6 +3526,19 @@ jobs:
                     title: 'GhostLeaf', debugShowCheckedModeBanner: false, themeMode: mode,
                     theme: ThemeData(brightness: Brightness.light, scaffoldBackgroundColor: const Color(0xFFF5F7FA), colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.light), useMaterial3: true),
                     darkTheme: ThemeData(brightness: Brightness.dark, scaffoldBackgroundColor: const Color(0xFF0B0F17), colorScheme: ColorScheme.fromSeed(seedColor: accent, brightness: Brightness.dark).copyWith(surface: const Color(0xFF111827)), useMaterial3: true),
+                    builder: (context, child) {
+                      final textColor = switch (settings.appTextColor) {
+                        1 => Colors.white, 2 => Colors.black, 3 => Colors.yellow, _ => null,
+                      };
+                      final media = MediaQuery.of(context);
+                      return MediaQuery(
+                        data: media.copyWith(textScaler: TextScaler.linear(settings.appFontScale / 100)),
+                        child: DefaultTextStyle.merge(
+                          style: TextStyle(color: textColor),
+                          child: child ?? const SizedBox.shrink(),
+                        ),
+                      );
+                    },
                     home: BrowserScreen(settings: settings),
                   );
                 },
@@ -5522,6 +5562,18 @@ jobs:
             Future<void> setAccentColor(int v) => _set('accentColor', v);
             bool get compactMode => _p.getBool('compactMode') ?? false;
             Future<void> setCompactMode(bool v) => _set('compactMode', v);
+            int get appFontScale => (_p.getInt('appFontScale') ?? 100).clamp(100, 150).toInt();
+            Future<void> setAppFontScale(int v) => _set('appFontScale', v.clamp(100, 150));
+            int get appTextColor => (_p.getInt('appTextColor') ?? 0).clamp(0, 3).toInt();
+            Future<void> setAppTextColor(int v) => _set('appTextColor', v.clamp(0, 3));
+            int get webTextScale => (_p.getInt('webTextScale') ?? 100).clamp(100, 200).toInt();
+            Future<void> setWebTextScale(int v) => _set('webTextScale', v.clamp(100, 200));
+            int get webTextColor => (_p.getInt('webTextColor') ?? 0).clamp(0, 4).toInt();
+            Future<void> setWebTextColor(int v) => _set('webTextColor', v.clamp(0, 4));
+            int get webBackgroundColor => (_p.getInt('webBackgroundColor') ?? 0).clamp(0, 4).toInt();
+            Future<void> setWebBackgroundColor(int v) => _set('webBackgroundColor', v.clamp(0, 4));
+            bool get webHighContrast => _p.getBool('webHighContrast') ?? false;
+            Future<void> setWebHighContrast(bool v) => _set('webHighContrast', v);
             bool get screenshotProtection => _p.getBool('screenshotProtection') ?? true;
             Future<void> setScreenshotProtection(bool v) => _set('screenshotProtection', v);
             bool get strictIntegrity => _p.getBool('strictIntegrity') ?? const String.fromEnvironment('EXPECTED_CERT_SHA256') != '';
@@ -5889,7 +5941,7 @@ jobs:
                             crossAxisCount: 2,
                             mainAxisSpacing: 5,
                             crossAxisSpacing: 7,
-                            childAspectRatio: 3.15,
+                            childAspectRatio: 2.85,
                             shrinkWrap: true,
                             physics: const NeverScrollableScrollPhysics(),
                             children: [
@@ -5912,7 +5964,7 @@ jobs:
                                           action.$3,
                                           maxLines: 2,
                                           overflow: TextOverflow.ellipsis,
-                                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600,
+                                          style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
                                             color: action.$1 == 'exit' ? Colors.redAccent : null),
                                         )),
                                       ]),
@@ -7888,6 +7940,25 @@ jobs:
                       ]),
                     ),
                     SwitchListTile(title: const Text('Compact layout'), subtitle: const Text('Reduces spacing on the Home screen.'), value: s.compactMode, onChanged: s.setCompactMode),
+                    _header('Accessibility — app'),
+                    _dropdown<int>('App text size', s.appFontScale, const {100: 'Normal', 115: 'Large', 130: 'Extra large', 150: 'Maximum'}, s.setAppFontScale,
+                      subtitle: 'Changes GhostLeaf menus, settings, labels and buttons.'),
+                    _dropdown<int>('App text colour', s.appTextColor, const {0: 'Theme default', 1: 'White', 2: 'Black', 3: 'Yellow'}, s.setAppTextColor),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Theme.of(context).dividerColor)),
+                        child: Text('Accessibility preview — GhostLeaf menus and settings', style: TextStyle(fontSize: 16 * s.appFontScale / 100, fontWeight: FontWeight.w600,
+                          color: const [null, Colors.white, Colors.black, Colors.yellow][s.appTextColor])),
+                      ),
+                    ),
+                    _header('Accessibility — webpages'),
+                    _dropdown<int>('Webpage text size', s.webTextScale, const {100: 'Normal', 125: 'Large', 150: 'Extra large', 175: 'Very large', 200: 'Maximum'}, s.setWebTextScale,
+                      subtitle: 'Saved preference. Page-level application is not enabled yet.'),
+                    _dropdown<int>('Webpage text colour', s.webTextColor, const {0: 'Website default', 1: 'White', 2: 'Black', 3: 'Yellow', 4: 'Light blue'}, s.setWebTextColor),
+                    _dropdown<int>('Webpage background', s.webBackgroundColor, const {0: 'Website default', 1: 'Black', 2: 'White', 3: 'Dark grey', 4: 'Cream'}, s.setWebBackgroundColor),
+                    SwitchListTile(title: const Text('High contrast webpages'), subtitle: const Text('Saved preference. Page-level application is not enabled yet.'), value: s.webHighContrast, onChanged: s.setWebHighContrast),
                     _header('Startup'),
                     SwitchListTile(
                       title: const Text('Restore previous browsing session'),
