@@ -94,3 +94,8 @@ GeckoView supports bundled WebExtensions, but its consumer documentation does no
 ### Request-field semantics note
 
 Mozilla's generic WebExtensions reference describes `originUrl` as the URL of the resource that triggered a request and distinguishes it from `documentUrl`; Chromium-style request details may instead expose `initiator`. LeafShield retains these fields independently. This documentation describes the generic WebExtensions contract, not a GeckoView 162 support guarantee. The pinned GeckoView runtime must still be checked by the isolated probe, and actual field presence is measured only from runtime callbacks.
+
+
+### Runtime field diagnostics
+
+The adapter counts which documented-style request-detail keys are present on callbacks, without storing their values. This is an observation report, not a guarantee that every field exists in GeckoView or that a present value is authoritative for every request type. In particular, third-party status remains unknown unless an explicit boolean or reviewed resolver supplies it.
