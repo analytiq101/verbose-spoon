@@ -916,3 +916,20 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 ### Verification
 - Core Tests workflow #152: SUCCESS — 43 tests passed, 0 failed.
 - This verifies the composed runtime in a simulated WebExtension host. It does not replace the physical GeckoView device probe.
+
+
+## 2026-12-17 — Verified integration package produced
+
+### Deliverable
+- Added `.github/workflows/LeafShield-Integration-Package.yml`.
+- Workflow reruns the full 43-test core suite, validates the production extension manifest and asset paths, verifies the owned-default-rules load order, and packages the GeckoView extension, Android installer, integration guide, release notes, and checksums.
+- Package workflow #2: SUCCESS on commit `80dba44f9eca66c5b5c19b508847ce75151ecaf5`.
+- Downloadable artifact: `LeafShield-GeckoView-Integration-Package`, artifact ID `17070272439`, retained through 16 January 2027.
+
+### Current verified engineering checkpoint
+- Core test suite: 43 passed, 0 failed.
+- GeckoView 162 host compile: passed.
+- Runtime diagnostic APK: built and uploaded.
+- Reusable GeckoView integration package: built and uploaded.
+- Real device request-cancellation result: still pending.
+- Comprehensive real-world ad/tracker coverage: still pending; starter rules are deliberately limited.
