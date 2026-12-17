@@ -602,3 +602,9 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - **LeafShield GeckoView Host Compile** run #12, ID `49936858898`, commit `f643ef6529cdeb533ae74ee2f554be21800f11ad`: SUCCESS — extension assets validated and Kotlin host compiled against the pinned GeckoView dependency.
 - The compile run includes the normalized request contract package, manifest load order, adapter and runtime integration. Core run #72 includes the final tests and documentation commit.
 - These are static/automated checks only. Real GeckoView request cancellation and third-party-context correctness remain unverified on device.
+
+### Explicit party-context fallback hardening
+- Fixed a subtle adapter edge case: when an injected third-party resolver returns unknown, a valid explicit boolean already present in the normalized host request is now retained. Resolver exceptions still fail open and are counted; unknown remains unknown if neither source provides a boolean.
+- Added regression coverage for this fallback and synchronized the GeckoView package copy.
+- **LeafShield Core Tests** run #76, ID `49937187608`, commit `52df25780d3c5835ecdfc622077875a3b86d057d`: SUCCESS — 29 passed, 0 failed.
+- **LeafShield GeckoView Host Compile** run #13, ID `49937177546`, commit `3cf21345f0c7bb1dc773f769e861ba97ff58cf57`: SUCCESS.
