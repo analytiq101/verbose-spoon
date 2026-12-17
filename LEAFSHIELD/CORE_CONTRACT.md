@@ -1,6 +1,6 @@
 # LeafShield Core and Host-Adapter Contract
 
-Status: architecture contract, version 1.1 (2026-12-17).
+Status: architecture contract, version 1.2 (2026-12-17).
 
 ## Purpose
 
@@ -16,7 +16,7 @@ Canonical module: `src/ghostleaf-filter-engine.js`.
 
 Public API:
 - `parseRules(source, limits?)` parses the owned rule language.
-- `createEngine(sourceOrRules)` returns immutable `decide()` and `cosmeticSelectors()` operations.
+- `createEngine(source)` accepts rule-source text only, validates it through `parseRules()`, and returns immutable `decide()` and `cosmeticSelectors()` operations. Parsed-rule arrays are an internal-only compilation detail.
 - `createRuleManager(options?)` manages named lists and atomically compiles list replacements.
 - `hostMatches(host, ruleHost)` performs exact/subdomain matching.
 
@@ -38,7 +38,7 @@ The persistence provider contract is:
 - `read()`: async; returns the stored schema payload or `undefined` when no data exists.
 - `write(payload)`: async; persists the complete schema payload or rejects on failure.
 
-The repository owns schema validation, list limits, rule compilation, defaults, list mutations, and atomic in-memory replacement. It persists a compiled candidate before making that candidate active. A rejected write must leave the previous active manager unchanged.
+The repository owns schema validation, list limits, rule compilation, defaults, list mutations, and atomic in-memory replacement. Configured limits must be positive safe integers within hard ceilings (32 MiB source, 1,000,000 rules, 1,024 lists); zero, negative, fractional, infinite, and excessive values are rejected. It persists a compiled candidate before making that candidate active. A rejected write must leave the previous active manager unchanged.
 
 The repository does not know what `browser.storage.local`, Android preferences, a file, or another storage backend is.
 
@@ -73,7 +73,7 @@ This adapter translates host request events into core calls. It is not part of t
 - preserves main-frame/subframe navigation, media, objects, WebSockets, pings, CSP reports, and non-GET methods;
 - fails open on guard/engine errors and exposes URL-free counters/categories.
 
-The host must provide a reliable `thirdParty` boolean for party-scoped rules. Unknown context must not be guessed.
+The host must provide a reliable `thirdParty` boolean for party-scoped rules. Unknown context must not be guessed. Field-presence counters include URL/method/type, origin/document URLs, frame and document identifiers, cookie-store identifier, and private-context flag; only counts are retained, not field values.
 
 ### 6. Optional cosmetic adapter
 
