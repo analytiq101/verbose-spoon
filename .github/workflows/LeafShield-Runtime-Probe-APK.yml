@@ -2,6 +2,11 @@ name: LeafShield Runtime Probe APK
 
 on:
   workflow_dispatch:
+  push:
+    branches: [minibrowser-standalone]
+    paths:
+      - 'LEAFSHIELD/android-host-probe/**'
+      - 'LEAFSHIELD/geckoview-probe-extension/**'
 
 permissions:
   contents: read
@@ -113,8 +118,8 @@ jobs:
                   applicationId = "com.minibrowser.app.leafshield.probe"
                   minSdk = 26
                   targetSdk = 35
-                  versionCode = 1
-                  versionName = "0.1.0"
+                  versionCode = 2
+                  versionName = "0.2.0"
               }
               compileOptions {
                   sourceCompatibility = JavaVersion.VERSION_17
@@ -166,6 +171,13 @@ jobs:
               raise SystemExit("Unexpected probe extension ID")
           if "webRequestBlocking" not in manifest.get("permissions", []):
               raise SystemExit("Probe blocking permission missing")
+          if "src/leafshield-request-contract.js" not in scripts:
+              raise SystemExit("Probe request contract is not loaded")
+          if scripts.index("src/leafshield-request-contract.js") >= scripts.index("src/ghostleaf-filter-runtime.js"):
+              raise SystemExit("Probe request contract must load before the filter runtime")
+          background = (root / "background.js").read_text(encoding="utf-8")
+          if "requestContract: globalThis.LeafShieldRequestContract" not in background:
+              raise SystemExit("Probe runtime does not inject the normalized request contract")
           activity = Path("app/src/main/java/com/minibrowser/app/LeafShieldRuntimeProbeActivity.kt")
           if not activity.is_file():
               raise SystemExit("Probe Activity source missing")
