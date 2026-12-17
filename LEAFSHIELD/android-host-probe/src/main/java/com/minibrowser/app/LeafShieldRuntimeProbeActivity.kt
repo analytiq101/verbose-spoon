@@ -13,6 +13,7 @@ import java.io.InputStreamReader
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import org.json.JSONObject
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -140,8 +141,8 @@ else if(elapsed>=15000){document.getElementById('overall').textContent='INCOMPLE
                     }
                     path == "/status" -> {
                         contentType = "application/json"
-                        val blockedJson = blockedReport?.let { "\\"$it\\"" } ?: "null"
-                        val allowedJson = allowedReport?.let { "\\"$it\\"" } ?: "null"
+                        val blockedJson = blockedReport?.let { JSONObject.quote(it) } ?: "null"
+                        val allowedJson = allowedReport?.let { JSONObject.quote(it) } ?: "null"
                         body = """{"blockedRequestReached":$blockedRequestReached,"allowedRequestReached":$allowedRequestReached,"blockedReport":$blockedJson,"allowedReport":$allowedJson}"""
                     }
                     path.startsWith("/report?") -> {
