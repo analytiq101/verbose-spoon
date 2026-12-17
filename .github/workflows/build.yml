@@ -2737,7 +2737,7 @@ jobs:
                           session: GeckoSession, prompt: GeckoSession.PromptDelegate.ChoicePrompt,
                       ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
                           val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
-                          val act = tabs.activity
+                          val act = activity
                           if (act == null || act.isFinishing) {
                               result.complete(prompt.dismiss())
                               return result
