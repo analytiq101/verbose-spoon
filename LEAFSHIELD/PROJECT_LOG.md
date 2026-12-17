@@ -782,3 +782,9 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 ### CI scheduling note — 2026-12-17
 - GeckoView Host Compile run #33, ID `49945554732`, started after the packaged compiler initialization fix and is compiling the current branch.
 - Core Tests run #127, ID `49945554822`, was cancelled by the rapid sequence of subsequent source commits under the workflow's cancel-in-progress concurrency policy. A fresh isolated core run is needed after the branch settles.
+
+
+### Verified test-step result — 2026-12-17
+- Core Tests run #127, ID `49945554822`, reached the test step successfully: **37 tests passed, 0 failed** (including resource-limit validation, public compiler rejection, request-field presence counters, simulated host cancellation, and package-copy equality).
+- GitHub marked the overall run cancelled under rapid-push concurrency after the test step completed, so the test-step result is positive but a clean completed workflow run is still desirable.
+- GeckoView Host Compile run #33, ID `49945554732`, is still in progress; wait for the final result before calling the Android host compile verified.
