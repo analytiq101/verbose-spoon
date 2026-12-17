@@ -651,3 +651,43 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Corrected the expression to Kotlin null-safe `let/?:` handling and added a visible on-screen setup-failure report so an extension-install/setup failure is distinguishable from a runtime PASS.
 - Research note: GeckoView's consumer documentation confirms bundled WebExtensions but does not publish a per-version API support matrix. Historical GeckoView issue #143 reported `browser.webRequest` undefined and remains open without a documented resolution. This is a warning, not proof of current GeckoView 162 behavior; the runtime probe remains mandatory.
 - Corrected host compile: pending.
+
+
+## 2026-12-17 — GeckoView probe APK 0.2.0 built and CI verified
+
+### Probe release
+- Bumped the isolated probe extension to version `0.2.0`. The APK template now uses Android versionCode `2` and versionName `0.2.0`.
+- Added APK-workflow validation that the normalized request-contract script is present, loads before the filter runtime, and is injected into the probe runtime.
+- Temporarily enabled push triggering only for probe Activity/extension source changes to run the APK build automatically; restored the workflow to manual-dispatch-only on both `main` and `minibrowser-standalone` after the build. The workflow remains available under Actions → LeafShield Runtime Probe APK.
+- GeckoView `ensureBuiltIn` re-installs a bundled extension when its version differs; the 0.2.0 version bump ensures an older 0.1.0 probe extension is refreshed on the next run.
+
+### Verification
+- **LeafShield Core Tests** run #87, ID `49939031961`: SUCCESS — 30 passed, 0 failed.
+- **LeafShield GeckoView Host Compile** run #21, ID `49939342794`: SUCCESS — Kotlin host/probe Activity compiled against GeckoView 162; extension asset checks passed.
+- **LeafShield GeckoView Host Compile** run #22, ID `49939589568`: SUCCESS — same checks after the probe extension version bump.
+- **LeafShield Runtime Probe APK** run ID `49939589669`: SUCCESS — APK assembled, uploaded, and verified through GitHub's artifact API.
+  - Artifact: `LeafShield-Runtime-Probe-APK`
+  - Artifact ID: `17063667885`
+  - Size: `102,808,911` bytes
+  - SHA-256: `6b3dca548812ca554cfb2d6e9919062bc14486d60069e255bd1c4d445632ea2b`
+  - Artifact expires: 2026-12-31.
+- Added a regression test for the exact local probe rule and its script load order/injection. Its first run caught an over-escaped test regex (the implementation was correct); the assertion was corrected.
+- **Final LeafShield Core Tests** run ID `49939871493`: SUCCESS — 31 passed, 0 failed.
+- Temporary APK auto-build trigger was removed from both workflow copies after successful build.
+
+### User runtime check
+- APK is a standalone diagnostic app, not a production browser and not integrated into MiniBrowser.
+- Install `LeafShield-Runtime-Probe-debug.apk` on the Android device and open **LeafShield Runtime Probe**.
+- Wait for the visible result:
+  - **PASS:** the matching `/blocked.js` request did not reach the local server, and `/allowed.js` did.
+  - **FAIL:** the matching request was not cancelled or the control request failed.
+  - **INCOMPLETE:** no final report arrived before timeout.
+  - Setup errors display separately and are not treated as a pass.
+- A PASS proves only this narrow GeckoView 162 request-cancellation test. It does not prove comprehensive filtering, third-party classification, or real-world ad removal.
+- Physical-device runtime result: NOT YET RUN.
+- MiniBrowser `MainActivity.kt` and its existing workflow: unchanged.
+- GhostLeaf browser/UI remains paused; no production integration or production APK was made.
+
+### Verified checkpoint and next task
+- Source provenance diagnostics, normalized request contract, probe package wiring, host compile, APK assembly, and automated unit tests are complete.
+- Remaining blocker to a full runtime claim is the on-device visible probe result. Do not mark GeckoView interception verified until the user reports PASS from the installed 0.2.0 probe APK.
