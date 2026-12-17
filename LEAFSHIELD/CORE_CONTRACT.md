@@ -1,6 +1,6 @@
 # LeafShield Core and Host-Adapter Contract
 
-Status: architecture contract, version 1.0 (2026-12-16).
+Status: architecture contract, version 1.1 (2026-12-17).
 
 ## Purpose
 
