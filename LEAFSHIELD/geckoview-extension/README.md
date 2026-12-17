@@ -104,3 +104,12 @@ The adapter counts which documented-style request-detail keys are present on cal
 ## Default rule-pack status
 
 The production GeckoView host currently starts the repository with an empty default rule array (`[]`). This is deliberate: no third-party ad/filter lists are bundled, and no unverified domain inventory is presented as an original LeafShield rule pack. **With no rule lists installed, the production host has no rules to block requests.** The isolated runtime probe supplies one temporary loopback-only test rule; it is diagnostic-only and must never be copied into production. Before production use, LeafShield needs independently authored, evidence-backed rule packs with positive and negative tests, plus a supported way for the host to install and update them.
+
+
+## Owned starter rules (0.1.0)
+
+The package now loads a small first-party-authored LeafShield rule pack by default. It contains five narrow request rules for documented Google Publisher Tag / AdSense script paths and Google Ad Manager ad-server paths. The directives use LeafShield's own syntax; no third-party filter-list format or list subscription is included.
+
+The evidence links in `src/leafshield-default-rules.js` point to Google's own publisher documentation identifying these ad-tag and ad-server endpoints. The rules are deliberately path- and resource-type-scoped rather than blocking entire Google domains.
+
+Coverage is intentionally limited. This starter pack is not a comprehensive ad/tracker corpus, does not establish YouTube in-stream ad removal, and does not imply that request cancellation works in GeckoView until the separate Android runtime probe displays PASS. It also does not enable party-scoped rules because reliable third-party context is not yet available from this host.
