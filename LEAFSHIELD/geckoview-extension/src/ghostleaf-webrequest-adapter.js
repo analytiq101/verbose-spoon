@@ -49,10 +49,24 @@
     const requestGuard = options && typeof options.requestGuard === 'function' ? options.requestGuard : null;
     const thirdPartyResolver = options && typeof options.thirdPartyResolver === 'function' ? options.thirdPartyResolver : null;
     let unknownThirdPartyContext = 0;
+    const observedRequestFields = Object.create(null);
+    const requestFieldNames = [
+      'url', 'method', 'type', 'initiator', 'documentUrl', 'originUrl',
+      'frameId', 'parentFrameId', 'tabId', 'requestId', 'thirdParty'
+    ];
+    function observeRequestFields(details) {
+      if (!details || typeof details !== 'object') return;
+      for (const name of requestFieldNames) {
+        if (Object.prototype.hasOwnProperty.call(details, name)) {
+          observedRequestFields[name] = (observedRequestFields[name] || 0) + 1;
+        }
+      }
+    }
 
     const listener = function (details) {
       callbackObserved = true;
       totalRequests++;
+      observeRequestFields(details);
       try {
         if (!details || typeof details.url !== 'string' || !details.url) {
           skipped++;
@@ -177,6 +191,7 @@
         errors,
         guarded,
         unknownThirdPartyContext,
+        observedRequestFields: Object.freeze({ ...observedRequestFields }),
         lastErrorCategory,
         lastSkipCategory,
         // A host-level live-network probe is required for this stronger claim.
