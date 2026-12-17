@@ -212,6 +212,25 @@ test('webRequest adapter uses normalized fields and skips missing method or reso
   assert.equal(adapter.stats().blocked, 1);
 });
 
+test('webRequest adapter records presence of host provenance fields without trusting their values', () => {
+  const onBeforeRequest = eventHook();
+  const adapter = webRequest.createAdapter(
+    { webRequest: { onBeforeRequest } }, engine, [], { manager: engine.createRuleManager() }
+  );
+  adapter.handleRequest({
+    url: 'https://assets.example.test/a.js', method: 'GET', type: 'script',
+    originUrl: 'https://page.example.test/', documentUrl: 'https://frame.example.test/',
+    frameId: 2, parentFrameId: 0, frameType: 'sub_frame', frameAncestors: [],
+    documentId: 'doc-1', parentDocumentId: 'doc-0', tabId: 3,
+    requestId: 'req-1', cookieStoreId: 'firefox-default', incognito: false
+  });
+  const fields = adapter.stats().observedRequestFields;
+  for (const field of ['originUrl', 'documentUrl', 'frameId', 'parentFrameId', 'frameType',
+    'frameAncestors', 'documentId', 'parentDocumentId', 'cookieStoreId', 'incognito']) {
+    assert.equal(fields[field], 1, field);
+  }
+});
+
 test('webRequest adapter fails open if manager evaluation throws', () => {
   const onBeforeRequest = eventHook();
   const manager = { decide() { throw new Error('bad rule state'); } };
