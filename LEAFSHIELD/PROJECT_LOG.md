@@ -706,8 +706,8 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Synchronized the GeckoView packaged contract and updated architecture/host documentation.
 
 ### Verification
-- Core test suite: pending.
-- GeckoView host compile and extension asset validation: pending.
+- **LeafShield Core Tests** run #101, ID `49941062165`: SUCCESS — 32 passed, 0 failed; JavaScript syntax checks and package-copy equality checks passed.
+- GeckoView host compile and extension asset validation after this JavaScript-only update: pending; Kotlin sources and build fixture are unchanged.
 - Live GeckoView runtime cancellation: still requires the isolated on-device probe.
 - MiniBrowser `MainActivity.kt` and existing MiniBrowser workflow: unchanged.
 
