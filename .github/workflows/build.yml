@@ -392,6 +392,7 @@ jobs:
           import android.view.MotionEvent
           import android.view.ViewConfiguration
           import android.widget.FrameLayout
+          import android.widget.ProgressBar
           import io.flutter.plugin.common.StandardMessageCodec
           import io.flutter.plugin.platform.PlatformView
           import io.flutter.plugin.platform.PlatformViewFactory
