@@ -721,3 +721,23 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Updated canonical and GeckoView-packaged copies, architecture contract version, and a version regression test.
 - The preceding core run #101 verified 32 tests before this version-only change; the new run is pending.
 - No host API behavior, filtering policy, MiniBrowser Activity, or existing MiniBrowser workflow changed.
+
+
+## 2026-12-17 — Validate configured engine and repository limits
+
+### Audit finding
+- Engine and repository limit options previously used JavaScript `||` defaults. This silently converted an explicit zero to a default and accepted negative, fractional, infinite, or excessively large values.
+- Resource ceilings are part of the parser and persistence safety boundary; configuration must be validated rather than coerced.
+
+### Changes
+- Added positive-safe-integer validation for engine source-character, rule-count, and list-count limits.
+- Added matching validation for repository list-count, combined source-character, and rule-count limits.
+- Added hard ceilings (32 MiB source, 1,000,000 rules, 1,024 lists) to prevent nonsensical or unbounded configurations.
+- Bumped the repository API version to 0.2.0 and synchronized GeckoView packaged modules.
+- Added regression tests for zero, negative, fractional, infinite, over-ceiling, and valid minimum configurations.
+
+### Verification
+- Core CI run for this change: pending.
+- GeckoView extension package parity and Kotlin host compile: pending.
+- Runtime request cancellation remains unverified until the isolated on-device probe reports PASS.
+- MiniBrowser `MainActivity.kt` and its existing workflow remain unchanged.
