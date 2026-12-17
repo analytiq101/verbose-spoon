@@ -611,5 +611,12 @@ test('isolated GeckoView probe rule and request-contract wiring are valid', () =
     scripts.indexOf('src/ghostleaf-filter-runtime.js'));
   const background = fs.readFileSync(path.join(probeRoot, 'background.js'), 'utf8');
   assert.match(background, /requestContract:\s*globalThis\.LeafShieldRequestContract/);
-  assert.equal(manifest.version, '0.2.0');
+  assert.equal(manifest.version, '0.3.0');
+
+  const activityPath = path.join(__dirname, '..', 'android-host-probe', 'src', 'main', 'java', 'com', 'minibrowser', 'app', 'LeafShieldRuntimeProbeActivity.kt');
+  const activity = fs.readFileSync(activityPath, 'utf8');
+  assert.match(activity, /report\('blocked','cancelled'\)/);
+  assert.match(activity, /report\('allowed','loaded'\)/);
+  assert.match(activity, /blockedReport==='cancelled'/);
+  assert.match(activity, /allowedReport==='loaded'/);
 });
