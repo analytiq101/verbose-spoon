@@ -81,7 +81,7 @@ The background health message now reports:
 - whether listener registration succeeded and callbacks have been observed;
 - per-field request-detail presence counts for `url`, `method`, `type`, `initiator`, `documentUrl`, `originUrl`, frame/tab/request identifiers, and an explicit `thirdParty` property.
 
-Only field names and counts are retained; request values, URLs, identifiers, and page data are not stored in diagnostics. No GeckoView field is considered reliable merely because it exists in generic Firefox documentation. Fields are optional until observed on the pinned runtime, and party context remains unknown without a trusted resolver.
+Only field names and counts are retained; request values, URLs, identifiers, and page data are not stored in diagnostics. No GeckoView field is considered reliable merely because it exists in generic Firefox documentation. Fields are optional until observed on the pinned runtime. Firefox's documented `originUrl`, Chromium-style `initiator`, and `documentUrl` remain distinct in the normalized contract; none is promoted to a third-party boolean without a separately reviewed resolver. Party context therefore remains unknown by default.
 
 The isolated probe now includes the normalized request-contract script required by the runtime. Its page displays a visible PASS, FAIL, or INCOMPLETE result. PASS requires both server-side conditions: the matching script never reached the server, while the allowed control script did. A page error alone is not sufficient.
 
