@@ -1645,13 +1645,9 @@ jobs:
               }
               @Synchronized
               fun lockAll() {
-                  // Quick Panic must lock every permanent identity, not only identities
-                  // that the user had previously configured with an identity lock.
                   for (i in map.values.toList()) {
                       if (i.temporary) continue
                       if (i.lockMethod == "none") {
-                          // Use Android's device credential as the safe fallback.
-                          // Unlock remains gated by BiometricPrompt/DEVICE_CREDENTIAL.
                           i.lockMethod = "device"
                           i.autoLock = true
                           i.lockSeconds = 0
@@ -5724,8 +5720,6 @@ jobs:
             }
             void _syncUrl() {
               final t = _c.selected;
-              // Home is a separate start surface: never expose the retained tab URL
-              // in the address field while Home is visible.
               final u = _showHome ? '' : (t?.url ?? '');
               if (u != _shownUrl && !_urlFocus.hasFocus) {
                 _shownUrl = u;
@@ -7287,20 +7281,33 @@ jobs:
               final ok = await showDialog<bool>(
                 context: context,
                 builder: (ctx) => AlertDialog(
-                  title: const Text('Quick panic'),
+                  title: const Text('Quick Panic'),
                   content: Text(widget.settings.panicWipesVault
-                      ? 'Destroys every temporary identity, locks permanent identities, and irreversibly erases every encrypted download in the vault.'
-                      : 'Destroys every temporary identity and locks every locked permanent identity. Permanent identities and their data are kept.'),
-                  actions: [TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')), FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Panic'))],
+                      ? 'Destroys all temporary identities, locks every permanent identity, cancels active downloads, and permanently erases the encrypted download vault.'
+                      : 'Destroys all temporary identities, locks every permanent identity, and cancels active downloads. Permanent identity data and saved vault downloads are kept.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    FilledButton(
+                      style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+                      onPressed: () => Navigator.pop(ctx, true),
+                      child: const Text('Confirm panic'),
+                    ),
+                  ],
                 ),
               );
-              if (ok != true) return;
+              if (ok != true || !mounted) return;
               try {
+                final authenticated = await GeckoApi.authenticate('Confirm Quick Panic');
+                if (!authenticated || !mounted) {
+                  _say(context, 'Quick Panic cancelled: device authentication was not completed.');
+                  return;
+                }
                 await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
+                await widget.controller.downloads.cancelAll();
                 await widget.controller.refreshIdentities();
                 await widget.controller.loadTabs();
                 unawaited(_load());
-                if (mounted) _say(context, 'Done');
+                if (mounted) _say(context, 'Quick Panic complete. Temporary identities removed; permanent identities are locked.');
               } catch (e) {
                 if (mounted) _say(context, _plain(e));
               }
