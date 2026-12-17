@@ -885,3 +885,23 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 2. Inspect the actual 0.3.0 probe APK on the user's Android phone and obtain its visible PASS/FAIL result.
 3. Audit the production host's extension-install/startup integration separately; do not edit MiniBrowser `MainActivity.kt` without an explicit integration decision.
 4. Expand the owned rule corpus only with documented, tested, narrowly scoped rules and preserve compatibility exceptions.
+
+
+## 2026-12-17 — Startup wiring test and reusable integration guide
+
+### Changes
+- Added a static integration test proving the production GeckoView manifest loads `src/leafshield-default-rules.js` before `background.js`, and that the background bootstrap passes `LeafShieldDefaultRules.getLists()` to the runtime.
+- Added `LEAFSHIELD/INTEGRATION_GUIDE.md` with asset packaging, built-in extension installation, shared-runtime lifecycle, error handling, and verification boundaries.
+- Preserved the integration boundary: no MiniBrowser Activity, navigation, tabs, or UI code changed.
+
+### Verified results
+- Core Tests workflow #151: SUCCESS — 42 tests passed, 0 failed.
+- GeckoView Host Compile workflow #42: SUCCESS — production extension assets validated and Kotlin installer/probe Activity compiled against pinned GeckoView 162.
+- Runtime Probe APK workflow #9: SUCCESS — isolated diagnostic APK uploaded as artifact `LeafShield-Runtime-Probe-APK` (artifact ID `17067667970`).
+- These are CI and build validations. Physical-device request cancellation remains UNVERIFIED until the probe screen displays PASS.
+
+### Next
+1. User installs the diagnostic APK and runs the local request-cancellation test on Android.
+2. Review any FAIL/INCOMPLETE result and correct the GeckoView host integration.
+3. Expand the first-party rule corpus with documented sources, regression tests, and compatibility exceptions.
+4. Perform broader real-site validation before declaring a production release.
