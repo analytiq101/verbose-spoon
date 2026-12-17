@@ -2227,8 +2227,12 @@ jobs:
               private var pendingExportResult: MethodChannel.Result? = null
 
               override fun onCreate(savedInstanceState: Bundle?) {
-                  // Set before the first frame: no screenshots, screen recording or recents thumbnail.
-                  window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                  // Apply the persisted screenshot policy before the first frame (secure by default).
+                  if (GeckoHost.flag(this, "screenshotProtection", true)) {
+                      window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                  } else {
+                      window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                  }
                   super.onCreate(savedInstanceState)
                   // Ignore touches while another window overlays ours (tap-jacking).
                   window.decorView.filterTouchesWhenObscured = true
@@ -2300,6 +2304,12 @@ jobs:
                   when (call.method) {
                       "tempDir" -> result.success(tempDir().absolutePath)
                       "availableSpace" -> result.success(android.os.StatFs(cacheDir.absolutePath).availableBytes)
+                      "setScreenshotProtection" -> {
+                          val enabled = call.argument<Boolean>("enabled") ?: true
+                          if (enabled) window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+                          else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                          result.success(null)
+                      }
                       "purgeTemp" -> async(result) {
                           tempDir().listFiles()?.forEach { it.delete() }
                           null
@@ -5847,6 +5857,10 @@ jobs:
             static Future<int> availableSpace() async =>
                 await _ch.invokeMethod<int>('availableSpace') ?? 0;
 
+            static Future<void> setScreenshotProtection(bool enabled) async {
+              await _ch.invokeMethod<void>('setScreenshotProtection', <String, Object>{'enabled': enabled});
+            }
+
             static Future<List<VaultEntry>> vaultList() async {
               final s = await _ch.invokeMethod<String>('vaultList') ?? '[]';
               final decoded = jsonDecode(s) as List<dynamic>;
@@ -6091,6 +6105,10 @@ jobs:
             // ---- app integrity / panic ----
             bool get appLock => _p.getBool('appLock') ?? true;
             Future<void> setAppLock(bool v) => _set('appLock', v);
+
+            /// Android FLAG_SECURE. Enabled by default; disabling requires biometric/device authentication.
+            bool get screenshotProtection => _p.getBool('screenshotProtection') ?? true;
+            Future<void> setScreenshotProtection(bool v) => _set('screenshotProtection', v);
 
             // On by default only in builds pinned to a release certificate.
             bool get strictIntegrity => _p.getBool('strictIntegrity') ?? const String.fromEnvironment('EXPECTED_CERT_SHA256') != '';
@@ -6617,6 +6635,9 @@ jobs:
                   final id = _c.activeId;
                   if (id != null) await GeckoApi.lock(id);
                   return;
+                case 'exit':
+                  await _exitApp();
+                  return;
               }
             }
 
@@ -6637,6 +6658,27 @@ jobs:
               } catch (e) {
                 _toast('Panic action failed: $e');
               }
+            }
+
+            Future<void> _exitApp() async {
+              final leave = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Exit GhostLeaf?'),
+                  content: const Text('Open tabs will be saved according to their identity settings.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+                  ],
+                ),
+              );
+              if (leave != true || !mounted) return;
+              try {
+                await GeckoApi.appState(foreground: false);
+              } catch (_) {
+                // Exit remains available even if tab persistence reports an error.
+              }
+              if (mounted) SystemNavigator.pop();
             }
 
             // ------------------------------------------------------------ build
@@ -6680,10 +6722,15 @@ jobs:
                     canPop: false,
                     onPopInvokedWithResult: (didPop, _) {
                       if (didPop) return;
-                      if (t != null && t.canBack) {
+                      final homeUrl = SecurityShield.homeFor(_s.searchEngine, searxBase: _s.searxBase);
+                      if (t != null && t.url == homeUrl) {
+                        unawaited(_exitApp());
+                      } else if (t != null && t.canBack) {
                         unawaited(_tabAction(GeckoApi.back));
                       } else if (_c.tabs.length > 1 && t != null) {
                         unawaited(_c.closeTab(t.id));
+                      } else {
+                        unawaited(_exitApp());
                       }
                     },
                     child: Scaffold(
@@ -6827,6 +6874,8 @@ jobs:
                       const PopupMenuItem(value: 'privacy', child: Text('Privacy centre')),
                       const PopupMenuItem(value: 'security', child: Text('Security centre')),
                       const PopupMenuItem(value: 'settings', child: Text('Settings')),
+                      const PopupMenuDivider(),
+                      const PopupMenuItem(value: 'exit', child: Text('Exit GhostLeaf', style: TextStyle(color: Colors.redAccent))),
                     ],
                   ),
                 ]),
@@ -7953,6 +8002,26 @@ jobs:
                   child: Text(t.toUpperCase(), style: const TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1)),
                 );
 
+            Future<void> _setScreenshotProtection(bool enabled) async {
+              final s = widget.settings;
+              if (!enabled) {
+                final authenticated = await GeckoApi.authenticate('Turn off screenshot protection');
+                if (!authenticated || !mounted) return;
+              }
+              final previous = s.screenshotProtection;
+              try {
+                await NativeBridge.setScreenshotProtection(enabled);
+                await s.setScreenshotProtection(enabled);
+              } catch (e) {
+                if (s.screenshotProtection != previous) await s.setScreenshotProtection(previous);
+                if (mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(content: Text('Could not change screenshot protection: $e')),
+                  );
+                }
+              }
+            }
+
             @override
             Widget build(BuildContext context) {
               final s = widget.settings;
@@ -8084,6 +8153,13 @@ jobs:
                       subtitle: const Text('Refuses apps, programs and other files rated high risk'),
                       value: s.blockRiskyDownloads,
                       onChanged: s.setBlockRiskyDownloads,
+                    ),
+                    SwitchListTile(
+                      secondary: const Icon(Icons.screenshot_monitor),
+                      title: const Text('Screenshot protection'),
+                      subtitle: const Text('Blocks screenshots, screen recording and app previews. Turning it off requires biometric or device authentication.'),
+                      value: s.screenshotProtection,
+                      onChanged: _setScreenshotProtection,
                     ),
                     SwitchListTile(
                       title: const Text('App lock'),
