@@ -9684,6 +9684,14 @@ jobs:
               label_pattern = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
               return all(1 <= len(label) <= 63 and label_pattern.fullmatch(label) for label in labels)
 
+          # Self-test the validator before trusting the bundled registry.
+          assert valid_rule_host('doubleclick.net')
+          assert valid_rule_host('metrics.example.co.in')
+          for invalid in ('localhost', '*.example.com', '.example.com', 'example..com',
+                          'example.com.', '-bad.example', 'bad-.example', '256.256.256.256',
+                          'UPPER.example', 'bad host.example'):
+              assert not valid_rule_host(invalid), f'Unexpectedly accepted rule host: {invalid}'
+
           source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
           match = re.search(r"const Map<String, List<String>> kTrackerRuleCategories = \{(.*?)\n\s*\};", source, re.S)
           if not match:
