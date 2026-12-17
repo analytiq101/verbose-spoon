@@ -596,3 +596,9 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 
 ### Next task
 - Run the core test suite and GeckoView host compile. Resolve any failures before moving to request-context provenance and host-specific capability checks.
+
+### Normalized request contract verification update
+- **LeafShield Core Tests** run #72, ID `49936921641`, commit `ee40bd070560d063d0da7b48def71f514d4eb749`: SUCCESS — 28 tests passed, 0 failed. Module syntax checks passed.
+- **LeafShield GeckoView Host Compile** run #12, ID `49936858898`, commit `f643ef6529cdeb533ae74ee2f554be21800f11ad`: SUCCESS — extension assets validated and Kotlin host compiled against the pinned GeckoView dependency.
+- The compile run includes the normalized request contract package, manifest load order, adapter and runtime integration. Core run #72 includes the final tests and documentation commit.
+- These are static/automated checks only. Real GeckoView request cancellation and third-party-context correctness remain unverified on device.
