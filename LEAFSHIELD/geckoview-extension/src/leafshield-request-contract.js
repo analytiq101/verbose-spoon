@@ -47,7 +47,10 @@
       resourceType = rawType.toLowerCase();
     }
 
+    // Firefox WebRequest exposes originUrl; Chromium-style hosts may expose initiator.
+    // Keep both signals distinct instead of silently treating them as interchangeable.
     const initiatorUrl = parseUrl(raw.initiator, INITIATOR_SCHEMES);
+    const originUrl = parseUrl(raw.originUrl, INITIATOR_SCHEMES);
     const documentUrl = parseUrl(raw.documentUrl, INITIATOR_SCHEMES);
     const thirdParty = typeof raw.thirdParty === 'boolean' ? raw.thirdParty : null;
 
@@ -57,6 +60,7 @@
       method,
       resourceType,
       initiatorUrl,
+      originUrl,
       documentUrl,
       thirdParty,
       contextStatus: thirdParty === true ? 'known-third-party' :
