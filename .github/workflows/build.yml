@@ -9637,40 +9637,32 @@ jobs:
           GHOSTLEAF_EOF
 
 
-      - name: Generate bundled tracker rules from the single policy source
+      - name: Generate bundled tracker rules from GhostLeaf's own policy
         run: |
+          set -euo pipefail
           python3 - <<'PYRULES'
           from pathlib import Path
           import json
           import re
+
           source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
           match = re.search(r"const List<String> kTrackerDomains = \[(.*?)\];", source, re.S)
           if not match:
-              raise SystemExit('Could not locate kTrackerDomains policy')
+              raise SystemExit('Could not locate GhostLeaf kTrackerDomains policy')
+
           hosts = re.findall(r"'([^']+)'", match.group(1))
           if not hosts or any(not re.fullmatch(r'[a-z0-9.-]+', h) for h in hosts):
-              raise SystemExit('Tracker rules failed validation')
+              raise SystemExit('GhostLeaf-owned tracker rules failed validation')
+
+          # Deliberately bundle only GhostLeaf-maintained rules. No external blocklists,
+          # downloaded rule feeds, or third-party ad-list dependencies are used.
+          hosts = sorted(set(hosts))
           Path('android/app/src/main/assets/ghostleaf/blocked_hosts.js').write_text(
+              '// Generated exclusively from GhostLeaf security_shield.dart\n'
               'var GHOSTLEAF_BLOCKED_HOSTS = ' + json.dumps(hosts, separators=(',', ':')) + ';\n',
               encoding='utf-8'
           )
-          import hashlib, urllib.request
-          # StevenBlack/hosts (MIT licence), pinned to one commit and verified by checksum.
-          raw = urllib.request.urlopen('https://raw.githubusercontent.com/StevenBlack/hosts/30ecf3ecd9396174674aaa968135c6168864ebf6/hosts', timeout=60).read()
-          if hashlib.sha256(raw).hexdigest() != 'cc5dc3789a79e52e5db1e4c961d2c90688d9814f78a8635e77e967b637908e84':
-              raise SystemExit('Block list checksum mismatch')
-          extra = []
-          for line in raw.decode('utf-8').splitlines():
-              part = line.split()
-              if len(part) >= 2 and part[0] == '0.0.0.0' and part[1] != '0.0.0.0' and re.fullmatch(r'[a-z0-9._-]+', part[1]):
-                  extra.append(part[1])
-          if len(extra) < 50000:
-              raise SystemExit('Block list is unexpectedly small')
-          hosts = sorted(set(hosts) | set(extra))
-          Path('android/app/src/main/assets/ghostleaf/blocked_hosts.js').write_text(
-              '// Includes StevenBlack/hosts, MIT License, Copyright Steven Black\n'
-              'var GHOSTLEAF_BLOCKED_HOSTS = ' + json.dumps(hosts, separators=(',', ':')) + ';\n', encoding='utf-8')
-          print(f'Bundled {len(hosts)} tracker/ad/malware host rules')
+          print(f'Bundled {len(hosts)} GhostLeaf-owned tracker/ad host rules')
           PYRULES
 
       - run: flutter pub get
