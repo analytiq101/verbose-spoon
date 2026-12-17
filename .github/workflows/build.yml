@@ -825,6 +825,9 @@ jobs:
                               fail(r, e)
                           }
                       }
+                      "setDesktopMode" -> Reply.ui(r) {
+                          tabs.setDesktopMode(id, c.s("tabId"), c.b("enabled", false))
+                      }
                       "setCosmetic" -> Reply.ui(r) { tabs.updateCosmetic(c.b("on", true)); null }
                       "downloadStart" -> Reply.ui(r) {
                           ids.open(id)
@@ -2504,6 +2507,7 @@ jobs:
           /** One browser tab. [session] is null while the tab is suspended (lazy sessions keep memory low). */
           class TabRecord(val id: String, val identityId: String) {
               var session: GeckoSession? = null
+              var desktopMode = false
               var url = ""
               var title = ""
               var pinned = false
@@ -2677,19 +2681,35 @@ jobs:
 
               // ------------------------------------------------------------------ sessions
 
-              private fun newSession(i: Identity): GeckoSession {
+              private fun newSession(i: Identity, tab: TabRecord): GeckoSession {
                   val settings = GeckoSessionSettings.Builder()
                       .contextId(i.contextId)
                       .usePrivateMode(i.temporary)
+                      .userAgentMode(if (tab.desktopMode) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+                      .viewportMode(if (tab.desktopMode) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
                       .suspendMediaWhenInactive(true)
                       .build()
                   return GeckoSession(settings)
               }
 
+              fun setDesktopMode(identityId: String, tabId: String, enabled: Boolean): Boolean {
+                  val tab = owned(identityId, tabId)
+                  if (tab.desktopMode == enabled) return enabled
+                  tab.desktopMode = enabled
+                  val session = tab.session
+                  if (session != null) {
+                      session.settings.setUserAgentMode(if (enabled) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+                      session.settings.setViewportMode(if (enabled) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
+                      session.reload()
+                  }
+                  changed(tab)
+                  return enabled
+              }
+
               fun ensureSession(tab: TabRecord): GeckoSession {
                   tab.session?.let { return it }
                   val i = ids.open(tab.identityId)
-                  val s = newSession(i)
+                  val s = newSession(i, tab)
                   wire(tab, s, i)
                   tab.session = s
                   s.open(GeckoHost.get(ctx))
@@ -5453,6 +5473,13 @@ jobs:
               return d is Map && d['found'] == true;
             }
 
+            static Future<bool> setDesktopMode(String identityId, String tabId, bool enabled) async {
+              final d = await _call(_browser, 'setDesktopMode', {
+                'identityId': identityId, 'tabId': tabId, 'enabled': enabled,
+              });
+              return d == true;
+            }
+
             static Future<void> setCosmetic(String identityId, bool on) => _call(_browser, 'setCosmetic', {'identityId': identityId, 'on': on});
             static Future<void> downloadStart(String identityId, String token, int maxBytes) =>
                 _call(_browser, 'downloadStart', {'identityId': identityId, 'token': token, 'maxBytes': maxBytes});
@@ -6472,6 +6499,7 @@ jobs:
                 ('reader', Icons.chrome_reader_mode_outlined, 'Reader mode'),
                 ('translate', Icons.translate, 'Translate page'),
                 ('find', Icons.search, 'Find in page'),
+                ('desktop', Icons.desktop_windows_outlined, 'Toggle desktop site'),
                 ('copyLink', Icons.link, 'Copy page link'),
                 ('report', Icons.shield_outlined, 'Site privacy report'),
                 ('security', Icons.security, 'Security centre'),
@@ -6666,6 +6694,18 @@ jobs:
                 ),
               );
               controller.dispose();
+            }
+
+            Future<void> _toggleDesktopSite() async {
+              final id = _c.activeId;
+              final tab = _c.selected;
+              if (id == null || tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
+              try {
+                final enabled = await GeckoApi.setDesktopMode(id, tab.id, true);
+                _toast(enabled ? 'Desktop site requested. Reloading page…' : 'Mobile site requested. Reloading page…');
+              } on NativeFailure catch (e) {
+                _toast(e.toString());
+              }
             }
 
             Future<void> _copyPageLink() async {
@@ -6945,6 +6985,8 @@ jobs:
                   return _translatePage();
                 case 'find':
                   return _findInPage();
+                case 'desktop':
+                  return _toggleDesktopSite();
                 case 'copyLink':
                   return _copyPageLink();
                 case 'report':
