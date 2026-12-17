@@ -1,0 +1,81 @@
+name: GhostLeaf Artifact Cleanup
+
+on:
+  workflow_dispatch:
+    inputs:
+      keep_latest_builds:
+        description: Number of newest GhostLeaf APK bundles to keep
+        required: true
+        type: choice
+        options:
+          - "1"
+          - "2"
+        default: "1"
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: ghostleaf-artifact-cleanup
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    name: Remove old and duplicate build artifacts
+    runs-on: ubuntu-latest
+    steps:
+      - name: Delete old GhostLeaf APKs and temporary artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP_BUILDS: ${{ inputs.keep_latest_builds }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+
+          echo "Repository: $REPOSITORY"
+          echo "Keeping newest $KEEP_BUILDS GhostLeaf APK bundle(s)."
+          echo "LeafShield artifacts and source files will not be touched."
+
+          mapfile -t artifacts < <(
+            gh api --paginate "repos/$REPOSITORY/actions/artifacts?per_page=100" \
+              --jq '.artifacts[] | [.id, .name, .created_at] | @tsv'
+          )
+
+          ghostleaf_count=0
+          deleted_count=0
+          deleted_bytes=0
+
+          # Newest APK artifacts are listed first by created_at.
+          while IFS=$'\t' read -r artifact_id artifact_name created_at; do
+            [[ -z "${artifact_id:-}" ]] && continue
+
+            if [[ "$artifact_name" == GhostLeaf-* ]]; then
+              ghostleaf_count=$((ghostleaf_count + 1))
+              if (( ghostleaf_count <= KEEP_BUILDS )); then
+                echo "KEEP: $artifact_name ($created_at)"
+              else
+                size=$(gh api "repos/$REPOSITORY/actions/artifacts/$artifact_id" --jq '.size_in_bytes')
+                echo "DELETE: $artifact_name ($created_at, $size bytes)"
+                gh api --method DELETE "repos/$REPOSITORY/actions/artifacts/$artifact_id"
+                deleted_count=$((deleted_count + 1))
+                deleted_bytes=$((deleted_bytes + size))
+              fi
+            elif [[ "$artifact_name" == "pre-sign-apks" || "$artifact_name" == "debug-symbols" ]]; then
+              size=$(gh api "repos/$REPOSITORY/actions/artifacts/$artifact_id" --jq '.size_in_bytes')
+              echo "DELETE temporary: $artifact_name ($created_at, $size bytes)"
+              gh api --method DELETE "repos/$REPOSITORY/actions/artifacts/$artifact_id"
+              deleted_count=$((deleted_count + 1))
+              deleted_bytes=$((deleted_bytes + size))
+            else
+              echo "PRESERVE: $artifact_name ($created_at)"
+            fi
+          done < <(printf '%s\n' "${artifacts[@]}" | sort -t $'\t' -k3,3r)
+
+          echo "Cleanup complete."
+          echo "Deleted artifacts: $deleted_count"
+          echo "Approximate artifact bytes released: $deleted_bytes"
+          echo "GhostLeaf APK bundles found: $ghostleaf_count"
+          if (( ghostleaf_count == 0 )); then
+            echo "::warning::No GhostLeaf-* APK artifacts were found."
+          fi
