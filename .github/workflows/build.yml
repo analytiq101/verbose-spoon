@@ -189,11 +189,11 @@ jobs:
                 var high = m.highContrast === true;
                 if (scale === 100 && !color && !bg && !high) return;
                 var factor = scale / 100;
-                var textTargets = 'body :is(p,span,a,li,td,th,blockquote,label,figcaption,h1,h2,h3,h4,h5,h6,dd,dt)';
+                var textTargets = 'body :is(p,li,td,th,blockquote,figcaption,h1,h2,h3,h4,h5,h6,dd,dt)';
                 var css = 'html{font-size:' + scale + '% !important;}';
                 css += textTargets + '{font-size:calc(1em * ' + factor + ') !important;';
-                if (color) css += 'color:' + color + ' !important;';
                 css += '}';
+                if (color) css += 'body,body *{color:' + color + ' !important;}';
                 if (bg) css += 'html,body{background-color:' + bg + ' !important;}';
                 if (high) css += textTargets + '{text-shadow:none !important;} a{text-decoration:underline !important;}';
                 accessibilityStyle = document.createElement('style');
@@ -2477,9 +2477,9 @@ jobs:
                       .put("highContrast", prefs.getBoolean("flutter.webHighContrast", false))
               }
               fun updateAccessibility(identityId: String) {
-                  ids.open(identityId)
+                  if (identityId.isNotEmpty()) ids.open(identityId)
                   val config = accessibilityConfig(identityId)
-                  for (tab in tabs.values) if (tab.identityId == identityId) tab.port?.postMessage(config)
+                  for (tab in tabs.values) if (identityId.isEmpty() || tab.identityId == identityId) tab.port?.postMessage(config)
               }
               fun updateCosmetic(on: Boolean) {
                   cosmetic = on
@@ -5804,7 +5804,7 @@ jobs:
               if (!_integrity.compromised || !_s.strictIntegrity) {
                 await _c.start();
                 await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
-                await GeckoApi.setAccessibility(_c.activeId ?? '').then((_) {}, onError: (Object _) {});
+                await GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {});
               }
               final homeIdentity = _c.activeId;
               if (homeIdentity != null) _homeHistory = GeckoApi.history(homeIdentity);
@@ -5827,8 +5827,7 @@ jobs:
               }
             }
             void _onSettingsChanged() {
-              final id = _c.activeId;
-              if (id != null) unawaited(GeckoApi.setAccessibility(id).then((_) {}, onError: (Object _) {}));
+              unawaited(GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {}));
             }
             void _syncUrl() {
               final t = _c.selected;
