@@ -530,3 +530,21 @@ test('request diagnostics record only presence counts for host request fields', 
   assert.equal(fields.thirdParty, undefined);
   assert.equal(JSON.stringify(fields).includes('private-request-id'), false);
 });
+
+test('isolated GeckoView probe rule and request-contract wiring are valid', () => {
+  const probeRule = engine.createEngine(
+    'BLOCK_REQUEST host=127.0.0.1 path-prefix=/blocked.js types=script'
+  );
+  assert.equal(probeRule.decide('http://127.0.0.1/blocked.js', 'script').action, 'block');
+  assert.equal(probeRule.decide('http://127.0.0.1/allowed.js', 'script').action, 'allow');
+
+  const probeRoot = path.join(__dirname, '..', 'geckoview-probe-extension');
+  const manifest = JSON.parse(fs.readFileSync(path.join(probeRoot, 'manifest.json'), 'utf8'));
+  const scripts = manifest.background.scripts;
+  assert.ok(scripts.indexOf('src/leafshield-request-contract.js') >= 0);
+  assert.ok(scripts.indexOf('src/leafshield-request-contract.js') <
+    scripts.indexOf('src/ghostleaf-filter-runtime.js'));
+  const background = fs.readFileSync(path.join(probeRoot, 'background.js'), 'utf8');
+  assert.match(background, /requestContract:\\s*globalThis\\.LeafShieldRequestContract/);
+  assert.equal(manifest.version, '0.2.0');
+});
