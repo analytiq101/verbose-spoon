@@ -18,7 +18,7 @@ on:
   schedule:
     - cron: '30 3 * * 1'
   push:
-    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217]
+    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217, ghostleaf-reading-list-20261217]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -6554,6 +6554,7 @@ jobs:
                 ('newTab', Icons.add_box_outlined, 'New tab'),
                 ('bookmark', Icons.bookmark_add_outlined, 'Bookmark this page'),
                 ('saveLater', Icons.bookmark_added_outlined, 'Save to reading list'),
+                ('readingList', Icons.bookmark_added_outlined, 'Open reading list'),
                 ('history', Icons.history, 'History'),
                 ('downloads', Icons.download_outlined, 'Downloads and vault'),
                 ('passwords', Icons.key_outlined, 'Password vault'),
