@@ -1,5 +1,5 @@
 /*
- * LeafShield Normalized Request Contract — 1.0.0
+ * LeafShield Normalized Request Contract — 1.1.0
  * Browser-independent input normalization. No browser globals or network access.
  * Unknown host context stays unknown; this module never guesses registrable domains.
  */
@@ -68,5 +68,5 @@
     });
   }
 
-  return Object.freeze({ VERSION: '1.0.0', normalize });
+  return Object.freeze({ VERSION: '1.1.0', normalize });
 });
