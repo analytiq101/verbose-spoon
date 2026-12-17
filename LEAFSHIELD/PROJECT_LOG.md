@@ -777,3 +777,8 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 - Corrected the initializer in canonical and GeckoView-packaged engine modules. The test failures were integration regressions from this refactor, not rule matching failures; a fresh core run is required before declaring the fix verified.
 - Expanded field-presence diagnostics and their regression test are included in the pending rerun.
 - MiniBrowser Activity and existing build workflow remain unchanged.
+
+
+### CI scheduling note — 2026-12-17
+- GeckoView Host Compile run #33, ID `49945554732`, started after the packaged compiler initialization fix and is compiling the current branch.
+- Core Tests run #127, ID `49945554822`, was cancelled by the rapid sequence of subsequent source commits under the workflow's cancel-in-progress concurrency policy. A fresh isolated core run is needed after the branch settles.
