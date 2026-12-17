@@ -488,7 +488,7 @@ class GeckoPlatformView(
             var pullCandidate = false
             var pullArmed = false
             val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
-            val refreshDistance = 96f * ctx.resources.displayMetrics.density
+            val refreshDistance = 160f * ctx.resources.displayMetrics.density
             view.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -506,7 +506,7 @@ class GeckoPlatformView(
                             if (dy < 0f || kotlin.math.abs(dx) > kotlin.math.abs(dy) * 0.8f) {
                                 pullCandidate = false
                                 pullArmed = false
-                            } else if (dy > touchSlop * 2.0f && dy > kotlin.math.abs(dx) * 1.35f &&
+                            } else if (dy > touchSlop * 3.0f && dy > kotlin.math.abs(dx) * 1.7f &&
                                 tabs.isAtTop(identityId, tabId)) {
                                 pullIndicator.visibility = View.VISIBLE
                                 pullIndicator.isIndeterminate = false
@@ -5729,6 +5729,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   IntegrityReport _integrity = IntegrityReport.unknown;
   bool _booted = false;
   bool _showHome = true;
+  bool _returnedFromBackground = false;
   Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
   String _shownUrl = '';
   AppSettings get _s => widget.settings;
@@ -5775,8 +5776,18 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused) {
+      _returnedFromBackground = true;
       unawaited(GeckoApi.appState(foreground: false).then((_) {}, onError: (Object _) {}));
     } else if (state == AppLifecycleState.resumed) {
+      if (_returnedFromBackground) {
+        _returnedFromBackground = false;
+        _urlFocus.unfocus();
+        if (mounted) {
+          setState(() => _showHome = true);
+          _shownUrl = '';
+          _urlCtl.clear();
+        }
+      }
       unawaited(() async {
         try {
           await GeckoApi.appState(foreground: true);
@@ -6543,6 +6554,12 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       ),
     );
     if (leave != true || !mounted) return;
+    _urlFocus.unfocus();
+    setState(() {
+      _showHome = true;
+      _shownUrl = '';
+      _urlCtl.clear();
+    });
     try {
       await GeckoApi.appState(foreground: false);
     } catch (_) {
