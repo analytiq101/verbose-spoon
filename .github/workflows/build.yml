@@ -9747,7 +9747,7 @@ jobs:
 
           const source =
             fs.readFileSync('android/app/src/main/assets/ghostleaf/blocked_hosts.js', 'utf8') +
-            '\\n' +
+            '\n' +
             fs.readFileSync('android/app/src/main/assets/ghostleaf/background.js', 'utf8');
           vm.runInNewContext(source, { browser, URL, Set, Object, String, Number, Math, Array, RegExp });
           assert.equal(typeof requestHandler, 'function', 'request filter listener must register');
