@@ -2821,7 +2821,7 @@ jobs:
                       override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
                           if (count(tab.identityId) >= maxTabsPerIdentity) return GeckoResult.fromValue<GeckoSession>(null)
                           val child = TabRecord(UUID.randomUUID().toString(), tab.identityId)
-                          val cs = newSession(i)
+                          val cs = newSession(i, child)
                           wire(child, cs, i)
                           child.session = cs
                           tabs[child.id] = child
