@@ -109,8 +109,8 @@
         let thirdParty;
         try {
           if (thirdPartyResolver) thirdParty = thirdPartyResolver(details);
-          else if (normalized) thirdParty = normalized.thirdParty;
-          else if (typeof details.thirdParty === 'boolean') thirdParty = details.thirdParty;
+          if (typeof thirdParty !== 'boolean' && normalized) thirdParty = normalized.thirdParty;
+          if (typeof thirdParty !== 'boolean' && typeof details.thirdParty === 'boolean') thirdParty = details.thirdParty;
           if (typeof thirdParty !== 'boolean') {
             thirdParty = undefined;
             unknownThirdPartyContext++;
