@@ -5521,6 +5521,11 @@ jobs:
                 notifyListeners();
                 final first = identities.firstWhere((i) => !i.temporary, orElse: () => identities.first);
                 await switchTo(first.id);
+                if (!settings.restoreSession) {
+                  // Keep saved tabs in the identity's tab collection, but do not select/reopen one on startup.
+                  selectedTabId = null;
+                  notifyListeners();
+                }
               } on NativeFailure catch (e) {
                 fatal = e.toString();
                 notifyListeners();
@@ -6106,6 +6111,10 @@ jobs:
             bool get appLock => _p.getBool('appLock') ?? true;
             Future<void> setAppLock(bool v) => _set('appLock', v);
 
+            /// Do not show previously selected tabs on startup unless the user opts in.
+            bool get restoreSession => _p.getBool('restoreSession') ?? false;
+            Future<void> setRestoreSession(bool v) => _set('restoreSession', v);
+
             /// Android FLAG_SECURE. Enabled by default; disabling requires biometric/device authentication.
             bool get screenshotProtection => _p.getBool('screenshotProtection') ?? true;
             Future<void> setScreenshotProtection(bool v) => _set('screenshotProtection', v);
@@ -6374,7 +6383,11 @@ jobs:
               _urlFocus.unfocus();
               final url = SecurityShield.normalizeUserInput(text, engine: _s.searchEngine, searxBase: _s.searxBase);
               if (mounted) setState(() => _showHome = false);
-              await _c.go(url);
+              if (_c.selectedTabId == null) {
+                await _c.newTab(url: url);
+              } else {
+                await _c.go(url);
+              }
               final id = _c.activeId;
               if (id != null) unawaited(GeckoApi.touch(id).then((_) {}, onError: (Object _) {}));
             }
@@ -6389,7 +6402,11 @@ jobs:
             Future<void> _navigateFromHome(String input) async {
               final url = SecurityShield.normalizeUserInput(input, engine: _s.searchEngine, searxBase: _s.searxBase);
               if (mounted) setState(() => _showHome = false);
-              await _c.go(url);
+              if (_c.selectedTabId == null) {
+                await _c.newTab(url: url);
+              } else {
+                await _c.go(url);
+              }
             }
 
             void _focusSearch() {
@@ -6577,14 +6594,20 @@ jobs:
               final id = _c.activeId;
               if (id == null) return;
               final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => BookmarksScreen(identityId: id, title: 'Bookmarks: ${_c.active?.name ?? ''}')));
-              if (url != null) await _c.go(url);
+              if (url != null) {
+                if (mounted) setState(() => _showHome = false);
+                if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+              }
             }
 
             Future<void> _openHistory() async {
               final id = _c.activeId;
               if (id == null) return;
               final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => HistoryScreen(identityId: id, title: 'History: ${_c.active?.name ?? ''}')));
-              if (url != null) await _c.go(url);
+              if (url != null) {
+                if (mounted) setState(() => _showHome = false);
+                if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+              }
             }
 
             Future<bool> _authForVault() async {
@@ -6610,6 +6633,69 @@ jobs:
               await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DownloadsScreen(manager: _downloads)));
             }
 
+            Future<void> _closeOtherTabs(String keepId) async {
+              final identityId = _c.activeId;
+              if (identityId == null) return;
+              final targets = List<TabInfo>.from(_c.tabs.where((tab) => tab.id != keepId));
+              for (final tab in targets) {
+                await GeckoApi.closeTab(identityId, tab.id);
+              }
+              await _c.loadTabs();
+              if (_c.tabs.any((tab) => tab.id == keepId)) await _c.selectTab(keepId);
+              if (mounted) setState(() => _showHome = false);
+            }
+
+            Future<void> _closeAllTabs() async {
+              final identityId = _c.activeId;
+              if (identityId == null) return;
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Close all tabs?'),
+                  content: Text('Close all ${_c.tabs.length} tabs in ${_c.active?.name ?? 'this identity'}? Other identities are not affected.'),
+                  actions: [
+                    TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+                    FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Close all')),
+                  ],
+                ),
+              );
+              if (confirmed != true) return;
+              for (final tab in List<TabInfo>.from(_c.tabs)) {
+                await GeckoApi.closeTab(identityId, tab.id);
+              }
+              await _c.loadTabs();
+              if (mounted) setState(() => _showHome = true);
+            }
+
+            Future<void> _showTabActions(TabInfo tab) async {
+              final choice = await showModalBottomSheet<String>(
+                context: context,
+                backgroundColor: kBar,
+                builder: (ctx) => SafeArea(
+                  child: Column(mainAxisSize: MainAxisSize.min, children: [
+                    ListTile(title: Text(tab.label, maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text(tab.host)),
+                    ListTile(leading: const Icon(Icons.open_in_browser), title: const Text('Switch to tab'), onTap: () => Navigator.pop(ctx, 'select')),
+                    ListTile(leading: Icon(tab.pinned ? Icons.push_pin : Icons.push_pin_outlined), title: Text(tab.pinned ? 'Unpin tab' : 'Pin tab'), onTap: () => Navigator.pop(ctx, 'pin')),
+                    ListTile(leading: const Icon(Icons.tab_unselected), title: const Text('Close other tabs'), onTap: () => Navigator.pop(ctx, 'others')),
+                    ListTile(leading: const Icon(Icons.close), title: const Text('Close tab'), onTap: () => Navigator.pop(ctx, 'close')),
+                  ]),
+                ),
+              );
+              final id = _c.activeId;
+              if (id == null || !mounted) return;
+              if (choice == 'select') {
+                setState(() => _showHome = false);
+                await _c.selectTab(tab.id);
+              } else if (choice == 'pin') {
+                await GeckoApi.pinTab(id, tab.id, !tab.pinned);
+                await _c.loadTabs();
+              } else if (choice == 'others') {
+                await _closeOtherTabs(tab.id);
+              } else if (choice == 'close') {
+                await _c.closeTab(tab.id);
+              }
+            }
+
             Future<void> _showTabs() async {
               await showModalBottomSheet<void>(
                 context: context,
@@ -6617,44 +6703,88 @@ jobs:
                 backgroundColor: kBar,
                 builder: (ctx) => DraggableScrollableSheet(
                   expand: false,
-                  initialChildSize: 0.6,
-                  maxChildSize: 0.95,
+                  initialChildSize: 0.68,
+                  maxChildSize: 0.96,
                   builder: (ctx, scroll) => ListenableBuilder(
                     listenable: _c,
                     builder: (ctx, _) => ListView(controller: scroll, children: [
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 12, 8, 0),
-                        child: Row(children: [
-                          Expanded(child: Text('Tabs · ${_c.active?.name ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
-                          TextButton.icon(
-                            onPressed: () {
+                        padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+                        child: Column(children: [
+                          Row(children: [
+                            Expanded(child: Text('Tabs · ${_c.active?.name ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                            TextButton.icon(
+                              onPressed: () {
+                                Navigator.pop(ctx);
+                                unawaited(_c.newTab());
+                              },
+                              icon: const Icon(Icons.add),
+                              label: const Text('New tab'),
+                            ),
+                          ]),
+                          Row(children: [
+                            TextButton(onPressed: _c.selectedTabId == null || _c.tabs.length < 2 ? null : () => unawaited(_closeOtherTabs(_c.selectedTabId!)), child: const Text('Close others')),
+                            const Spacer(),
+                            TextButton(onPressed: _c.tabs.isEmpty ? null : () {
                               Navigator.pop(ctx);
-                              unawaited(_c.newTab());
-                            },
-                            icon: const Icon(Icons.add),
-                            label: const Text('New tab'),
-                          ),
+                              unawaited(_closeAllTabs());
+                            }, child: const Text('Close all')),
+                          ]),
                         ]),
                       ),
-                      for (final t in _c.tabs)
-                        ListTile(
-                          selected: t.id == _c.selectedTabId,
-                          leading: Icon(ThreatHeuristics.isBankingHost(t.host) ? Icons.account_balance : (t.pinned ? Icons.push_pin : Icons.tab)),
-                          title: Text(t.label, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text(t.host, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          onTap: () {
-                            Navigator.pop(ctx);
-                            if (mounted) setState(() => _showHome = false);
-                            unawaited(_c.selectTab(t.id));
-                          },
-                          trailing: Row(mainAxisSize: MainAxisSize.min, children: [
-                            IconButton(
-                              icon: Icon(t.pinned ? Icons.push_pin : Icons.push_pin_outlined, size: 20),
-                              onPressed: () => _tabAction((i, _) => GeckoApi.pinTab(i, t.id, !t.pinned)).then((_) => _c.loadTabs()),
+                      if (_c.tabs.isEmpty)
+                        const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No open tabs. Create a new tab to start browsing.'))),
+                      GridView.count(
+                        crossAxisCount: 2,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+                        crossAxisSpacing: 10,
+                        mainAxisSpacing: 10,
+                        childAspectRatio: 1.18,
+                        children: [
+                          for (final t in _c.tabs)
+                            Card(
+                              color: t.id == _c.selectedTabId ? const Color(0xFF1D3432) : kCard,
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                onTap: () {
+                                  Navigator.pop(ctx);
+                                  if (mounted) setState(() => _showHome = false);
+                                  unawaited(_c.selectTab(t.id));
+                                },
+                                onLongPress: () {
+                                  Navigator.pop(ctx);
+                                  unawaited(_showTabActions(t));
+                                },
+                                child: Stack(children: [
+                                  Padding(
+                                    padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+                                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                      Icon(ThreatHeuristics.isBankingHost(t.host) ? Icons.account_balance : (t.pinned ? Icons.push_pin : Icons.public), color: kGreen, size: 22),
+                                      const Spacer(),
+                                      Text(t.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                                      const SizedBox(height: 3),
+                                      Text(t.host, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                                    ]),
+                                  ),
+                                  Positioned(
+                                    top: 0,
+                                    right: 0,
+                                    child: IconButton(
+                                      tooltip: 'Close tab',
+                                      visualDensity: VisualDensity.compact,
+                                      icon: const Icon(Icons.close, size: 18),
+                                      onPressed: () => unawaited(_c.closeTab(t.id)),
+                                    ),
+                                  ),
+                                  if (t.loading)
+                                    const Positioned(left: 0, right: 0, bottom: 0, child: LinearProgressIndicator(minHeight: 2)),
+                                ]),
+                              ),
                             ),
-                            IconButton(icon: const Icon(Icons.close), onPressed: () => unawaited(_c.closeTab(t.id))),
-                          ]),
-                        ),
+                        ],
+                      ),
                     ]),
                   ),
                 ),
@@ -8203,6 +8333,13 @@ jobs:
                     _header('Search'),
                     _dropdown<SearchEngine>('Search engine', s.searchEngine,
                         {for (final e in SearchEngine.values) e: e.label}, s.setSearchEngine),
+                    _header('Startup'),
+                    SwitchListTile(
+                      title: const Text('Restore previous browsing session'),
+                      subtitle: const Text('OFF by default: GhostLeaf opens Home. Saved tabs remain in the Tabs screen and can be reopened manually.'),
+                      value: s.restoreSession,
+                      onChanged: s.setRestoreSession,
+                    ),
                     if (s.searchEngine == SearchEngine.searxng)
                       Padding(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
