@@ -341,8 +341,9 @@ jobs:
             try {
               const host = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
               const cfg = tabConfigs.get(tabId) || normalizeTabConfig(null);
-              if (cfg.allow.some((domain) => hostMatches(host, domain))) return false;
+              // A more restrictive explicit block wins over an allow exception.
               if (cfg.block.some((domain) => hostMatches(host, domain))) return true;
+              if (cfg.allow.some((domain) => hostMatches(host, domain))) return false;
               const labels = host.split('.');
               for (let k = 0; k < labels.length - 1; k++) {
                 const ruleHost = labels.slice(k).join('.');
@@ -9981,22 +9982,28 @@ jobs:
           }
 
           configure(7, {
-            categories: { advertising: false, analytics: true, social: true, attribution: true },
+            categories: { advertising: true, analytics: true, social: true, attribution: true },
             allow: ['doubleclick.net'],
             block: ['example.org']
           });
-          assert.equal(blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides category');
+          configure(9, {
+            categories: { advertising: false, analytics: true, social: true, attribution: true },
+            allow: [],
+            block: []
+          });
+          assert.equal(blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides enabled tracker category');
           assert.equal(blocked('https://sub.doubleclick.net/ad.js', 7), false, 'allow exception covers subdomains');
           assert.equal(blocked('https://google-analytics.com/collect', 7), true, 'enabled analytics category remains blocked');
           assert.equal(blocked('https://example.org/page', 7), true, 'block exception forces blocking');
           assert.equal(blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
           assert.equal(blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
-          assert.equal(blocked('https://doubleclick.net/ad.js', 8), true, 'other tabs keep their independent default policy');
+          assert.equal(blocked('https://googlesyndication.com/ad.js', 9), false, 'disabled advertising category is not blocked');
+          assert.equal(blocked('https://googlesyndication.com/ad.js', 8), true, 'another tab retains its independent default policy');
           assert.equal(blocked('http://127.0.0.1/', 7), true, 'local-network protection cannot be bypassed by allow');
           for (const fn of removedListeners) fn(7);
           assert.equal(blocked('https://doubleclick.net/ad.js', 7), true, 'removed tab configuration is discarded');
 
-          console.log('Passed ' + (cases.length + 9) + ' generated request-filter runtime cases.');
+          console.log('Passed ' + (cases.length + 10) + ' generated request-filter runtime cases.');
           NODE
 
       - run: flutter pub get
