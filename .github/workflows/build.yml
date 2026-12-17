@@ -3780,7 +3780,7 @@ jobs:
           class GhostLeafApp extends StatelessWidget {
             const GhostLeafApp({super.key, required this.settings});
             final AppSettings settings;
-            Color _accent() => const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][settings.accentColor.clamp(0, 2)];
+            Color _accent() => const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][settings.accentColor.clamp(0, 2).toInt()];
             @override
             Widget build(BuildContext context) {
               return AnimatedBuilder(
@@ -6889,7 +6889,7 @@ jobs:
             @override
             Widget build(BuildContext context) {
               final dark = Theme.of(context).brightness == Brightness.dark;
-              final accent = const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][_s.accentColor.clamp(0, 2)];
+              final accent = const [Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6)][_s.accentColor.clamp(0, 2).toInt()];
               kBar = dark ? const Color(0xFF111827) : const Color(0xFFE8EDF2);
               kCard = dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF);
               kGreen = accent;
@@ -7106,7 +7106,7 @@ jobs:
                   if (t != null && t.blocked > 0)
                     Padding(
                       padding: const EdgeInsets.only(left: 4),
-                      child: Tooltip(message: '${t.blocked} trackers blocked', child: Chip(avatar: const Icon(Icons.shield, size: 14, color: kGreen), label: Text('${t.blocked}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero)),
+                      child: Tooltip(message: '${t.blocked} trackers blocked', child: Chip(avatar: Icon(Icons.shield, size: 14, color: kGreen), label: Text('${t.blocked}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero)),
                     ),
                   IconButton(icon: const Icon(Icons.local_fire_department, color: Color(0xFFEF4444), size: 22), tooltip: 'Quick panic', onPressed: _quickPanic),
                 ]),
@@ -7793,7 +7793,7 @@ jobs:
                   ListTile(leading: const Icon(Icons.delete_forever, color: Colors.redAccent), title: const Text('Erase everything'), subtitle: const Text('Requires typing a confirmation phrase'), onTap: _wipeAll),
                   const Divider(),
                   ListTile(
-                    leading: const Icon(Icons.verified_user, color: kGreen),
+                    leading: Icon(Icons.verified_user, color: kGreen),
                     title: const Text('Run isolation tests'),
                     subtitle: const Text('Creates throwaway identities and checks that they cannot reach each other'),
                     trailing: _testing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : null,
