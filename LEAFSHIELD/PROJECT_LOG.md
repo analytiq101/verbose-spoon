@@ -713,3 +713,11 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 
 ### Next checkpoint
 - Run core tests and host compile; then continue reviewing core rule semantics, storage, and runtime safety before considering production integration.
+
+
+## 2026-12-17 — Normalized request contract version 1.1
+
+- Bumped the normalized request-contract module from 1.0.0 to 1.1.0 because the independently preserved `originUrl` field is an additive public record field.
+- Updated canonical and GeckoView-packaged copies, architecture contract version, and a version regression test.
+- The preceding core run #101 verified 32 tests before this version-only change; the new run is pending.
+- No host API behavior, filtering policy, MiniBrowser Activity, or existing MiniBrowser workflow changed.
