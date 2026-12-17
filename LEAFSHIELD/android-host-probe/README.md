@@ -26,3 +26,8 @@ The pass condition requires the blocked script request not to reach the local se
 - A compile-only workflow cannot produce a runtime result. The app must eventually be installed and run on an Android device.
 - The test rule is isolated from the production extension package and must never be copied into a production build.
 - Do not claim LeafShield protection is active until the device probe passes.
+
+
+### Probe 0.3.0 result protocol
+
+The page reports only stable tokens to the local server: `cancelled`, `loaded`, or `error`. The visible PASS requires the blocked script's error event, the server never receiving `/blocked.js`, the allowed script's load event, and the server receiving `/allowed.js`. This avoids treating an arbitrary script error as proof of cancellation.
