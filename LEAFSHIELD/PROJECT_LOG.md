@@ -905,3 +905,14 @@ This is a passing Node.js unit/baseline test suite using mocked browser APIs. It
 2. Review any FAIL/INCOMPLETE result and correct the GeckoView host integration.
 3. Expand the first-party rule corpus with documented sources, regression tests, and compatibility exceptions.
 4. Perform broader real-site validation before declaring a production release.
+
+
+## 2026-12-17 — Full production-runtime rule dispatch regression
+
+### Change
+- Extended `LEAFSHIELD/tests/default-rules.test.js` to instantiate the actual production runtime with its real engine, storage adapter, GeckoView WebRequest adapter, YouTube guard, cosmetic adapter, and request contract.
+- The test starts the runtime with the owned starter pack, verifies persistence and listener installation, dispatches a matching script request and expects `{ cancel: true }`, dispatches a nonmatching control request and expects allow, then verifies clean listener disposal.
+
+### Verification
+- Core Tests workflow #152: SUCCESS — 43 tests passed, 0 failed.
+- This verifies the composed runtime in a simulated WebExtension host. It does not replace the physical GeckoView device probe.
