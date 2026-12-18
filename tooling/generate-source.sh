@@ -2144,6 +2144,21 @@ internal object GhostleafNetworkPolicy {
         val baseLabel = labels[(labels.size - 2).coerceAtLeast(0)]
         val tld = labels.last()
         val reasons = mutableListOf<String>()
+        // A brand in a label to the left of the registrable-looking base is a common
+        // deceptive-host pattern (for example, paypal.com.attacker.example).
+        val brandInSubdomain = labels.dropLast(2).firstOrNull { part ->
+            brands.any { brand -> part.contains(brand) }
+        }
+        if (brandInSubdomain != null) {
+            reasons.add("A known brand name appears in a subdomain of an unrelated website.")
+        }
+        // Also catch brand tokens combined with extra words in the base label.
+        val embeddedBrand = brands.firstOrNull { brand ->
+            baseLabel != brand && baseLabel.split("-").contains(brand)
+        }
+        if (embeddedBrand != null) {
+            reasons.add("The domain combines a known brand name with additional words.")
+        }
         if (labels.any { it.startsWith("xn--") }) reasons.add("The address contains an internationalised domain label that may imitate another site.")
         fun normalizeLookalike(value: String) = value.replace("0", "o").replace("1", "l")
             .replace("3", "e").replace("5", "s").replace("rn", "m").replace("vv", "w")
