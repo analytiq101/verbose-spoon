@@ -467,6 +467,18 @@ class GeckoPlatformView(
         isIndeterminate = false
         alpha = 0.95f
     }
+    private val pullGlyph = android.widget.TextView(ctx).apply {
+        text = "↓"
+        textSize = 26f
+        gravity = android.view.Gravity.CENTER
+        setTextColor(android.graphics.Color.rgb(94, 234, 212))
+        background = android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            setColor(android.graphics.Color.rgb(20, 26, 28))
+        }
+        elevation = 8f * ctx.resources.displayMetrics.density
+        visibility = View.GONE
+    }
     private val identityId = (args?.get("identityId") as? String) ?: ""
     private val tabId = (args?.get("tabId") as? String) ?: ""
     init {
@@ -478,6 +490,13 @@ class GeckoPlatformView(
         root.addView(pullIndicator, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 4).apply {
             gravity = android.view.Gravity.TOP
         })
+        root.addView(pullGlyph, FrameLayout.LayoutParams(
+            (48f * ctx.resources.displayMetrics.density).toInt(),
+            (48f * ctx.resources.displayMetrics.density).toInt(),
+        ).apply {
+            gravity = android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL
+            topMargin = (12f * ctx.resources.displayMetrics.density).toInt()
+        })
         CrashDiagnostics.record("geckoview_view_attach_begin")
         try {
             val s = tabs.activate(identityId, tabId)
@@ -488,7 +507,7 @@ class GeckoPlatformView(
             var pullCandidate = false
             var pullArmed = false
             val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
-            val refreshDistance = 160f * ctx.resources.displayMetrics.density
+            val refreshDistance = 185f * ctx.resources.displayMetrics.density
             view.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -506,11 +525,14 @@ class GeckoPlatformView(
                             if (dy < 0f || kotlin.math.abs(dx) > kotlin.math.abs(dy) * 0.8f) {
                                 pullCandidate = false
                                 pullArmed = false
-                            } else if (dy > touchSlop * 3.0f && dy > kotlin.math.abs(dx) * 1.7f &&
+                            } else if (dy > touchSlop * 3.5f && dy > kotlin.math.abs(dx) * 1.7f &&
                                 tabs.isAtTop(identityId, tabId)) {
                                 pullIndicator.visibility = View.VISIBLE
                                 pullIndicator.isIndeterminate = false
                                 pullIndicator.progress = ((dy / refreshDistance) * 100f).toInt().coerceIn(0, 100)
+                                pullGlyph.visibility = View.VISIBLE
+                                pullGlyph.text = "↓"
+                                pullGlyph.rotation = ((dy / refreshDistance) * 180f).coerceIn(0f, 180f)
                                 pullArmed = dy >= refreshDistance
                             } else if (!tabs.isAtTop(identityId, tabId)) {
                                 pullCandidate = false
@@ -524,16 +546,22 @@ class GeckoPlatformView(
                             tabs.isAtTop(identityId, tabId)) {
                             pullIndicator.visibility = View.VISIBLE
                             pullIndicator.isIndeterminate = true
+                            pullGlyph.visibility = View.VISIBLE
+                            pullGlyph.text = "↻"
+                            pullGlyph.rotation = 0f
                             tabs.reload(identityId, tabId)
                             pullIndicator.postDelayed({
                                 pullIndicator.isIndeterminate = false
                                 pullIndicator.progress = 0
                                 pullIndicator.visibility = View.GONE
+                                pullGlyph.visibility = View.GONE
                             }, 1400)
                         } else {
                             pullIndicator.isIndeterminate = false
                             pullIndicator.progress = 0
                             pullIndicator.visibility = View.GONE
+                            pullGlyph.visibility = View.GONE
+                            pullGlyph.rotation = 0f
                         }
                         pullCandidate = false
                         pullArmed = false
@@ -542,6 +570,8 @@ class GeckoPlatformView(
                         pullIndicator.isIndeterminate = false
                         pullIndicator.progress = 0
                         pullIndicator.visibility = View.GONE
+                        pullGlyph.visibility = View.GONE
+                        pullGlyph.rotation = 0f
                         pullCandidate = false
                         pullArmed = false
                     }
