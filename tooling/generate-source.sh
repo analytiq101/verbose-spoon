@@ -9207,5 +9207,12 @@ class NetworkAddressPolicyTest {
         assertTrue(GhostleafNetworkPolicy.phishingReasons("xn--pypal-4ve.com").isNotEmpty())
         assertTrue(GhostleafNetworkPolicy.phishingReasons("example.com").isEmpty())
     }
+    @Test fun detectsBrandNamesHiddenInDeceptiveSubdomainsAndBaseLabels() {
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypal.com.attacker.example").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("hdfcbank.com.evil.in").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypal-shop.example").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("login.paypal.com").isEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("secure.hdfcbank.com").isEmpty())
+    }
 }
 GHOSTLEAF_EOF
