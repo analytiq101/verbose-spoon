@@ -68,6 +68,56 @@ empty_callbacks = re.findall(
 )
 check("no syntactically empty UI callbacks", not empty_callbacks)
 
+
+# Verify that high-value browser controls reach their real application actions.
+bookmark_start = source.index("Future<void> _bookmarkThis()")
+bookmark_end = source.index("Future<void> _openBookmarks(", bookmark_start)
+bookmark_body = source[bookmark_start:bookmark_end]
+check("bookmark action validates the active tab and persists through GeckoView",
+      "if (id == null || t == null || t.url.isEmpty) return;" in bookmark_body
+      and "GeckoApi.addBookmark(id, t.url, t.title)" in bookmark_body)
+
+bookmarks_start = source.index("Future<void> _openBookmarks()")
+bookmarks_end = source.index("Future<void> _saveForLater(", bookmarks_start)
+bookmarks_body = source[bookmarks_start:bookmarks_end]
+check("bookmark selection navigates in the current or a new tab",
+      "BookmarksScreen(identityId: id" in bookmarks_body
+      and "if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);" in bookmarks_body)
+
+submit_start = source.index("Future<void> _submit(String text)")
+submit_end = source.index("Future<void> _home()", submit_start)
+submit_body = source[submit_start:submit_end]
+check("address/search submission normalizes input and navigates",
+      "SecurityShield.normalizeUserInput(text" in submit_body
+      and "await _c.navigateFromHome(url);" in submit_body)
+
+tabs_start = source.index("Future<void> _showTabs()")
+tabs_end = source.index("Future<void> _menu(", tabs_start)
+tabs_body = source[tabs_start:tabs_end]
+check("tab sheet wires create, select and close actions",
+      "unawaited(_c.newTab())" in tabs_body
+      and "unawaited(_c.selectTab(t.id))" in tabs_body
+      and "unawaited(_c.closeTab(t.id))" in tabs_body)
+check("tab sheet wires close-others and close-all actions",
+      "_closeOtherTabs(_c.selectedTabId!)" in tabs_body
+      and "unawaited(_closeAllTabs())" in tabs_body)
+check("tab long-press menu wires switch, pin, close-others and close",
+      "if (choice == 'select')" in source
+      and "await GeckoApi.pinTab(id, tab.id, !tab.pinned);" in source
+      and "await _closeOtherTabs(tab.id);" in source
+      and "await _c.closeTab(tab.id);" in source)
+
+home_start = source.index("Widget _homeDashboard(") if "Widget _homeDashboard(" in source else -1
+check("home dashboard exposes the bookmark library action",
+      home_start >= 0 and "onTap: _openBookmarks" in source[home_start:])
+
+exit_start = source.index("Future<void> _exitApp()")
+exit_end = source.index("\\n  @override", exit_start)
+exit_body = source[exit_start:exit_end] if exit_end > exit_start else ""
+check("Exit saves app foreground state before closing Android activity",
+      "GeckoApi.appState(foreground: false)" in exit_body
+      and "SystemNavigator.pop()" in exit_body)
+
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
     print(("PASS" if passed else "FAIL") + ": " + name)
