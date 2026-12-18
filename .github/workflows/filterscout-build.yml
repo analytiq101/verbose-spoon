@@ -26,7 +26,27 @@ jobs:
           sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
           # Pin dependencies to releases that support compileSdk 36.
           sed -i 's/composeBom = "2026.12.00"/composeBom = "2025.12.00"/' gradle/libs.versions.toml
+          sed -i 's/coreKtx = "1.18.0"/coreKtx = "1.17.0"/' gradle/libs.versions.toml
+          sed -i 's/lifecycle = "2.10.0"/lifecycle = "2.10.0"/' gradle/libs.versions.toml
+          sed -i 's/activityCompose = "1.13.0"/activityCompose = "1.12.2"/' gradle/libs.versions.toml
           sed -i 's/okhttp = "5.5.1"/okhttp = "4.12.0"/' gradle/libs.versions.toml
+          # Prevent transitive AndroidX upgrades from silently selecting API-37-only artifacts.
+          cat >> app/build.gradle.kts <<'EOF'
+
+          configurations.configureEach {
+              resolutionStrategy.force(
+                  "androidx.core:core:1.17.0",
+                  "androidx.core:core-ktx:1.17.0",
+                  "androidx.lifecycle:lifecycle-runtime:2.10.0",
+                  "androidx.lifecycle:lifecycle-runtime-ktx:2.10.0",
+                  "androidx.lifecycle:lifecycle-runtime-compose:2.10.0",
+                  "androidx.lifecycle:lifecycle-viewmodel:2.10.0",
+                  "androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0",
+                  "androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0",
+                  "androidx.lifecycle:lifecycle-common:2.10.0"
+              )
+          }
+          EOF
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
