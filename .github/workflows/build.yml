@@ -271,6 +271,8 @@ jobs:
           PYSCAN
       - name: Analyze Dart source
         run: flutter analyze --no-fatal-infos
+      - name: Verify GhostLeaf UI integration contracts
+        run: python3 tooling/verify-ui-contracts.py
       - name: Run Dart tests
         run: flutter test
       - name: Run native Kotlin security-policy tests

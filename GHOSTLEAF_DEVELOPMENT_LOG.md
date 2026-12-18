@@ -92,8 +92,10 @@ The build workflow's push filter still mentions several historical branch names 
 
 ## 6. Outstanding work — based on this audit
 
+The build now runs `tooling/verify-ui-contracts.py` before unit tests. It checks that all 17 More-sheet action IDs have dispatcher cases, all five bottom-navigation items have callbacks, screenshot protection defaults ON and authenticates before disabling, webpage long-press actions are connected, YouTube MENU/MULTIPLE prompt handling remains present, and the nested-scroll refresh guard remains present. These are source integration checks, not substitutes for widget or phone tests.
+
 1. **On-device acceptance of the latest side-by-side APK:** Build #57 is the latest pull-to-refresh build confirmed by the user. Builds #58 and #59 passed CI, but no later phone-test result is recorded here. Confirm the webpage long-press menu on plain page text, links and images, and confirm the additional top-bar Exit shortcut does not obstruct normal use.
-2. **Core UI regression coverage:** add focused widget/integration tests for Home/Search/Bookmarks/Tabs/More, tab operations and bookmark flows. Current tests are unit tests; the workflow does not run Flutter widget tests.
+2. **Core UI regression coverage:** add focused Flutter widget/integration tests for Home/Search/Bookmarks/Tabs/More, tab operations and bookmark flows. The new static contract guard checks source wiring but does not simulate taps or replace widget tests.
 3. **Security update pipeline:** if the original requirement for local threat-check updates at startup remains in scope, implement and test a GhostLeaf-owned update source with signature/rollback/expiry protections. Current code has static heuristics and optional Google Safe Browsing, not a local update pipeline.
 4. **Full real-world browser acceptance:** test common websites and workflows on the target Android phone, including YouTube filters, nested scrolling, navigation/back, tab switching, bookmarks, downloads, authentication and screenshot protection. Automated CI cannot replace this device test.
 
@@ -101,6 +103,7 @@ Do not reopen already-resolved Exit/Back/Home, screenshot-switch, pull-to-refres
 
 ## 7. Next development checkpoint
 
+- Static UI contract guard added to CI in the next grouped workflow update; check its first run result before relying on it.
 - Keep the Build #57 user-confirmed behaviour intact.
 - Keep the YouTube choice-prompt implementation intact.
 - Do not add another duplicate Exit/lifecycle/screenshot implementation.
