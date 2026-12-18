@@ -108,6 +108,38 @@ cat > android/app/src/main/assets/ghostleaf/content.js <<'GHOSTLEAF_EOF'
       (document.head || document.documentElement).appendChild(accessibilityStyle);
     } catch (e) { /* some pages restrict styling */ }
   }
+  // Ignore refresh gestures that begin inside a nested page scroller (for example,
+  // a YouTube description panel). The native pull-to-refresh handler receives
+  // this state over the existing, per-tab native messaging port.
+  function nestedScrollerAt(target) {
+    var el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+    while (el && el !== document.body && el !== document.documentElement) {
+      try {
+        var style = window.getComputedStyle(el);
+        var overflowY = style && style.overflowY;
+        if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+            el.scrollHeight > el.clientHeight + 2) return true;
+      } catch (e) { /* inaccessible element */ }
+      el = el.parentElement;
+    }
+    return false;
+  }
+  function sendNestedTouch(active) {
+    try {
+      if (port) port.postMessage({ cmd: 'nestedTouch', active: active === true });
+    } catch (e) { /* extension may be reconnecting */ }
+  }
+  document.addEventListener('touchstart', function (event) {
+    var target = event.target;
+    if (event.changedTouches && event.changedTouches.length) {
+      var touch = event.changedTouches[0];
+      var hit = document.elementFromPoint(touch.clientX, touch.clientY);
+      if (hit) target = hit;
+    }
+    sendNestedTouch(nestedScrollerAt(target));
+  }, { capture: true, passive: true });
+  document.addEventListener('touchend', function () { sendNestedTouch(false); }, { capture: true, passive: true });
+  document.addEventListener('touchcancel', function () { sendNestedTouch(false); }, { capture: true, passive: true });
   setCosmetic(true);
   function reader() {
     var out = [];
@@ -508,8 +540,8 @@ class GeckoPlatformView(
             var pullArmed = false
             val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
             val density = ctx.resources.displayMetrics.density
-            // Allow the gesture to start anywhere in the web viewport. The page itself
-            // must be at its top scroll boundary; a deliberate downward distance is required.
+            // Allow the gesture to start anywhere in the web viewport when the main page
+            // is at its top. Ignore touches that begin inside a nested page scroller.
             // Refresh is performed only on ACTION_UP, never while the finger is held.
             val refreshDistance = 160f * density
             view.setOnTouchListener { v, event ->
@@ -519,7 +551,8 @@ class GeckoPlatformView(
                         v.requestFocusFromTouch()
                         downX = event.x
                         downY = event.y
-                        pullCandidate = tabs.isAtTop(identityId, tabId)
+                        pullCandidate = tabs.isAtTop(identityId, tabId) &&
+                            !tabs.isTouchingNestedScroller(identityId, tabId)
                         pullArmed = false
                     }
                     MotionEvent.ACTION_MOVE -> {
@@ -530,7 +563,8 @@ class GeckoPlatformView(
                                 pullCandidate = false
                                 pullArmed = false
                             } else if (dy > touchSlop * 3.5f && dy > kotlin.math.abs(dx) * 1.7f &&
-                                tabs.isAtTop(identityId, tabId)) {
+                                tabs.isAtTop(identityId, tabId) &&
+                                !tabs.isTouchingNestedScroller(identityId, tabId)) {
                                 pullIndicator.visibility = View.VISIBLE
                                 pullIndicator.isIndeterminate = false
                                 pullIndicator.progress = ((dy / refreshDistance) * 100f).toInt().coerceIn(0, 100)
@@ -538,7 +572,8 @@ class GeckoPlatformView(
                                 pullGlyph.text = "↓"
                                 pullGlyph.rotation = ((dy / refreshDistance) * 180f).coerceIn(0f, 180f)
                                 pullArmed = dy >= refreshDistance
-                            } else if (!tabs.isAtTop(identityId, tabId)) {
+                            } else if (!tabs.isAtTop(identityId, tabId) ||
+                                tabs.isTouchingNestedScroller(identityId, tabId)) {
                                 pullCandidate = false
                                 pullArmed = false
                             }
@@ -547,7 +582,8 @@ class GeckoPlatformView(
                     MotionEvent.ACTION_UP -> {
                         val dy = event.y - downY
                         if (pullCandidate && pullArmed && dy >= refreshDistance &&
-                            tabs.isAtTop(identityId, tabId)) {
+                            tabs.isAtTop(identityId, tabId) &&
+                            !tabs.isTouchingNestedScroller(identityId, tabId)) {
                             pullIndicator.visibility = View.VISIBLE
                             pullIndicator.isIndeterminate = true
                             pullGlyph.visibility = View.VISIBLE
@@ -2358,6 +2394,8 @@ class TabRecord(val id: String, val identityId: String) {
     var blocked = 0
     var state = ""
     @Volatile var scrollY = 0f
+    /** True while the current finger gesture began inside a nested page scroller. */
+    @Volatile var nestedTouchActive = false
     var historyRow = -1L
     var lastUsed = System.currentTimeMillis()
     var port: WebExtension.Port? = null
@@ -2414,7 +2452,10 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                         if (message is JSONObject) fromPage(tab, message)
                     }
                     override fun onDisconnect(port: WebExtension.Port) {
-                        if (tab.port === port) tab.port = null
+                        if (tab.port === port) {
+                            tab.port = null
+                            tab.nestedTouchActive = false
+                        }
                     }
                 })
                 port.postMessage(JSONObject().put("cmd", "cfg").put("cosmetic", cosmetic).put("filter", filterConfig(tab.identityId)))
@@ -2423,6 +2464,10 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         }, "ghostleaf")
     }
     private fun fromPage(tab: TabRecord, m: JSONObject) {
+        if (m.optString("cmd") == "nestedTouch") {
+            tab.nestedTouchActive = m.optBoolean("active", false)
+            return
+        }
         val rid = m.optString("rid")
         val cb = tab.waiting.remove(rid) ?: return
         cb(jsonToMap(m))
@@ -2815,6 +2860,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     }
     fun isAtTop(identityId: String, tabId: String): Boolean =
         owned(identityId, tabId).scrollY <= 0.5f
+    fun isTouchingNestedScroller(identityId: String, tabId: String): Boolean =
+        owned(identityId, tabId).nestedTouchActive
     /** Native GeckoView long-press menu for links, images and media. */
     private fun showWebContextMenu(
         identityId: String,
