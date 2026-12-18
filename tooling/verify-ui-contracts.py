@@ -45,7 +45,8 @@ auth_start = source.find("Future<void> _setScreenshotProtection")
 auth_end = source.find("\n  @override", auth_start)
 auth_body = source[auth_start:auth_end] if auth_start >= 0 and auth_end > auth_start else ""
 check("disabling screenshot protection authenticates first",
-      re.search(r"GeckoApi\\.authenticate\\([\\\"']Turn off screenshot protection[\\\"']\\)", auth_body) is not None
+      ("GeckoApi.authenticate('Turn off screenshot protection')" in auth_body
+       or 'GeckoApi.authenticate("Turn off screenshot protection")' in auth_body)
       and auth_body.find("GeckoApi.authenticate") < auth_body.find("setScreenshotProtection(enabled)"))
 check("GeckoView webpage long-press callback is connected",
       "override fun onContextMenu(" in source and "showWebContextMenu(tab.identityId, tab.id, element)" in source)
