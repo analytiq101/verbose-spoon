@@ -111,16 +111,30 @@ cat > android/app/src/main/assets/ghostleaf/content.js <<'GHOSTLEAF_EOF'
   // Ignore refresh gestures that begin inside a nested page scroller (for example,
   // a YouTube description panel). The native pull-to-refresh handler receives
   // this state over the existing, per-tab native messaging port.
-  function nestedScrollerAt(target) {
-    var el = target && target.nodeType === 1 ? target : (target && target.parentElement);
-    while (el && el !== document.body && el !== document.documentElement) {
+  function nestedScrollerAt(target, event) {
+    function canScroll(el) {
+      if (!el || el.nodeType !== 1 || el === document.body || el === document.documentElement) return false;
       try {
         var style = window.getComputedStyle(el);
         var overflowY = style && style.overflowY;
-        if ((overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
-            el.scrollHeight > el.clientHeight + 2) return true;
-      } catch (e) { /* inaccessible element */ }
-      el = el.parentElement;
+        return (overflowY === 'auto' || overflowY === 'scroll' || overflowY === 'overlay') &&
+          el.scrollHeight > el.clientHeight + 2;
+      } catch (e) { return false; }
+    }
+    // composedPath also sees scroll containers inside open or closed shadow trees.
+    try {
+      if (event && typeof event.composedPath === 'function') {
+        var path = event.composedPath();
+        for (var i = 0; i < path.length; i++) {
+          if (canScroll(path[i])) return true;
+        }
+      }
+    } catch (e) { /* use the ordinary ancestor walk below */ }
+    var el = target && target.nodeType === 1 ? target : (target && target.parentElement);
+    while (el && el !== document.body && el !== document.documentElement) {
+      if (canScroll(el)) return true;
+      // parentElement stops at a shadow root; continue from its host when present.
+      el = el.parentElement || (el.getRootNode && el.getRootNode().host) || null;
     }
     return false;
   }
@@ -136,7 +150,7 @@ cat > android/app/src/main/assets/ghostleaf/content.js <<'GHOSTLEAF_EOF'
       var hit = document.elementFromPoint(touch.clientX, touch.clientY);
       if (hit) target = hit;
     }
-    sendNestedTouch(nestedScrollerAt(target));
+    sendNestedTouch(nestedScrollerAt(target, event));
   }, { capture: true, passive: true });
   document.addEventListener('touchend', function () { sendNestedTouch(false); }, { capture: true, passive: true });
   document.addEventListener('touchcancel', function () { sendNestedTouch(false); }, { capture: true, passive: true });
