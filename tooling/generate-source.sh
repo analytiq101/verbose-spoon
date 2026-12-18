@@ -6937,6 +6937,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
             padding: const EdgeInsets.only(left: 4),
             child: Tooltip(message: '${t.blocked} trackers blocked', child: Chip(avatar: Icon(Icons.shield, size: 14, color: kGreen), label: Text('${t.blocked}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero)),
           ),
+        IconButton(icon: const Icon(Icons.exit_to_app, size: 21), tooltip: 'Exit GhostLeaf', onPressed: _exitApp),
         IconButton(icon: const Icon(Icons.local_fire_department, color: Color(0xFFEF4444), size: 22), tooltip: 'Quick panic', onPressed: _quickPanic),
       ]),
     );
