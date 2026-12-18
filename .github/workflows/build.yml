@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '30 3 * * 1'
   push:
-    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217, ghostleaf-reading-list-20261217, ghostleaf-two-file-proof-20261218, ghostleaf-pull-refresh-guard-20261218]
+    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217, ghostleaf-reading-list-20261217, ghostleaf-two-file-proof-20261218, ghostleaf-pull-refresh-guard-20261218, ghostleaf-build52-side-by-side-test]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -94,6 +94,26 @@ jobs:
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh
+      - name: Make a side-by-side test package without replacing installed GhostLeaf
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          gradle = Path('android/app/build.gradle.kts')
+          text = gradle.read_text()
+          old = 'applicationId = "com.ghostleaf.ghostleaf"'
+          new = 'applicationId = "com.ghostleaf.ghostleaf.test"'
+          if text.count(old) != 1:
+              raise SystemExit('Expected exactly one GhostLeaf applicationId in generated Gradle file')
+          gradle.write_text(text.replace(old, new))
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          text = manifest.read_text()
+          if text.count('android:label="GhostLeaf"') != 1:
+              raise SystemExit('Expected exactly one GhostLeaf app label')
+          manifest.write_text(text.replace('android:label="GhostLeaf"', 'android:label="GhostLeaf Test"'))
+          print('Side-by-side package ID: com.ghostleaf.ghostleaf.test')
+          PYTEST
       - name: Generate bundled tracker rules from GhostLeaf's own policy
         run: |
           set -euo pipefail
@@ -258,113 +278,3 @@ jobs:
       - name: Collect pre-sign APKs
         run: |
           mkdir -p unsigned
-          for f in build/app/outputs/flutter-apk/app-*-release.apk; do
-            abi="$(basename "$f" | sed 's/^app-\(.*\)-release\.apk$/\1/')"
-            cp "$f" "unsigned/GhostLeaf-${{ steps.ver.outputs.name }}-${abi}.apk"
-          done
-          ls -lh unsigned
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: pre-sign-apks
-          path: unsigned/
-          retention-days: 7
-          if-no-files-found: error
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: debug-symbols
-          path: build/symbols/
-          retention-days: 30
-  sign-release:
-    needs: build
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    environment: release
-    permissions:
-      contents: read
-      id-token: write
-      attestations: write
-    outputs:
-      signed: ${{ steps.sign.outputs.signed }}
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with: { name: pre-sign-apks, path: unsigned }
-      - name: Sign with apksigner
-        id: sign
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-          CERT_VAR: ${{ vars.RELEASE_CERT_SHA256 }}
-        run: |
-          mkdir -p dist
-          if [ -z "$KEYSTORE_BASE64" ]; then
-            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "::error::Refusing to publish a release without the production keystore"; exit 1
-            fi
-            echo "::warning::No keystore: APKs keep Flutter's DEBUG signature (testing only; not for production)"
-            for f in unsigned/*.apk; do cp "$f" "dist/$(basename "${f%.apk}")-DEBUG-SIGNED.apk"; done
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-          else
-            for required in KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-              if [ -z "${!required}" ]; then echo "::error::Missing required signing input: $required"; exit 1; fi
-            done
-            KS="$RUNNER_TEMP/release.jks"; umask 077
-            trap 'rm -f "$KS"' EXIT
-            printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$KS"
-            test -s "$KS" || { echo "::error::Decoded keystore is empty"; exit 1; }
-            BT="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
-            EXPECTED="$(printf '%s' "$CERT_VAR" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
-            if [ -n "$EXPECTED" ] && ! [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ ]]; then
-              echo "::error::RELEASE_CERT_SHA256 must be a 64-character SHA-256 hex digest"; exit 1
-            fi
-            for f in unsigned/*.apk; do
-              out="dist/$(basename "$f")"
-              "$BT/apksigner" sign --ks "$KS" --ks-key-alias "$KEY_ALIAS" \
-                --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEY_PASSWORD --out "$out" "$f"
-              VERIFY_OUTPUT="$("$BT/apksigner" verify --verbose --print-certs "$out")"
-              printf '%s\n' "$VERIFY_OUTPUT"
-              ACTUAL="$(printf '%s\n' "$VERIFY_OUTPUT" | awk -F': ' '/Signer #1 certificate SHA-256 digest:/ {gsub(":", "", $2); print tolower($2); exit}')"
-              if ! [[ "$ACTUAL" =~ ^[0-9a-f]{64}$ ]]; then
-                echo "::error::Could not extract the signed APK certificate SHA-256 digest"; exit 1
-              fi
-              if [ -n "$EXPECTED" ] && [ "$ACTUAL" != "$EXPECTED" ]; then
-                echo "::error::Signing certificate mismatch: configured RELEASE_CERT_SHA256 does not match this APK"; exit 1
-              fi
-            done
-            if [ -z "$EXPECTED" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-              echo "::error::Set the RELEASE_CERT_SHA256 repository variable before publishing a release"; exit 1
-            fi
-            if [ -z "$EXPECTED" ]; then
-              echo "::notice::Tamper detection is not pinned yet. Set RELEASE_CERT_SHA256 to the certificate digest printed above, then rebuild."
-            fi
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          fi
-      - name: Checksums
-        run: cd dist && sha256sum *.apk > SHA256SUMS && cat SHA256SUMS
-      - name: Attest build provenance
-        if: steps.sign.outputs.signed == 'true' && !github.event.repository.private
-        uses: actions/attest-build-provenance@e8998f949152b193b063cb0ec769d69d929409be # v2
-        with: { subject-path: 'dist/*.apk' }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: GhostLeaf-${{ github.run_number }}
-          path: dist/
-          retention-days: 30
-  publish:
-    needs: sign-release
-    if: startsWith(github.ref, 'refs/tags/v') && needs.sign-release.outputs.signed == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
-        with: { name: 'GhostLeaf-${{ github.run_number }}', path: dist }
-      - name: Verify checksums
-        run: cd dist && sha256sum -c SHA256SUMS
-      - uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
-        with:
-          repository: ${{ github.repository }}
-          files: dist/*
-          generate_release_notes: true
