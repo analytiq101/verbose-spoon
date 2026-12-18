@@ -28,7 +28,7 @@ check("More sheet contains the expected core actions",
 bar_start = source.index("Widget _bottomBar(")
 bar_end = source.index("Widget _navItem(", bar_start)
 bar_source = source[bar_start:bar_end]
-nav_items = re.findall(r"_navItem\([^,\n]+,\s*'([^']+)',\s*(?:true|false),\s*(_[A-Za-z0-9]+)", bar_source)
+nav_items = re.findall(r"_navItem\([^,\n]+,\s*'([^']+)',\s*(?:true|false|_[A-Za-z0-9]+),\s*(_[A-Za-z0-9]+)", bar_source)
 nav_labels = [label.split(" ")[0] for label, _ in nav_items]
 nav_callbacks = dict((label.split(" ")[0], callback) for label, callback in nav_items)
 check("bottom navigation has exactly Home/Bookmarks/Search/Tabs/More",
