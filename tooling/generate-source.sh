@@ -154,6 +154,12 @@ cat > android/app/src/main/assets/ghostleaf/content.js <<'GHOSTLEAF_EOF'
   }, { capture: true, passive: true });
   document.addEventListener('touchend', function () { sendNestedTouch(false); }, { capture: true, passive: true });
   document.addEventListener('touchcancel', function () { sendNestedTouch(false); }, { capture: true, passive: true });
+  // Clear the native gesture guard if navigation or backgrounding interrupts a touch.
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') sendNestedTouch(false);
+  }, { capture: true, passive: true });
+  window.addEventListener('pagehide', function () { sendNestedTouch(false); }, { capture: true, passive: true });
+  window.addEventListener('blur', function () { sendNestedTouch(false); }, { capture: true, passive: true });
   setCosmetic(true);
   function reader() {
     var out = [];
