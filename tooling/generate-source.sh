@@ -507,7 +507,12 @@ class GeckoPlatformView(
             var pullCandidate = false
             var pullArmed = false
             val touchSlop = ViewConfiguration.get(ctx).scaledTouchSlop
-            val refreshDistance = 185f * ctx.resources.displayMetrics.density
+            val density = ctx.resources.displayMetrics.density
+            // Only begin pull-to-refresh from the very top edge of the web viewport.
+            // This avoids stealing downward scrolls inside nested page panels (for example,
+            // YouTube's expanded video-description sheet) while the document itself is at top.
+            val refreshStartZone = 72f * density
+            val refreshDistance = 220f * density
             view.setOnTouchListener { v, event ->
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
@@ -515,7 +520,7 @@ class GeckoPlatformView(
                         v.requestFocusFromTouch()
                         downX = event.x
                         downY = event.y
-                        pullCandidate = tabs.isAtTop(identityId, tabId)
+                        pullCandidate = event.y <= refreshStartZone && tabs.isAtTop(identityId, tabId)
                         pullArmed = false
                     }
                     MotionEvent.ACTION_MOVE -> {
