@@ -5013,6 +5013,12 @@ import 'package:flutter/foundation.dart';
 import 'download_manager.dart';
 import 'gecko_api.dart';
 import 'settings_store.dart';
+String? homeNavigationTabId({required String? selectedTabId, required String? startupTabId, required Iterable<String> tabIds}) {
+  final existing = tabIds.toSet();
+  if (selectedTabId != null && existing.contains(selectedTabId)) return selectedTabId;
+  if (startupTabId != null && existing.contains(startupTabId)) return startupTabId;
+  return null;
+}
 class IdentityController extends ChangeNotifier {
   IdentityController({required this.settings, required this.stats, required this.downloads}) {
     _sub = GeckoApi.events.listen(_onEvent, onError: (Object _) {});
@@ -5030,6 +5036,7 @@ class IdentityController extends ChangeNotifier {
   String? activeId;
   List<TabInfo> tabs = const [];
   String? selectedTabId;
+  String? homeTabId;
   bool ready = false;
   String? fatal;
   bool biometric = false;
@@ -5072,6 +5079,9 @@ class IdentityController extends ChangeNotifier {
       final first = identities.firstWhere((i) => !i.temporary, orElse: () => identities.first);
       await switchTo(first.id);
       if (!settings.restoreSession) {
+        // Keep the native selected tab available for the first Home navigation,
+        // but do not select or display it until the user opens a site.
+        homeTabId = selectedTabId;
         selectedTabId = null;
         notifyListeners();
       }
@@ -5092,6 +5102,7 @@ class IdentityController extends ChangeNotifier {
     activeId = id;
     tabs = const [];
     selectedTabId = null;
+    homeTabId = null;
     notifyListeners();
     await refreshIdentities();
     final i = active;
@@ -5127,6 +5138,7 @@ class IdentityController extends ChangeNotifier {
       final t = await GeckoApi.openTab(id, url: url);
       await GeckoApi.selectTab(id, t.id);
       selectedTabId = t.id;
+      homeTabId = null;
       await loadTabs();
     });
   }
@@ -5149,6 +5161,27 @@ class IdentityController extends ChangeNotifier {
     final t = selectedTabId;
     if (id == null || t == null) return;
     await _safe(() => GeckoApi.navigate(id, t, input));
+  }
+  Future<void> navigateFromHome(String input) async {
+    final id = activeId;
+    if (id == null) return;
+    final target = homeNavigationTabId(
+      selectedTabId: selectedTabId,
+      startupTabId: homeTabId,
+      tabIds: tabs.map((tab) => tab.id),
+    );
+    if (target == null) {
+      homeTabId = null;
+      await newTab(url: input);
+      return;
+    }
+    await _safe(() async {
+      await GeckoApi.selectTab(id, target);
+      selectedTabId = target;
+      homeTabId = null;
+      await GeckoApi.navigate(id, target, input);
+      await loadTabs();
+    });
   }
   Future<IdentityInfo?> create({required String name, required bool temporary, required int color, String closePolicy = 'manual', int ttl = 30}) async {
     try {
@@ -5898,11 +5931,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _urlFocus.unfocus();
     final url = SecurityShield.normalizeUserInput(text, engine: _s.searchEngine, searxBase: _s.searxBase);
     if (mounted) setState(() => _showHome = false);
-    if (_c.selectedTabId == null) {
-      await _c.newTab(url: url);
-    } else {
-      await _c.go(url);
-    }
+    await _c.navigateFromHome(url);
     final id = _c.activeId;
     if (id != null) unawaited(GeckoApi.touch(id).then((_) {}, onError: (Object _) {}));
   }
@@ -5919,11 +5948,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   Future<void> _navigateFromHome(String input) async {
     final url = SecurityShield.normalizeUserInput(input, engine: _s.searchEngine, searxBase: _s.searxBase);
     if (mounted) setState(() => _showHome = false);
-    if (_c.selectedTabId == null) {
-      await _c.newTab(url: url);
-    } else {
-      await _c.go(url);
-    }
+    await _c.navigateFromHome(url);
   }
   void _focusSearch() {
     if (mounted) setState(() => _showHome = true);
@@ -8790,6 +8815,25 @@ void main() {
   test('NativeFailure prints its message, or the code when there is none', () {
     expect(const NativeFailure('LOCKED', 'This identity is locked').toString(), 'This identity is locked');
     expect(const NativeFailure('LOCKED', '').toString(), 'LOCKED');
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/home_navigation_test.dart)"
+cat > test/home_navigation_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/services/identity_controller.dart';
+void main() {
+  test('keeps the currently selected tab when one is active', () {
+    expect(homeNavigationTabId(selectedTabId: 'tab-2', startupTabId: 'tab-1', tabIds: ['tab-1', 'tab-2']), 'tab-2');
+  });
+  test('reuses the startup tab when Home is shown with session restore disabled', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: 'tab-1', tabIds: ['tab-1']), 'tab-1');
+  });
+  test('does not reuse a stale startup tab that no longer exists', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: 'old-tab', tabIds: ['new-tab']), isNull);
+  });
+  test('returns no tab when there are no existing tabs', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: null, tabIds: const []), isNull);
   });
 }
 GHOSTLEAF_EOF
