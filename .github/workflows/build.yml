@@ -172,6 +172,25 @@ jobs:
           )
           print('Validated GhostLeaf categories: ' + ', '.join(f'{key}={len(value)}' for key, value in categories.items()))
           PYRULES
+      - name: Verify nested-scroll pull-to-refresh regression guard
+        run: |
+          python3 - <<'PYGUARD'
+          from pathlib import Path
+          source = Path('tooling/generate-source.sh').read_text(encoding='utf-8')
+          checks = {
+              'nested scroller detection': 'function nestedScrollerAt(target, event)' in source,
+              'touch composed path inspection': "event.composedPath()" in source,
+              'shadow-root host traversal': 'el.getRootNode().host' in source,
+              'touchstart passes the original event': 'nestedScrollerAt(target, event)' in source,
+              'native refresh checks nested touch state': 'isTouchingNestedScroller(identityId, tabId)' in source,
+              'refresh only after release': 'MotionEvent.ACTION_UP' in source and 'tabs.reload(identityId, tabId)' in source,
+          }
+          failed = [name for name, passed in checks.items() if not passed]
+          for name, passed in checks.items():
+              print(('PASS' if passed else 'FAIL') + ': ' + name)
+          if failed:
+              raise SystemExit('Nested-scroll refresh regression guard failed: ' + ', '.join(failed))
+          PYGUARD
       - name: Test generated request-filter runtime
         run: |
           set -euo pipefail
