@@ -4,12 +4,14 @@ Last audited: 2026-12-18 (IST)
 Repository: `analytiq101/verbose-spoon`
 Active GhostLeaf source branch: `ghostleaf-build52-side-by-side-test`
 Audited source commit: `58baca61d288b46c26c5bea23711890b0dba554d`
-Latest build: **Build #59**, run `50256214437`
+Latest build: **Build #70**, run `50262606862`
 Build URL: https://github.com/analytiq101/verbose-spoon/actions/runs/50256214437
 
 > This log separates source implementation, automated build verification, and on-device confirmation. A green workflow does not prove that a feature has been tested on a phone.
 
 ## 1. Current checkpoint
+
+Latest source commit verified by Build #70: `8d6cb57ad1ca584a2e8adb1df1a168c999e9f551`. Build #70 completed successfully on 2026-12-18. Its `GhostLeaf-Test-70` artifact contains three debug-signed test APKs (ARM64, ARMv7, x86_64) and SHA-256 checksums. The release-signing job succeeded in producing the test artifact but explicitly reported that no production keystore was configured; these APKs are DEBUG-SIGNED and testing-only.
 
 | Area | Current evidence | Status |
 |---|---|---|
@@ -126,3 +128,43 @@ Next grouped development work: add behavioral UI tests where the production widg
 The Android-side phishing heuristic now flags a known brand embedded in a deceptive left-hand subdomain (for example, a brand-looking label placed before an unrelated registrable-looking host) and brand tokens combined with extra words in the base label. The rule deliberately does not flag ordinary legitimate subdomains such as `login.paypal.com` or `secure.hdfcbank.com`.
 
 Added native unit coverage for deceptive subdomains, brand-plus-extra-word base labels, and those legitimate-subdomain controls. This remains a heuristic signal, not a definitive phishing verdict; it supplements rather than replaces Safe Browsing and user caution. CI must compile and run the Android unit tests before this change is considered verified.
+
+
+## 10. Build #70 verification and checkpoint — 2026-12-18
+
+- Branch: `ghostleaf-build52-side-by-side-test`
+- Source commit: `8d6cb57ad1ca584a2e8adb1df1a168c999e9f551`
+- Workflow run: `50262606862`
+- Build job: `155024766548` — success.
+- Signing/artifact job: `155028116709` — success.
+- Engine-check job: skipped as expected for a push build.
+- Source generation and Android configuration: passed.
+- GhostLeaf-owned tracker-rule validation: passed.
+- Pull-to-refresh regression guard: passed.
+- Generated request-filter runtime tests: passed.
+- Invisible bidi-control scan: passed.
+- Flutter/Dart static analysis: passed.
+- Expanded GhostLeaf UI integration contracts: passed.
+- Dart tests: passed.
+- Native Kotlin security-policy tests, including deceptive-brand-domain cases: passed.
+- Android release-mode split-ABI APK compilation: passed.
+- Artifact upload and SHA-256 checksum generation: passed.
+
+Artifacts:
+- `GhostLeaf-Test-70` — artifact ID `17211752484`, retained through 2027-01-17.
+- `pre-sign-apks` — artifact ID `17211845890`.
+- `debug-symbols` — artifact ID `17211806003`.
+
+APK variants inside `GhostLeaf-Test-70`:
+- `GhostLeaf-Test-2.1.0-arm64-v8a-DEBUG-SIGNED.apk` — 104 MB.
+- `GhostLeaf-Test-2.1.0-armeabi-v7a-DEBUG-SIGNED.apk` — 101 MB.
+- `GhostLeaf-Test-2.1.0-x86_64-DEBUG-SIGNED.apk` — 109 MB.
+
+Signing limitation: the signing job logged that no keystore was configured and retained Flutter's DEBUG signature. This is acceptable for side-by-side testing only. Do not publish these APKs as production releases. Production signing requires a user-controlled release keystore and protected repository secrets, plus certificate pinning before tagged releases.
+
+Device acceptance remains outstanding for the Build #58 webpage long-press menu and Build #59 top-bar Exit shortcut. Do not rewrite previously user-confirmed pull-to-refresh, YouTube choice prompts, Exit/Back/Home lifecycle, or screenshot protection unless a new reproducible defect is reported.
+
+Next work:
+1. Add focused Flutter widget tests for browser UI flows that can be tested without mocking the GeckoView platform surface.
+2. Review a secure GhostLeaf-owned threat-update design (signature verification, rollback protection, expiry, atomic install and fail-closed behavior) before implementation; do not use third-party filter lists.
+3. Keep the branch and working source isolated from LeafShield/main until an explicit, tested reconciliation plan exists.
