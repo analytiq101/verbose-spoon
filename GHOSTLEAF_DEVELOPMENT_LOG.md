@@ -1,0 +1,109 @@
+# GhostLeaf Development Log
+
+Last audited: 2026-12-18 (IST)
+Repository: `analytiq101/verbose-spoon`
+Active GhostLeaf source branch: `ghostleaf-build52-side-by-side-test`
+Audited source commit: `58baca61d288b46c26c5bea23711890b0dba554d`
+Latest build: **Build #59**, run `50256214437`
+Build URL: https://github.com/analytiq101/verbose-spoon/actions/runs/50256214437
+
+> This log separates source implementation, automated build verification, and on-device confirmation. A green workflow does not prove that a feature has been tested on a phone.
+
+## 1. Current checkpoint
+
+| Area | Current evidence | Status |
+|---|---|---|
+| YouTube filter choice prompts | Native GeckoView `ChoicePrompt` handler handles MULTIPLE, MENU and single-choice prompts. User confirmed the original YouTube filter issue is fixed in the Build #48 line. | User-confirmed baseline |
+| Pull-to-refresh | Nested-scroll detection uses composed event paths and Shadow DOM host traversal; native gesture guard is cleared on touch end/cancel, page hide, visibility change and blur. Build #57 was confirmed working by the user. | User-confirmed in #57 |
+| Webpage long-press | GeckoView `onContextMenu` routes to a native menu. Build #58 adds plain-page Copy page address, Share page and Reload page actions in addition to link/image/media actions. | Build-verified; latest on-device confirmation not recorded |
+| Exit / Back / Home | More menu already contained Exit; Home/Back exit handling and return-to-Home-on-resume are present. Build #59 adds a top-bar Exit shortcut. User has clarified these lifecycle/Exit issues were fixed earlier. | Existing feature; do not reopen without a new defect |
+| Screenshot protection | Preference defaults to true; Android applies `FLAG_SECURE`; Settings switch is present; disabling calls native biometric/device authentication first. | Implemented and build-verified; user says this was fixed earlier |
+| Home / navigation | Custom five-item bottom bar: Home, Bookmarks, Search, Tabs and More. Home-first startup is default; session restore is opt-in. | Implemented; no widget-level UI test suite |
+| Tabs / bookmarks | Tab list, new/select/close/pin/close-other/close-all actions and identity-scoped bookmark storage/UI handlers exist. | Implemented in source; no widget-level UI test suite |
+| Other browser tools | Reading list, history, downloads, password vault, reader mode, translate, find-in-page, desktop-site toggle, privacy/security/settings screens exist in source. | Implemented in source; not every action independently device-tested |
+| Tracker protection | GhostLeaf-owned categorized host rules, per-tab configuration, allow/block exceptions, local/private-address blocking and JS runtime regression cases are present. | Automated tests pass |
+| Threat checks | Static local heuristic checks and optional Google Safe Browsing setting exist. No locally maintained threat-feed update-at-startup pipeline was found in this source audit. | Remaining security enhancement if still required |
+| UI test coverage | Four generated Dart unit-test files; no `testWidgets` tests. 124 callback declarations were found and no empty callback bodies were found by the simple static scan. | Coverage gap; static scan is not proof every control works |
+
+## 2. Build #59 verification
+
+Run `50256214437`, commit `58baca61d288b46c26c5bea23711890b0dba554d`.
+
+- Build job: success.
+- Flutter analysis: success.
+- Dart tests: success.
+- Native Kotlin security-policy tests: success.
+- Pull-to-refresh source regression guard: success.
+- Generated request-filter runtime test: success.
+- Split-ABI release APK build: success.
+- APK signing and checksum step: success.
+- Artifact upload: success.
+- Scheduled GeckoView engine check: skipped as expected for a push build.
+
+Artifacts present and not expired:
+- `GhostLeaf-Test-59`
+- `pre-sign-apks`
+- `debug-symbols`
+
+The APK is a side-by-side test package (`com.ghostleaf.ghostleaf.test`), not a replacement for the installed production package.
+
+## 3. Recent build history
+
+| Build | Result | Change / checkpoint |
+|---:|---|---|
+| #48 | Success; user-confirmed baseline | Refresh indicator/tuning; this line includes the original YouTube prompt fix that the user confirmed working. |
+| #49 | Success | Isolated two-file rebuild proof. |
+| #50 | Success | Guarded pull-to-refresh build. |
+| #51 | Success | Fixed pull-to-refresh start area and release behaviour. |
+| #52 | Success | Prevented nested page scrolling from triggering pull-to-refresh. |
+| #53 | Success | Side-by-side test APK so the existing GhostLeaf install is not replaced. |
+| #54 | Success | Restored APK signing and artifact upload. |
+| #55 | Success | Improved nested-scroll detection across Shadow DOM. |
+| #56 | Cancelled | Duplicate regression-guard workflow; not a source failure. |
+| #57 | Success; user-confirmed | Reset stale nested-touch state after interrupted gestures. User reported pull-to-refresh working. |
+| #58 | Success | Added generic webpage actions to native long-press menu. |
+| #59 | Success | Added visible top-bar Exit shortcut; the More-menu Exit already existed. |
+
+## 4. Recorded errors and fixes
+
+| Date / run | Error found | Fix / outcome |
+|---|---|---|
+| 2026-12-17, early YouTube test (run `49958550671`) | Kotlin compile errors in `Tabs.kt`: wrong scope for Activity, unresolved `activity`, and a Context type mismatch in the choice-prompt handler. | Choice prompt handling was moved to use the TabManager Activity; subsequent Build #3 passed. The handler now handles menu, multiple and single-choice prompt types. |
+| Build #8 | Flutter compile errors: dynamic appearance/accent values were used in const widget constructions. | Removed invalid const usage / corrected dynamic palette typing; Build #9 passed. |
+| Build #14 | Kotlin compile error: child tab parameter was missing when creating the Gecko session. | Passed the child tab through session creation; Build #15 passed. |
+| Build #24 | Rule-host validator incorrectly accepted `256.256.256.256` as a DNS host. | Tightened dotted-numeric IPv4 rejection/validation; Build #26 passed. |
+| Build #27 | Generated JavaScript runtime test failed with `SyntaxError: Invalid or unexpected token`. | Corrected the generated source separator; Build #28 passed. |
+| Builds #38–39 | Workflow runs failed during the accessibility changes. The historical job logs are no longer available from the current GitHub job listing, so the precise failure causes cannot be safely reconstructed here. | Later source-generation/build work continued; do not invent a root cause for these two runs. |
+| Builds #42–43 | Flutter analysis reported undefined `Clipboard` and `ClipboardData` in Settings. | Added the Flutter services clipboard import; Build #44 passed. |
+| Build #56 | Workflow was cancelled while a duplicate pull-to-refresh regression-guard commit was pushed. | Follow-up Build #57 passed. This was cancellation, not a product-code failure. |
+
+Earlier successful feature commits also include identity-scoped tracker categories and exceptions, the GhostLeaf-owned rule registry, reading list, desktop-site mode, find-in-page, Home dashboard and five-item navigation, opt-in session restore, authenticated screenshot control, app exit handling, accessibility controls, and diagnostic support. Full commit history is available in GitHub on the active source branch.
+
+## 5. Repository / branch layout
+
+Branches visible during this audit:
+- `ghostleaf-build52-side-by-side-test` — current GhostLeaf source and Build #59 workflow.
+- `ghostleaf-pull-refresh-guard-20261218` — earlier pull-to-refresh checkpoint.
+- `main` — LeafShield / repository automation workflows.
+
+The audited GhostLeaf branch is 250 commits ahead and 9 behind `main` by GitHub's compare endpoint. The branch trees are intentionally different: the GhostLeaf branch contains the single-file source generator and its build workflow; `main` currently contains repository/LeafShield workflows and does not contain the GhostLeaf source generator. **Do not merge, reset, or delete either branch as a routine cleanup.** Reconcile the repository layout deliberately first.
+
+The build workflow's push filter still mentions several historical branch names that were not present in the branch list at audit time. This is a low-risk workflow-maintenance item, not a user-facing browser defect.
+
+## 6. Outstanding work — based on this audit
+
+1. **On-device acceptance of the latest side-by-side APK:** Build #57 is the latest pull-to-refresh build confirmed by the user. Builds #58 and #59 passed CI, but no later phone-test result is recorded here. Confirm the webpage long-press menu on plain page text, links and images, and confirm the additional top-bar Exit shortcut does not obstruct normal use.
+2. **Core UI regression coverage:** add focused widget/integration tests for Home/Search/Bookmarks/Tabs/More, tab operations and bookmark flows. Current tests are unit tests; the workflow does not run Flutter widget tests.
+3. **Security update pipeline:** if the original requirement for local threat-check updates at startup remains in scope, implement and test a GhostLeaf-owned update source with signature/rollback/expiry protections. Current code has static heuristics and optional Google Safe Browsing, not a local update pipeline.
+4. **Full real-world browser acceptance:** test common websites and workflows on the target Android phone, including YouTube filters, nested scrolling, navigation/back, tab switching, bookmarks, downloads, authentication and screenshot protection. Automated CI cannot replace this device test.
+
+Do not reopen already-resolved Exit/Back/Home, screenshot-switch, pull-to-refresh or YouTube issues unless a new reproducible failure is reported.
+
+## 7. Next development checkpoint
+
+- Keep the Build #57 user-confirmed behaviour intact.
+- Keep the YouTube choice-prompt implementation intact.
+- Do not add another duplicate Exit/lifecycle/screenshot implementation.
+- Work from the current GhostLeaf source branch and batch meaningful changes.
+- Record each new error, its exact log evidence, the fix, the resulting commit, build run, test result and user/device confirmation in this file.
+- Do not mark GhostLeaf “complete” solely because CI is green; final acceptance requires the latest APK to be exercised on the user's phone.
