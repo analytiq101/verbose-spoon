@@ -112,7 +112,7 @@ check("home dashboard exposes the bookmark library action",
       home_start >= 0 and "onTap: _openBookmarks" in source[home_start:])
 
 exit_start = source.index("Future<void> _exitApp()")
-exit_end = source.index("\\n  @override", exit_start)
+exit_end = source.index("Widget build(BuildContext context)", exit_start)
 exit_body = source[exit_start:exit_end] if exit_end > exit_start else ""
 check("Exit saves app foreground state before closing Android activity",
       "GeckoApi.appState(foreground: false)" in exit_body
