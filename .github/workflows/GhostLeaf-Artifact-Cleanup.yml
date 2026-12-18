@@ -10,7 +10,9 @@ on:
         options:
           - "1"
           - "2"
-        default: "1"
+        default: "2"
+  schedule:
+    - cron: "0 2 * * 0"
 
 permissions:
   actions: write
@@ -28,7 +30,7 @@ jobs:
       - name: Delete old GhostLeaf APKs and temporary artifacts
         env:
           GH_TOKEN: ${{ github.token }}
-          KEEP_BUILDS: ${{ inputs.keep_latest_builds }}
+          KEEP_BUILDS: ${{ inputs.keep_latest_builds || '2' }}
           REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -46,7 +48,6 @@ jobs:
           deleted_count=0
           deleted_bytes=0
 
-          # Newest APK artifacts are listed first by created_at.
           while IFS=$'\t' read -r artifact_id artifact_name created_at; do
             [[ -z "${artifact_id:-}" ]] && continue
 
