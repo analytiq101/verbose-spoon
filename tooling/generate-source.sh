@@ -2927,11 +2927,29 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 act.startActivity(android.content.Intent.createChooser(send, "Share $label"))
             })
         }
-        if (actions.isEmpty()) return
+        // Keep a useful webpage menu even when the long-pressed point is plain page
+        // content rather than a link, image or media element.
+        val pageUrl = owned(identityId, tabId).url
+            .takeIf { it.startsWith("https://") || it.startsWith("http://") }
+        if (pageUrl != null) {
+            actions.add("Copy page address" to {
+                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("Page address", pageUrl))
+            })
+            actions.add("Share page" to {
+                val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                    type = "text/plain"; putExtra(android.content.Intent.EXTRA_TEXT, pageUrl)
+                }
+                act.startActivity(android.content.Intent.createChooser(send, "Share page"))
+            })
+            actions.add("Reload page" to {
+                owned(identityId, tabId).session?.reload()
+            })
+        }
         val heading = element.title?.takeIf { it.isNotBlank() }
             ?: element.altText?.takeIf { it.isNotBlank() }
             ?: element.linkText?.takeIf { it.isNotBlank() }
-            ?: "Webpage item"
+            ?: "Webpage"
         act.runOnUiThread {
             android.app.AlertDialog.Builder(act)
                 .setTitle(heading.take(100))
