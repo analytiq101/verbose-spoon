@@ -119,3 +119,10 @@ A grouped source-contract update extends the CI guard beyond the bottom bar and 
 These are static source integration checks. They improve regression detection but do not claim real taps or phone behavior have been simulated. The latest long-press implementation (Build #58) still requires phone acceptance for plain-page text, links and images. No Exit/lifecycle or screenshot-protection rewrite is included because those features were already implemented and the user reported them fixed.
 
 Next grouped development work: add behavioral UI tests where the production widgets can be exercised without mocking the GeckoView platform surface; then address the locally maintained, signed threat-update pipeline without importing third-party filter lists. Keep the current YouTube choice-prompt handler and Build #57 pull-to-refresh behavior unchanged.
+
+
+## 9. Native phishing-host heuristic hardening — 2026-12-18
+
+The Android-side phishing heuristic now flags a known brand embedded in a deceptive left-hand subdomain (for example, a brand-looking label placed before an unrelated registrable-looking host) and brand tokens combined with extra words in the base label. The rule deliberately does not flag ordinary legitimate subdomains such as `login.paypal.com` or `secure.hdfcbank.com`.
+
+Added native unit coverage for deceptive subdomains, brand-plus-extra-word base labels, and those legitimate-subdomain controls. This remains a heuristic signal, not a definitive phishing verdict; it supplements rather than replaces Safe Browsing and user caution. CI must compile and run the Android unit tests before this change is considered verified.
