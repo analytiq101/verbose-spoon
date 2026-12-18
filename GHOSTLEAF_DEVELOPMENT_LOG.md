@@ -110,3 +110,12 @@ Do not reopen already-resolved Exit/Back/Home, screenshot-switch, pull-to-refres
 - Work from the current GhostLeaf source branch and batch meaningful changes.
 - Record each new error, its exact log evidence, the fix, the resulting commit, build run, test result and user/device confirmation in this file.
 - Do not mark GhostLeaf “complete” solely because CI is green; final acceptance requires the latest APK to be exercised on the user's phone.
+
+
+## 8. Follow-up UI wiring audit — 2026-12-18
+
+A grouped source-contract update extends the CI guard beyond the bottom bar and More sheet. It now checks that address/search submission normalizes and navigates, bookmark creation reaches the GeckoView persistence API, bookmark selection opens the saved URL in the current or a new tab, tab creation/selection/closing and bulk-close actions are connected, tab long-press actions route to their handlers, the Home library exposes Bookmarks, and Exit updates foreground state before closing the Android activity.
+
+These are static source integration checks. They improve regression detection but do not claim real taps or phone behavior have been simulated. The latest long-press implementation (Build #58) still requires phone acceptance for plain-page text, links and images. No Exit/lifecycle or screenshot-protection rewrite is included because those features were already implemented and the user reported them fixed.
+
+Next grouped development work: add behavioral UI tests where the production widgets can be exercised without mocking the GeckoView platform surface; then address the locally maintained, signed threat-update pipeline without importing third-party filter lists. Keep the current YouTube choice-prompt handler and Build #57 pull-to-refresh behavior unchanged.
