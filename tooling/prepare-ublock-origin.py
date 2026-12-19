@@ -33,6 +33,10 @@ with zipfile.ZipFile(XPI) as archive:
     if manifest.get("version") != EXPECTED_VERSION:
         raise SystemExit(f"Unexpected uBO version: {manifest.get('version')!r}")
 
+    options_ui = manifest.get("options_ui")
+    if not isinstance(options_ui, dict) or options_ui.get("page") != "dashboard.html" or options_ui.get("open_in_tab") is not True:
+        raise SystemExit("Pinned uBO package must expose dashboard.html as an in-tab options page")
+
     # GeckoView does not provide desktop extension UI hooks or these optional APIs.
     manifest.pop("commands", None)
     manifest.pop("sidebar_action", None)

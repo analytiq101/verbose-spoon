@@ -117,6 +117,8 @@ jobs:
           test -s android/app/src/main/assets/ublock/LICENSE.txt
       - name: Register uBlock Origin with GeckoView
         run: python3 tooling/install-ublock-origin.py
+      - name: Add verified uBlock Origin dashboard integration
+        run: python3 tooling/patch-ublock-dashboard.py
       - name: Patch generated settings-store compatibility issues
         run: python3 tooling/patch-generated-settings.py
       - name: Apply Probe and Rules stage integration

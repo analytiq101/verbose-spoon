@@ -338,3 +338,15 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Artifact location: https://github.com/analytiq101/verbose-spoon/actions/runs/50513367042
 - Verified checkpoint: Build #138 green.
 - Next task: Build #139 verifies cancellation retry-stop and Tor DNS error-name handling, then perform target-device testing.
+
+
+## 2026-12-20 — uBlock Origin dashboard integration
+
+- Branch: ghostleaf/security-hardening-audit
+- Starting verified checkpoint: Build #141, commit 4716e68ba4b6bd90c52f086539c101c5b3a9d39c, workflow run 50538424980 (success).
+- Planned files: tooling/patch-ublock-dashboard.py; tooling/prepare-ublock-origin.py; tooling/verify-ui-contracts.py; .github/workflows/build.yml; generated Kotlin/Dart outputs are patched during the workflow.
+- Design: register GeckoView AddonManagerDelegate before bundled extension installation; accept dashboard metadata only from the exact uBlock Origin extension ID after onReady; require moz-extension scheme, identical authority, no credentials/port, and /dashboard.html; allow same-origin extension navigation only; keep ordinary website navigation checks intact; expose dashboard through an identity-scoped native tab method.
+- Settings: replace the misleading unsupported third-party-extension tile with a uBlock Origin dashboard action for managing filter lists and custom rules.
+- Verification: workflow static contracts will check manifest options_ui, extension ID, readiness callback, trusted origin, native bridge, Flutter API and Settings action. Full CI/APK build is intentionally deferred until the grouped patch is committed.
+- Current status: implementation batch prepared; not yet committed or device-tested.
+- Next task: run grouped static validation, commit atomically, then execute one full workflow.
