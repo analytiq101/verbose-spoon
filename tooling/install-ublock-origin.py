@@ -42,6 +42,11 @@ replace_once(
                             "version" to "1.77.4",
                             "message" to "uBlock Origin installed"
                         ))
+                    } else {
+                        ublockInstallStarted = false
+                        EventHub.emit("securityDegraded", mapOf(
+                            "message" to "uBlock Origin installation returned no extension. GhostLeaf's built-in protection remains available."
+                        ))
                     }
                 },
                 { error ->

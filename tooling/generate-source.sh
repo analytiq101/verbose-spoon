@@ -2889,7 +2889,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 }
                 if (!ok) EventHub.emit("blockedNavigation", mapOf(
                     "identityId" to tab.identityId, "tabId" to tab.id, "scheme" to scheme,
-                    "reason" to blockReason, "from" to sourceHost, "to" to targetHost, "url" to request.uri,
+                    "reason" to blockReason, "from" to sourceHost, "to" to targetHost,
                     "redirect" to (request.isRedirect || (domainLock && automaticCrossSite) || blockReason.startsWith("Potential phishing site")),
                 ))
                 return GeckoResult.fromValue(if (ok) AllowOrDeny.ALLOW else AllowOrDeny.DENY)

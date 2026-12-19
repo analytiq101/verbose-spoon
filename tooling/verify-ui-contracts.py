@@ -61,6 +61,31 @@ check("pull-to-refresh nested-scroll protection remains present",
       and "el.getRootNode().host" in source
       and "isTouchingNestedScroller(identityId, tabId)" in source)
 
+# Security hardening contracts: prevent URL-token leakage and preserve strict platform defaults.
+check("blocked-navigation events never expose full URLs or query strings",
+      '"url" to request.uri' not in source and
+      '"from" to sourceHost' in source and '"to" to targetHost' in source)
+check("Android cleartext traffic is disabled",
+      'android:usesCleartextTraffic="false"' in source and
+      'cleartextTrafficPermitted="false"' in source)
+check("network trust is limited to system certificates",
+      '<certificates src="system" />' in source and
+      '<certificates src="user"' not in source)
+check("GeckoView disables remote debugging and about:config",
+      ".remoteDebuggingEnabled(false)" in source and ".aboutConfigEnabled(false)" in source)
+check("GeckoView enforces HTTPS-only and strict TLS baseline",
+      "allowInsecureConnections(GeckoRuntimeSettings.HTTPS_ONLY)" in source and
+      "security.tls.version.min: 3" in source and "security.tls.enable_0rtt_data: false" in source)
+check("web content permission requests default to deny",
+      "else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY" in source and
+      "callback.reject()" in source)
+check("uBlock Origin install handles an empty extension result",
+      "uBlock Origin installation returned no extension" in
+      Path("tooling/install-ublock-origin.py").read_text(encoding="utf-8"))
+check("uBlock Origin remains allowed in private browsing",
+      "setAllowedInPrivateBrowsing(e, true)" in
+      Path("tooling/install-ublock-origin.py").read_text(encoding="utf-8"))
+
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",

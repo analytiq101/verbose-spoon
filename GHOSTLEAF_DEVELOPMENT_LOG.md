@@ -199,3 +199,15 @@ Next work:
   - Settings shows learned rules and an Allow action; an allow exception overrides the learned rule.
 - Verified checkpoint: source changes committed to isolated branch; build queued, not yet passed.
 - Next task: inspect CI logs, fix compile/static issues, then test runtime discovery and blocking without touching the known-good branch.
+
+
+## 2026-12-19 — Full security audit started
+
+- Branch: `ghostleaf/security-hardening-audit`
+- Audit base: `1ae01c7b4d9f1f721d3ca4e9ff39569aaffa8431` (successful Build #124 / run `50498534534`).
+- Scope: generated Android manifest and network-security configuration; GeckoRuntime and GeckoSession policy; native navigation and permission delegates; WebExtension boundaries; uBlock Origin packaging/registration; identity storage and vault; downloads; MethodChannel entry points; workflow/build configuration and regression checks.
+- Confirmed baseline protections: backup and device-transfer exclusions; cleartext disabled; system trust anchors only; strict TLS and HTTPS-only settings; GeckoView remote debugging/about:config disabled; default-deny web permissions; identity-scoped Gecko storage contexts and encrypted identity records; temporary identity data is not persisted.
+- Finding GL-SEC-001 (privacy, medium): blocked-navigation events included the complete request URL, which could expose sensitive query parameters to UI/event consumers. **Fixed in this audit branch:** events now carry scheme, source host, destination host and reason, but not the full URL.
+- Finding GL-SEC-002 (resilience, medium): the uBlock Origin install success callback did not handle a null extension result. **Fixed in this audit branch:** null now clears the in-progress flag and emits a degraded-security event rather than silently leaving installation marked as started.
+- Automated source-contract checks added for the above fixes and the existing Android/Gecko security baseline.
+- Not yet verified: this audit branch has not completed CI or device testing. Further review is still required for DNS rebinding / hostname-to-private-IP resolution, download resource limits and cancellation, encrypted-vault crash consistency and tamper handling, identity lock lifecycle, and WebExtension native-message input validation. Do not claim these areas are closed until code-level review and tests are complete.
