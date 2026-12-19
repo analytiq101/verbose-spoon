@@ -66,3 +66,21 @@ A static source check or successful APK build is not proof of runtime security. 
 ## GL-SEC-006 mitigation test status
 
 The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking request handling. It checks all returned addresses and fails closed for DNS failures or missing API support. The generated runtime test mocks a mixed public/private answer and a DNS failure to verify blocking. This is a mitigation, not yet a proof against DNS rebinding; the Gecko resolver's answer must be confirmed to be the one used by the ensuing connection.
+
+
+## 2026-12-19 — Download staging, socket pinning, and identity cancellation
+
+- Finding GL-SEC-007 (medium, plaintext staging): Gecko-session downloads are first written as plaintext under the app cache before being encrypted into the vault. A failed vault import could leave the plaintext file until a later cleanup, and the startup cleanup previously ignored nested directories and deletion failures.
+- Remediation: failed session imports now delete their staging file in finally; startup uses a separate recursive stale-temp purge that verifies each deletion and fails closed if plaintext cannot be removed. The ordinary cancel-all purge path remains separate.
+- Finding GL-SEC-008 (high, download DNS time-of-check/time-of-use): the normal Dart download path checked DNS in a preflight guard, then allowed HttpClient to resolve the hostname again when opening the socket. A changed DNS answer could therefore differ from the address that was checked.
+- Remediation: the download HttpClient now uses a custom connection factory that resolves the host, rejects the request if any returned address is private/local, and connects the socket directly to the selected checked IP. HTTPS uses SecureSocket with the original hostname for SNI and certificate validation. The download client is explicitly direct; Tor mode already disallows this direct-download path.
+- Finding GL-SEC-009 (medium, locked-identity cancellation): the native download-cancel route required the identity to be unlocked, so cancellation could fail after the identity had been locked. The identity-locked event also did not cancel its active session downloads.
+- Remediation: cancellation now relies on the download registry's token/identity ownership check rather than decrypting/opening the identity; the Dart callback is awaitable, and identity lock cancels that identity's active session downloads.
+- Verification: pending grouped CI build. Socket pinning, TLS behavior, cancellation races, and plaintext cleanup still require target-device tests.
+
+## GL-SEC-006 follow-up — Tor and WebSocket handling
+
+- The DNS guard now covers HTTP, HTTPS, WS, and WSS requests. GhostLeaf's own blocking rules are evaluated before any DNS lookup, avoiding extra DNS queries for hosts already blocked by GhostLeaf rules.
+- Mozilla documents NS_ERROR_UNKNOWN_PROXY_HOST when browser.dns.resolve is used while DNS is delegated through a SOCKS proxy. The guard treats only that specific error as remote SOCKS DNS mode; other DNS errors still fail closed. GhostLeaf Tor mode configures SOCKS remote DNS and disables direct fallback, so the browser does not fall back to local DNS.
+- Residual privacy limitation: uBlock Origin is a separate extension. The order in which independent extensions' blocking listeners run must be verified on-device; a DNS lookup could still occur for a request that uBlock Origin independently blocks. Do not claim this is fully resolved until tested.
+- Residual rebinding limitation: the Gecko DNS guard does not pin Gecko's actual browser socket to the checked address. The normal Dart download path is pinned separately; the main Gecko browsing path still requires real-device rebinding and proxy tests.

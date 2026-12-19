@@ -247,3 +247,16 @@ Next work:
 - Preserved the existing download setting semantics: maxDownloadMiB = 0 means no fixed per-file cap. A positive configured value is enforced against Content-Length and before writing each stream chunk; negative values are rejected.
 - Corrected the download filename regular expressions using Kotlin raw-string regexes to avoid over-escaping.
 - Verification pending the grouped CI build and target-device confirmation. DNS cache/rebinding behavior remains open until device validation.
+
+
+## 2026-12-19 — Build #128 and grouped follow-up
+
+- Branch: ghostleaf/security-hardening-audit
+- Commit: 0f5fb06dfdec75434020615fba700653424404ca
+- Build #128 run: 50509993766 — full success, including sign-release.
+- Automated results: source generation, uBlock packaging/registration, Probe/Rules integration, generated request-filter runtime tests (including mixed public/private DNS and DNS failure), Flutter analysis, UI contracts, Dart tests, native Kotlin security-policy tests, split-ABI release APK build, signing, checksums and artifact upload all passed.
+- Artifact: GhostLeaf-Test-128, ID 17318761939, expires 2027-01-18; SHA-256 archive digest 0c3019ad31160a2b39995c9d5490c4c2c4984aba56a634ce763e871076dd1c95.
+- Follow-up findings GL-SEC-007 to GL-SEC-009 are remediated in the next grouped change: plaintext staging cleanup, download socket IP pinning, and locked-identity cancellation.
+- DNS follow-up: handle Tor's documented remote-SOCKS-DNS error, cover WS/WSS, and evaluate GhostLeaf's own block rules before DNS resolution. Cross-extension uBO ordering and main Gecko socket rebinding remain open device-test items.
+- Verified checkpoint: Build #128 green. Build #127 was automatically cancelled when Build #128 superseded it; no artifact from #127 is a candidate.
+- Next task: run one grouped CI build for the follow-up fixes, then device-test Tor browsing, public websites, YouTube filters, session downloads/cancellation, identity lock, vault import failure and DNS rebinding.

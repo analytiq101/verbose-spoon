@@ -350,12 +350,22 @@ async function isLocalRequestAsync(rawUrl) {
   try {
     const u = new URL(rawUrl);
     if (isLocalRequest(rawUrl)) return true;
-    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
-    const host = u.hostname.toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+    if (!['http:', 'https:', 'ws:', 'wss:'].includes(u.protocol)) return false;
+    const rawHost = u.hostname.toLowerCase().replaceAll('[', '').replaceAll(']', '');
+    const host = rawHost.endsWith('.') ? rawHost.slice(0, -1) : rawHost;
     if (!host || host.indexOf(':') !== -1 || parseIpv4(host)) return isLocalRequest(rawUrl);
     if (!normalizeHost(host)) return true;
     if (!browser.dns || typeof browser.dns.resolve !== 'function') return true;
-    const record = await browser.dns.resolve(host);
+    let record;
+    try {
+      record = await browser.dns.resolve(host);
+    } catch (error) {
+      const reason = String(error && (error.message || error.name || error));
+      // Gecko documents this error when DNS is intentionally delegated to a remote SOCKS proxy.
+      // Tor mode has SOCKS remote DNS enabled and direct fallback disabled.
+      if (reason.indexOf('NS_ERROR_UNKNOWN_PROXY_HOST') !== -1) return false;
+      return true;
+    }
     if (!record || !Array.isArray(record.addresses) || record.addresses.length === 0) return true;
     return record.addresses.some((address) => {
       const value = String(address || '').trim();
@@ -430,10 +440,11 @@ function observeThirdParty(details) {
 }
 browser.webRequest.onBeforeRequest.addListener(
   async (details) => {
-    if (await isLocalRequestAsync(details.url)) return { cancel: true };
     const blocked = isBlockedRequest(details.url, details.tabId);
-    if (!blocked) observeThirdParty(details);
-    return blocked ? { cancel: true } : {};
+    if (blocked) return { cancel: true };
+    if (await isLocalRequestAsync(details.url)) return { cancel: true };
+    observeThirdParty(details);
+    return {};
   },
   { urls: ['<all_urls>'] },
   ['blocking']
@@ -1002,7 +1013,7 @@ class Core(private val act: FragmentActivity) {
                 ids.open(id)
                 downloads.start(id, c.s("token"), (c.argument<Number>("maxBytes") ?: 0L).toLong()); null
             }
-            "downloadCancel" -> Reply.ui(r) { ids.open(id); downloads.cancel(id, c.s("token")); null }
+            "downloadCancel" -> Reply.ui(r) { downloads.cancel(id, c.s("token")); null }
             else -> r.notImplemented()
         }
     }
@@ -2415,6 +2426,16 @@ class MainActivity : FlutterFragmentActivity() {
             }
             "purgeTemp" -> async(result) {
                 tempDir().listFiles()?.forEach { it.delete() }
+                null
+            }
+            "purgeStaleTemp" -> async(result) {
+                val dir = tempDir()
+                val entries = dir.listFiles() ?: throw IOException("Could not inspect temporary download storage")
+                for (entry in entries) {
+                    if (!entry.deleteRecursively() || entry.exists()) {
+                        throw IOException("Could not remove stale plaintext download data")
+                    }
+                }
                 null
             }
             "vaultList" -> async(result) { vault.listJson() }
@@ -4588,7 +4609,7 @@ class DownloadManager extends ChangeNotifier {
       _pump();
     }
   }
-  void Function(String token)? onSessionCancel;
+  Future<void> Function(String token)? onSessionCancel;
   DownloadTask trackSession({required String token, required String identityId, required Uri url, required String fileName, String? mime, int total = -1}) {
     final t = DownloadTask(id: 's$token', url: url, fileName: fileName, mime: mime, risk: RiskAnalyzer.assess(fileName, mime));
     t.sessionToken = token;
@@ -4634,6 +4655,8 @@ class DownloadManager extends ChangeNotifier {
     } catch (e) {
       t.state = DownloadState.failed;
       t.error = e is PlatformException ? (e.message ?? 'Could not store the file') : e.toString();
+    } finally {
+      try { await File(path).delete(); } catch (_) {}
     }
     _changed();
   }
@@ -4647,7 +4670,8 @@ class DownloadManager extends ChangeNotifier {
   void dropIdentity(String identityId) {
     for (final t in List<DownloadTask>.of(tasks)) {
       if (t.identityId == identityId && t.sessionToken != null && t.state == DownloadState.running) {
-        onSessionCancel?.call(t.sessionToken!);
+        final cancelSession = onSessionCancel;
+        if (cancelSession != null) unawaited(cancelSession(t.sessionToken!));
         t.state = DownloadState.canceled;
       }
     }
@@ -4656,7 +4680,7 @@ class DownloadManager extends ChangeNotifier {
   Future<void> cancel(DownloadTask t) async {
     if (t.sessionToken != null) {
       if (t.state == DownloadState.running) {
-        onSessionCancel?.call(t.sessionToken!);
+        await onSessionCancel?.call(t.sessionToken!);
         t.state = DownloadState.canceled;
         _changed();
       }
@@ -4862,9 +4886,46 @@ class DownloadManager extends ChangeNotifier {
     }
     return r;
   }
+  Future<ConnectionTask<Socket>> _pinnedConnectionFactory(
+    Uri uri,
+    String? proxyHost,
+    int? proxyPort,
+  ) async {
+    if (proxyHost != null || proxyPort != null) {
+      throw const SocketException('Proxy downloads are not supported by the pinned direct connection.');
+    }
+    final addresses = await InternetAddress.lookup(uri.host).timeout(const Duration(seconds: 10));
+    if (addresses.isEmpty ||
+        addresses.any((address) => SecurityShield.isPrivateOrLocalHost(address.address))) {
+      throw const SocketException('Blocked: download host resolved to a private/local address.');
+    }
+    final port = uri.hasPort ? uri.port : (uri.scheme.toLowerCase() == 'https' ? 443 : 80);
+    final rawStart = Socket.startConnect(addresses.first, port);
+    if (uri.scheme.toLowerCase() != 'https') return rawStart;
+    var cancelled = false;
+    final upgraded = rawStart.then((task) async {
+      final raw = await task.socket;
+      if (cancelled) {
+        raw.destroy();
+        throw const SocketException('Connection cancelled');
+      }
+      final secure = await SecureSocket.secure(raw, host: uri.host);
+      if (cancelled) {
+        secure.destroy();
+        throw const SocketException('Connection cancelled');
+      }
+      return secure;
+    });
+    return ConnectionTask.fromSocket(upgraded, () {
+      cancelled = true;
+      unawaited(rawStart.then((task) => task.cancel()).catchError((_) {}));
+    });
+  }
   Future<void> _transfer(DownloadTask t) async {
     _tmpDir ??= await NativeBridge.tempDir();
     final client = HttpClient()
+      ..connectionFactory = _pinnedConnectionFactory
+      ..findProxy = (_) => 'DIRECT'
       ..connectionTimeout = const Duration(seconds: 20)
       ..idleTimeout = const Duration(seconds: 15)
       ..autoUncompress = false;
@@ -5462,9 +5523,9 @@ String? homeNavigationTabId({required String? selectedTabId, required String? st
 class IdentityController extends ChangeNotifier {
   IdentityController({required this.settings, required this.stats, required this.downloads}) {
     _sub = GeckoApi.events.listen(_onEvent, onError: (Object _) {});
-    downloads.onSessionCancel = (t) {
+    downloads.onSessionCancel = (t) async {
       final id = _tokenOwner[t];
-      if (id != null) unawaited(_safe(() => GeckoApi.downloadCancel(id, t)));
+      if (id != null) await _safe(() => GeckoApi.downloadCancel(id, t));
     };
   }
   final AppSettings settings;
@@ -5718,8 +5779,10 @@ class IdentityController extends ChangeNotifier {
         }
         break;
       case 'identityLocked':
+        final lockedId = (e['identityId'] ?? '').toString();
+        downloads.dropIdentity(lockedId);
         unawaited(refreshIdentities());
-        if ((e['identityId'] ?? '').toString() == activeId) {
+        if (lockedId == activeId) {
           tabs = const [];
           selectedTabId = null;
           notifyListeners();
@@ -5838,6 +5901,9 @@ class NativeBridge {
   static Future<String> tempDir() async => await _ch.invokeMethod<String>('tempDir') ?? '';
   static Future<void> purgeTemp() async {
     await _ch.invokeMethod<void>('purgeTemp');
+  }
+  static Future<void> purgeStaleTemp() async {
+    await _ch.invokeMethod<void>('purgeStaleTemp');
   }
   static Future<int> availableSpace() async =>
       await _ch.invokeMethod<int>('availableSpace') ?? 0;
@@ -6292,7 +6358,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
   Future<void> _boot() async {
     _integrity = await NativeBridge.integrity(_kExpectedCert);
-    await NativeBridge.purgeTemp();
+    await NativeBridge.purgeStaleTemp();
     if (!_integrity.compromised || !_s.strictIntegrity) {
       await _c.start();
       await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
@@ -9679,7 +9745,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
   Future<void> _boot() async {
     _integrity = await NativeBridge.integrity(_kExpectedCert);
-    await NativeBridge.purgeTemp();
+    await NativeBridge.purgeStaleTemp();
     if (!_integrity.compromised || !_s.strictIntegrity) {
       await _c.start();
       await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
@@ -13067,7 +13133,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   }
   Future<void> _boot() async {
     _integrity = await NativeBridge.integrity(_kExpectedCert);
-    await NativeBridge.purgeTemp();
+    await NativeBridge.purgeStaleTemp();
     if (!_integrity.compromised || !_s.strictIntegrity) {
       await _c.start();
       await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});

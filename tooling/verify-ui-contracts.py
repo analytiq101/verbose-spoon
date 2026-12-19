@@ -123,6 +123,29 @@ check("download cancellation is identity-scoped and closes active streams",
       and "job.input?.close()" in source and "job.output?.close()" in source
       and "active.remove(token, job)" in source)
 
+# Download, staging-file, and DNS lifecycle hardening contracts.
+check("direct download sockets pin the checked DNS address",
+      "client.connectionFactory = _pinnedConnectionFactory" in source
+      and "client.findProxy = (_) => 'DIRECT'" in source
+      and "addresses.any((address) => SecurityShield.isPrivateOrLocalHost(address.address))" in source
+      and "Socket.startConnect(addresses.first, port)" in source
+      and "SecureSocket.secure(raw, host: uri.host)" in source)
+check("startup recursively removes stale plaintext download staging",
+      "purgeStaleTemp" in source and "deleteRecursively()" in source
+      and "await NativeBridge.purgeStaleTemp();" in source
+      and "Could not remove stale plaintext download data" in source)
+check("failed session vault imports remove plaintext staging",
+      "finally {\n      try { await File(path).delete(); } catch (_) {}\n    }" in source[source.index("Future<void> sessionDone"):source.index("void sessionFailed")])
+check("locked identities can cancel their own active session downloads",
+      '"downloadCancel" -> Reply.ui(r) { downloads.cancel(id, c.s("token")); null }' in source
+      and "Future<void> Function(String token)? onSessionCancel" in source
+      and "await onSessionCancel?.call(t.sessionToken!)" in source
+      and "downloads.dropIdentity(lockedId)" in source)
+check("DNS guard handles websocket requests and remote SOCKS DNS",
+      "['http:', 'https:', 'ws:', 'wss:']" in source
+      and "NS_ERROR_UNKNOWN_PROXY_HOST" in source
+      and "const blocked = isBlockedRequest(details.url, details.tabId)" in source)
+
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",

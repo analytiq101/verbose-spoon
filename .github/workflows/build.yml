@@ -240,9 +240,12 @@ jobs:
             runtime: { onMessage: { addListener(handler) { messageHandler = handler; } } },
             tabs: { onRemoved: { addListener(handler) { removedListeners.push(handler); } } },
             dns: {
+              calls: [],
               async resolve(host) {
+                this.calls.push(host);
                 if (host === 'private-rebind.example') return { addresses: ['127.0.0.1', '93.184.216.34'] };
                 if (host === 'dns-failure.example') throw new Error('DNS lookup failed');
+                if (host === 'dns-proxy.example') throw new Error('NS_ERROR_UNKNOWN_PROXY_HOST');
                 return { addresses: ['93.184.216.34'] };
               }
             },
@@ -268,8 +271,12 @@ jobs:
               ['https://notdoubleclick.net/ads.js', false, 'suffix-boundary protection'],
               ['https://doubleclick.net.evil.example/ads.js', false, 'lookalike suffix must not match'],
               ['https://example.com/page', false, 'ordinary public site'],
+              ['https://example.com./page', false, 'public trailing-dot hostname'],
               ['https://private-rebind.example/', true, 'DNS answer containing a private address'],
+              ['wss://private-rebind.example/socket', true, 'WebSocket DNS answer containing a private address'],
+              ['wss://example.com/socket', false, 'public WebSocket hostname'],
               ['https://dns-failure.example/', true, 'DNS failure is blocked closed'],
+              ['https://dns-proxy.example/', false, 'remote SOCKS DNS does not trigger local DNS resolution'],
               ['http://127.0.0.1/admin', true, 'IPv4 loopback'],
               ['http://10.0.0.8/private', true, 'private IPv4 network'],
               ['http://8.8.8.8/', false, 'public IPv4 address']
@@ -294,7 +301,9 @@ jobs:
             assert.equal(await blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides enabled tracker category');
             assert.equal(await blocked('https://sub.doubleclick.net/ad.js', 7), false, 'allow exception covers subdomains');
             assert.equal(await blocked('https://google-analytics.com/collect', 7), true, 'enabled analytics category remains blocked');
+            const dnsCallsBeforeBlockedHost = browser.dns.calls.length;
             assert.equal(await blocked('https://example.org/page', 7), true, 'block exception forces blocking');
+            assert.equal(browser.dns.calls.length, dnsCallsBeforeBlockedHost, 'GhostLeaf-blocked host is canceled before DNS lookup');
             assert.equal(await blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
             assert.equal(await blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
             assert.equal(await blocked('https://manual.example/path', 7), true, 'enabled custom-list rule blocks');
