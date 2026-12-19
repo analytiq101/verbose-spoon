@@ -261,7 +261,10 @@ function normalizeTabConfig(input) {
     categories: Object.fromEntries(categoryNames.map((key) => [key, categories[key] !== false])),
     allow: Array.isArray(cfg.allow) ? cfg.allow.map(normalizeHost).filter(Boolean) : [],
     block: Array.isArray(cfg.block) ? cfg.block.map(normalizeHost).filter(Boolean) : [],
-    learned: Array.isArray(cfg.learned) ? cfg.learned.map(normalizeHost).filter(Boolean) : []
+    learned: Array.isArray(cfg.learned) ? cfg.learned.map(normalizeHost).filter(Boolean) : [],
+    customRules: Array.isArray(cfg.customRules) ? cfg.customRules
+      .filter((rule) => rule && typeof rule === 'object' && normalizeHost(rule.host))
+      .map((rule) => ({ host: normalizeHost(rule.host), enabled: rule.enabled !== false })) : []
   };
 }
 browser.runtime.onMessage.addListener((message, sender) => {
@@ -283,6 +286,7 @@ function isBlockedRequest(rawUrl, tabId) {
     if (cfg.block.some((domain) => hostMatches(host, domain))) return true;
     if (cfg.allow.some((domain) => hostMatches(host, domain))) return false;
     if (cfg.learned.some((domain) => hostMatches(host, domain))) return true;
+    if (cfg.customRules.some((rule) => rule.enabled && hostMatches(host, rule.host))) return true;
     const labels = host.split('.');
     for (let k = 0; k < labels.length - 1; k++) {
       const ruleHost = labels.slice(k).join('.');
@@ -2633,13 +2637,21 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 val learned = config.optJSONArray("learned") ?: JSONArray()
                 var alreadyPresent = false
                 for (i in 0 until learned.length()) if (learned.optString(i) == target) alreadyPresent = true
-                if (!alreadyPresent) {
-                    learned.put(target)
-                    config.put("learned", learned)
-                    appPrefs.edit().putString(configKey, config.toString()).apply()
-                } else {
-                    activated = false
+                if (!alreadyPresent) learned.put(target)
+                val customRules = config.optJSONArray("customRules") ?: JSONArray()
+                var customIndex = -1
+                for (i in 0 until customRules.length()) {
+                    if (customRules.optJSONObject(i)?.optString("host") == target) customIndex = i
                 }
+                if (customIndex < 0) {
+                    customRules.put(JSONObject()
+                        .put("host", target)
+                        .put("enabled", true)
+                        .put("source", "probe")
+                        .put("updatedAt", System.currentTimeMillis()))
+                }
+                config.put("learned", learned).put("customRules", customRules)
+                appPrefs.edit().putString(configKey, config.toString()).apply()
             }
         }
         if (activated) refreshFilterConfig(tab.identityId)
@@ -5930,7 +5942,6971 @@ class AppSettings extends ChangeNotifier {
       'allow': saved['allow'] is List ? List<String>.from((saved['allow'] as List).whereType<String>()) : <String>[],
       'block': saved['block'] is List ? List<String>.from((saved['block'] as List).whereType<String>()) : <String>[],
       'learned': saved['learned'] is List ? List<String>.from((saved['learned'] as List).whereType<String>()) : <String>[],
+      'customRules': saved['customRules'] is List
+          ? (saved['customRules'] as List).whereType<Map>().map((e) => Map<String, Object?>.from(e)).toList()
+          : <Map<String, Object?>>[],
     };
+  }
+  List<Map<String, Object?>> customFilterRules(String identityId) =>
+      List<Map<String, Object?>>.from(_filterConfig(identityId)['customRules'] as List);
+  Future<void> upsertCustomFilterRule(String identityId, String rawHost, {String? replaceHost, bool? enabled}) async {
+    final host = rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\\.
+  List<String> filterExceptions(String identityId, String action) =>
+      List<String>.from(_filterConfig(identityId)[action] as List);
+  Future<void> setFilterCategory(String identityId, String category, bool enabled) async {
+    const valid = {'advertising', 'analytics', 'social', 'attribution'};
+    if (!valid.contains(category)) throw ArgumentError('Unknown filter category');
+    final config = _filterConfig(identityId);
+    final categories = Map<String, bool>.from(config['categories'] as Map);
+    categories[category] = enabled;
+    config['categories'] = categories;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> addFilterException(String identityId, String action, String rawHost) async {
+    if (action != 'allow' && action != 'block') throw ArgumentError('Invalid exception action');
+    final host = rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+    final validHost = host.length <= 253 &&
+        RegExp(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$').hasMatch(host);
+    if (!validHost) throw ArgumentError('Enter a valid domain name, such as example.com');
+    final config = _filterConfig(identityId);
+    final opposite = action == 'allow' ? 'block' : 'allow';
+    final oppositeList = List<String>.from(config[opposite] as List)..remove(host);
+    final target = List<String>.from(config[action] as List);
+    if (!target.contains(host)) target.add(host);
+    config[opposite] = oppositeList;
+    config[action] = target;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> removeFilterException(String identityId, String action, String host) async {
+    final config = _filterConfig(identityId);
+    final values = List<String>.from(config[action] as List)..remove(host);
+    config[action] = values;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+}
+class PrivacyStats extends ChangeNotifier {
+  int blockedNavigations = 0;
+  int linksCleaned = 0;
+  int fingerprintAttempts = 0;
+  int cookiesDeleted = 0;
+  int tabsExpired = 0;
+  int downloadsSecured = 0;
+  int wipes = 0;
+  void bump({
+    int blocked = 0,
+    int links = 0,
+    int fingerprint = 0,
+    int cookies = 0,
+    int expired = 0,
+    int downloads = 0,
+    int wipe = 0,
+  }) {
+    blockedNavigations += blocked;
+    linksCleaned += links;
+    fingerprintAttempts += fingerprint;
+    cookiesDeleted += cookies;
+    tabsExpired += expired;
+    downloadsSecured += downloads;
+    wipes += wipe;
+    notifyListeners();
+  }
+  void reset() {
+    blockedNavigations = 0;
+    linksCleaned = 0;
+    fingerprintAttempts = 0;
+    cookiesDeleted = 0;
+    tabsExpired = 0;
+    downloadsSecured = 0;
+    wipes = 0;
+    notifyListeners();
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/browser_screen.dart)"
+cat > lib/ui/browser_screen.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../security/security_shield.dart';
+import '../security/threat_heuristics.dart';
+import '../services/download_manager.dart';
+import '../services/download_utils.dart';
+import '../services/gecko_api.dart';
+import '../services/identity_controller.dart';
+import '../services/native_bridge.dart';
+import '../services/secure_stores.dart';
+import '../services/settings_store.dart';
+import 'gecko_view.dart';
+import 'identity_screens.dart';
+import 'screens.dart';
+import 'vault_screens.dart';
+const String _kExpectedCert = String.fromEnvironment('EXPECTED_CERT_SHA256');
+class BrowserScreen extends StatefulWidget {
+  const BrowserScreen({super.key, required this.settings});
+  final AppSettings settings;
+  @override
+  State<BrowserScreen> createState() => _BrowserScreenState();
+}
+class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
+  late final PrivacyStats _stats = PrivacyStats();
+  late final DownloadManager _downloads = DownloadManager(settings: widget.settings, stats: _stats);
+  late final IdentityController _c = IdentityController(settings: widget.settings, stats: _stats, downloads: _downloads);
+  final PasswordStore _passwords = PasswordStore();
+  final TextEditingController _urlCtl = TextEditingController();
+  final FocusNode _urlFocus = FocusNode();
+  IntegrityReport _integrity = IntegrityReport.unknown;
+  bool _booted = false;
+  bool _showHome = true;
+  bool _returnedFromBackground = false;
+  Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
+  String _shownUrl = '';
+  AppSettings get _s => widget.settings;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _c.addListener(_syncUrl);
+    _s.addListener(_onSettingsChanged);
+    _c.downloadOffer.addListener(_onOffer);
+    _c.redirectWarning.addListener(_onRedirectWarning);
+    _c.securityWarning.addListener(_onSecurityWarning);
+    _c.toast.addListener(_onToast);
+    unawaited(_boot());
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _c.removeListener(_syncUrl);
+    _s.removeListener(_onSettingsChanged);
+    _c.downloadOffer.removeListener(_onOffer);
+    _c.redirectWarning.removeListener(_onRedirectWarning);
+    _c.securityWarning.removeListener(_onSecurityWarning);
+    _c.toast.removeListener(_onToast);
+    _c.dispose();
+    _downloads.dispose();
+    _stats.dispose();
+    _urlCtl.dispose();
+    _urlFocus.dispose();
+    super.dispose();
+  }
+  Future<void> _boot() async {
+    _integrity = await NativeBridge.integrity(_kExpectedCert);
+    await NativeBridge.purgeTemp();
+    if (!_integrity.compromised || !_s.strictIntegrity) {
+      await _c.start();
+      await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
+      await GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {});
+    }
+    final homeIdentity = _c.activeId;
+    if (homeIdentity != null) _homeHistory = GeckoApi.history(homeIdentity);
+    if (mounted) setState(() { _booted = true; _showHome = true; });
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _returnedFromBackground = true;
+      unawaited(GeckoApi.appState(foreground: false).then((_) {}, onError: (Object _) {}));
+    } else if (state == AppLifecycleState.resumed) {
+      if (_returnedFromBackground) {
+        _returnedFromBackground = false;
+        _urlFocus.unfocus();
+        if (mounted) {
+          setState(() => _showHome = true);
+          _shownUrl = '';
+          _urlCtl.clear();
+        }
+      }
+      unawaited(() async {
+        try {
+          await GeckoApi.appState(foreground: true);
+          await _c.refreshIdentities();
+          final a = _c.active;
+          if (a != null && !a.isLocked && _c.tabs.isEmpty) await _c.loadTabs();
+        } catch (_) {
+        }
+      }());
+    }
+  }
+  void _onSettingsChanged() {
+    unawaited(GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {}));
+  }
+  void _syncUrl() {
+    final t = _c.selected;
+    final u = _showHome ? '' : (t?.url ?? '');
+    if (u != _shownUrl && !_urlFocus.hasFocus) {
+      _shownUrl = u;
+      _urlCtl.value = TextEditingValue(
+        text: u,
+        selection: TextSelection.collapsed(offset: u.length),
+      );
+    }
+  }
+  void _onToast() {
+    final m = _c.toast.value;
+    if (m == null || !mounted) return;
+    _c.toast.value = null;
+    _toast(m);
+  }
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 4)));
+  }
+  void _onSecurityWarning() {
+    if (mounted) setState(() {});
+  }
+  bool _redirectDialogOpen = false;
+  void _onRedirectWarning() {
+    final warning = _c.redirectWarning.value;
+    if (warning == null || !mounted || _redirectDialogOpen) return;
+    _c.redirectWarning.value = null;
+    _redirectDialogOpen = true;
+    unawaited(_showRedirectWarning(warning).whenComplete(() => _redirectDialogOpen = false));
+  }
+  Future<void> _showRedirectWarning(Map<Object?, Object?> warning) async {
+    final identityId = (warning['identityId'] ?? '').toString();
+    final tabId = (warning['tabId'] ?? '').toString();
+    final destination = (warning['url'] ?? '').toString();
+    final from = (warning['from'] ?? 'current site').toString();
+    final to = (warning['to'] ?? Uri.tryParse(destination)?.host ?? 'unknown site').toString();
+    final reason = (warning['reason'] ?? '').toString();
+    final phishing = reason.startsWith('Potential phishing site');
+    if (identityId.isEmpty || tabId.isEmpty || destination.isEmpty || !destination.startsWith('https://')) return;
+    final choice = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF111827),
+          icon: const Icon(Icons.shield_outlined, color: Color(0xFFFBBF24), size: 34),
+          title: Text(phishing ? 'Potential phishing site blocked' : 'Redirect stopped by Domain Lock',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(phishing
+                ? 'GhostLeaf detected warning signs in this website address. The page was stopped before it could load.'
+                : 'This page tried to move you to a different website automatically.',
+                style: const TextStyle(color: Color(0xFFE5E7EB))),
+            if (phishing) ...[
+              const SizedBox(height: 10),
+              Text(reason.replaceFirst('Potential phishing site blocked: ', ''),
+                  style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 12)),
+            ],
+            const SizedBox(height: 14),
+            const Text('FROM', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 11, fontWeight: FontWeight.bold)),
+            SelectableText(from, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            const Text('DESTINATION', style: TextStyle(color: Color(0xFFFBBF24), fontSize: 11, fontWeight: FontWeight.bold)),
+            SelectableText(to, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Text(phishing
+                ? 'Proceed once allows only this exact URL one time. GhostLeaf will check later navigations again.'
+                : 'Open once approves only this destination navigation. Domain Lock stays enabled for later redirects.',
+                style: const TextStyle(color: Color(0xFFD1D5DB), fontSize: 12)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay here', style: TextStyle(color: Color(0xFFE5E7EB)))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(phishing ? 'Proceed once' : 'Open once')),
+          ],
+        ),
+    );
+    if (choice == true && mounted && _c.activeId == identityId && _c.selectedTabId == tabId) {
+      try {
+        if (phishing) {
+          await GeckoApi.approveNavigationOnce(identityId, tabId, destination);
+        } else {
+          await GeckoApi.navigate(identityId, tabId, destination);
+        }
+        await _c.loadTabs();
+      } on NativeFailure catch (e) {
+        _toast(e.toString());
+      }
+    }
+  }
+  Future<void> _submit(String text) async {
+    _urlFocus.unfocus();
+    final url = SecurityShield.normalizeUserInput(text, engine: _s.searchEngine, searxBase: _s.searxBase);
+    if (mounted) setState(() => _showHome = false);
+    await _c.navigateFromHome(url);
+    final id = _c.activeId;
+    if (id != null) unawaited(GeckoApi.touch(id).then((_) {}, onError: (Object _) {}));
+  }
+  Future<void> _home() async {
+    _urlFocus.unfocus();
+    final id = _c.activeId;
+    if (id != null) _homeHistory = GeckoApi.history(id);
+    if (mounted) {
+      setState(() => _showHome = true);
+      _shownUrl = '';
+      _urlCtl.clear();
+    }
+  }
+  Future<void> _navigateFromHome(String input) async {
+    final url = SecurityShield.normalizeUserInput(input, engine: _s.searchEngine, searxBase: _s.searxBase);
+    if (mounted) setState(() => _showHome = false);
+    await _c.navigateFromHome(url);
+  }
+  void _focusSearch() {
+    if (mounted) setState(() => _showHome = true);
+    _urlFocus.requestFocus();
+    _urlCtl.selection = TextSelection(baseOffset: 0, extentOffset: _urlCtl.text.length);
+  }
+  Future<void> _showMoreSheet() async {
+    final actions = <(String, IconData, String)>[
+      ('newTab', Icons.add_box_outlined, 'New tab'),
+      ('bookmark', Icons.bookmark_add_outlined, 'Bookmark this page'),
+      ('saveLater', Icons.bookmark_added_outlined, 'Save to reading list'),
+      ('readingList', Icons.bookmark_added_outlined, 'Open reading list'),
+      ('history', Icons.history, 'History'),
+      ('downloads', Icons.download_outlined, 'Downloads and vault'),
+      ('passwords', Icons.key_outlined, 'Password vault'),
+      ('reader', Icons.chrome_reader_mode_outlined, 'Reader mode'),
+      ('translate', Icons.translate, 'Translate page'),
+      ('find', Icons.search, 'Find in page'),
+      ('desktop', Icons.desktop_windows_outlined, 'Toggle desktop site'),
+      ('copyLink', Icons.link, 'Copy page link'),
+      ('report', Icons.shield_outlined, 'Site privacy report'),
+      ('security', Icons.security, 'Security centre'),
+      ('privacy', Icons.privacy_tip_outlined, 'Privacy centre'),
+      ('settings', Icons.settings_outlined, 'Settings'),
+      ('exit', Icons.exit_to_app, 'Exit GhostLeaf'),
+    ];
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kBar,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 4, 8, 10),
+                child: Row(children: [
+                  Expanded(child: Text('More', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                  Text('All actions', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                ]),
+              ),
+              Flexible(
+                child: GridView.count(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 5,
+                  crossAxisSpacing: 7,
+                  childAspectRatio: 2.85,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (final action in actions)
+                      Material(
+                        color: dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            unawaited(_menu(action.$1));
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            child: Row(children: [
+                              Icon(action.$2, size: 18, color: action.$1 == 'exit' ? Colors.redAccent : kGreen),
+                              const SizedBox(width: 7),
+                              Expanded(child: Text(
+                                action.$3,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                                  color: action.$1 == 'exit' ? Colors.redAccent : null),
+                              )),
+                            ]),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+  Future<void> _tabAction(Future<void> Function(String id, String tab) f) async {
+    final id = _c.activeId;
+    final t = _c.selectedTabId;
+    if (id == null || t == null) return;
+    try {
+      await f(id, t);
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  void _onOffer() {
+    final o = _c.downloadOffer.value;
+    if (o == null || !mounted) return;
+    _c.downloadOffer.value = null;
+    unawaited(_askDownload(o));
+  }
+  Future<void> _askDownload(Map<Object?, Object?> o) async {
+    final name = (o['name'] ?? 'download').toString();
+    final mime = (o['mime'] ?? '').toString();
+    final len = (o['length'] as num?)?.toInt() ?? -1;
+    final url = Uri.tryParse((o['url'] ?? '').toString());
+    final risk = RiskAnalyzer.assess(name, mime.isEmpty ? null : mime);
+    if (widget.settings.blockRiskyDownloads && risk.level == RiskLevel.high) {
+      await _c.declineDownload(o);
+      _toast('Blocked a high-risk download. You can change this in Settings.');
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Download file?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('${url?.host ?? ''}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          if (risk.level != RiskLevel.low) Padding(padding: const EdgeInsets.only(top: 8), child: Text('⚠ ${risk.note}', style: const TextStyle(color: Colors.orange))),
+          const SizedBox(height: 8),
+          const Text('The file is encrypted into the vault. Nothing is saved to shared storage.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, 'no'), child: const Text('Cancel')),
+          if (!widget.settings.useTor && url != null && url.scheme == 'https') TextButton(onPressed: () => Navigator.pop(ctx, 'fast'), child: const Text('Fast (public)')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'session'), child: const Text('With login')),
+        ],
+      ),
+    );
+    if (choice == 'session' || choice == 'fast') {
+      await _c.acceptDownload(o, sessionMode: choice == 'session');
+      _toast('Added to downloads');
+    } else {
+      await _c.declineDownload(o);
+    }
+  }
+  String _size(int b) {
+    if (b >= 1 << 30) return '${(b / (1 << 30)).toStringAsFixed(1)} GB';
+    if (b >= 1 << 20) return '${(b / (1 << 20)).toStringAsFixed(1)} MB';
+    return '${math.max(1, b ~/ 1024)} KB';
+  }
+  Future<void> _reader() async {
+    final id = _c.activeId;
+    final t = _c.selectedTabId;
+    if (id == null || t == null) return;
+    try {
+      final res = await GeckoApi.pageTool(id, t, 'reader');
+      final list = res['blocks'];
+      final blocks = <ReaderBlock>[
+        if (list is List)
+          for (final b in list)
+            if (b is Map) ReaderBlock((b['t'] ?? 'P').toString(), (b['x'] ?? '').toString()),
+      ];
+      if (blocks.isEmpty) return _toast('No readable article found on this page');
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReaderScreen(title: (res['title'] ?? '').toString(), blocks: blocks)));
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _translatePage() async {
+    final tab = _c.selected;
+    if (tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
+    final page = Uri.tryParse(tab.url);
+    if (page == null || !page.hasScheme || !{'http', 'https'}.contains(page.scheme)) {
+      return _toast('This page cannot be translated');
+    }
+    const languages = <(String, String)>[
+      ('Hindi', 'hi'), ('English', 'en'), ('Bengali', 'bn'), ('Tamil', 'ta'),
+      ('Telugu', 'te'), ('Marathi', 'mr'), ('Gujarati', 'gu'), ('Kannada', 'kn'),
+      ('Malayalam', 'ml'), ('Punjabi', 'pa'), ('Urdu', 'ur'),
+      ('French', 'fr'), ('German', 'de'), ('Spanish', 'es'), ('Japanese', 'ja'),
+    ];
+    final target = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kBar,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Translate page', style: TextStyle(fontWeight: FontWeight.bold))),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('The page URL will be sent to Google Translate. Choose a language.',
+                  style: TextStyle(color: Colors.white60, fontSize: 12)),
+            ),
+            for (final language in languages)
+              ListTile(
+                leading: const Icon(Icons.translate),
+                title: Text(language.$1),
+                onTap: () => Navigator.pop(ctx, language.$2),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    final translated = Uri.https('translate.google.com', '/translate', {
+      'sl': 'auto',
+      'tl': target,
+      'u': page.toString(),
+    }).toString();
+    await _navigateFromHome(translated);
+  }
+  Future<void> _findPage(String query, {bool backward = false}) async {
+    final id = _c.activeId;
+    final tab = _c.selected;
+    if (id == null || tab == null) return _toast('Open a webpage first');
+    try {
+      final found = await GeckoApi.findPage(id, tab.id, query, backward: backward);
+      if (query.isNotEmpty) _toast(found ? 'Match found' : 'No further match');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _findInPage() async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Find in page'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(hintText: 'Search this page'),
+          onSubmitted: (value) => unawaited(_findPage(value)),
+        ),
+        actions: [
+          TextButton(onPressed: () => unawaited(_findPage('')), child: const Text('Clear')),
+          TextButton(onPressed: () => unawaited(_findPage(controller.text, backward: true)), child: const Text('Previous')),
+          FilledButton(onPressed: () => unawaited(_findPage(controller.text)), child: const Text('Next')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+  Future<void> _toggleDesktopSite() async {
+    final id = _c.activeId;
+    final tab = _c.selected;
+    if (id == null || tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
+    try {
+      final enabled = await GeckoApi.toggleDesktopMode(id, tab.id);
+      _toast(enabled ? 'Desktop site requested. Reloading page…' : 'Mobile site requested. Reloading page…');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _copyPageLink() async {
+    final url = _c.selected?.url ?? '';
+    if (url.isEmpty) return _toast('Open a webpage first');
+    await Clipboard.setData(ClipboardData(text: url));
+    _toast('Page link copied');
+  }
+  Future<void> _report() async {
+    final id = _c.activeId;
+    final tab = _c.selected;
+    if (id == null || tab == null) return;
+    final host = tab.host;
+    if (host.isEmpty) return _toast('Open a page first');
+    var hosts = <String>{};
+    var cookies = 0;
+    try {
+      final res = await GeckoApi.pageTool(id, tab.id, 'report');
+      final h = res['hosts'];
+      if (h is List) hosts = {for (final x in h) x.toString()};
+      cookies = (res['cookies'] as num?)?.toInt() ?? 0;
+    } on NativeFailure {
+    }
+    final base = SecurityShield.baseDomain(host);
+    final third = hosts.where((h) => h.isNotEmpty && SecurityShield.baseDomain(h) != base).toSet();
+    final trackers = third.where(SecurityShield.isTrackerOrAdHost).length;
+    final verdict = ThreatHeuristics.assess(host);
+    var score = 100;
+    score -= math.min(40, third.length * 4);
+    score -= math.min(45, trackers * 15);
+    score -= math.min(10, cookies);
+    if (!tab.url.startsWith('https://')) score -= 50;
+    if (verdict.suspicious) score -= 30;
+    score = math.max(0, score);
+    final report = SiteReport(
+      host: host,
+      score: score,
+      grade: SiteReport.gradeFor(score),
+      thirdParties: third.length,
+      trackerHits: trackers,
+      blockedByEngine: tab.blocked,
+      cookies: cookies,
+      notes: verdict.reasons,
+    );
+    if (!mounted) return;
+    await showModalBottomSheet<void>(context: context, builder: (_) => SiteReportSheet(report: report));
+  }
+  Future<void> _bookmarkThis() async {
+    final id = _c.activeId;
+    final t = _c.selected;
+    if (id == null || t == null || t.url.isEmpty) return;
+    try {
+      await GeckoApi.addBookmark(id, t.url, t.title);
+      _toast('Bookmarked in ${_c.active?.name ?? 'this identity'}');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _openBookmarks() async {
+    final id = _c.activeId;
+    if (id == null) return;
+    final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => BookmarksScreen(identityId: id, title: 'Bookmarks: ${_c.active?.name ?? ''}')));
+    if (url != null) {
+      if (mounted) setState(() => _showHome = false);
+      if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+    }
+  }
+  Future<void> _saveForLater() async {
+    final id = _c.activeId;
+    final t = _c.selected;
+    if (id == null || t == null || t.url.isEmpty) return _toast('Open a webpage first');
+    try {
+      await GeckoApi.saveReadingItem(id, t.url, t.title);
+      _toast('Saved to Reading List');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _openReadingList() async {
+    final id = _c.activeId;
+    if (id == null) return;
+    final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(
+      builder: (_) => ReadingListScreen(identityId: id, title: 'Reading List: ${_c.active?.name ?? ''}')));
+    if (url != null) {
+      if (mounted) setState(() => _showHome = false);
+      if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+    }
+  }
+  Future<void> _openHistory() async {
+    final id = _c.activeId;
+    if (id == null) return;
+    final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => HistoryScreen(identityId: id, title: 'History: ${_c.active?.name ?? ''}')));
+    if (url != null) {
+      if (mounted) setState(() => _showHome = false);
+      if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+    }
+  }
+  Future<bool> _authForVault() async {
+    if (!_c.credential && !_c.biometric) return true;
+    try {
+      return await GeckoApi.authenticate('Open the password vault');
+    } on NativeFailure {
+      return false;
+    }
+  }
+  Future<void> _openPasswords() async {
+    if (!await _authForVault()) return;
+    if (!mounted) return;
+    final host = _c.selected?.host ?? '';
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PasswordsScreen(store: _passwords, currentHost: host)));
+    _passwords.forget();
+  }
+  Future<void> _openDownloads() async {
+    if (!await _authForVault()) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DownloadsScreen(manager: _downloads)));
+  }
+  Future<void> _closeOtherTabs(String keepId) async {
+    final identityId = _c.activeId;
+    if (identityId == null) return;
+    final targets = List<TabInfo>.from(_c.tabs.where((tab) => tab.id != keepId));
+    for (final tab in targets) {
+      await GeckoApi.closeTab(identityId, tab.id);
+    }
+    await _c.loadTabs();
+    if (_c.tabs.any((tab) => tab.id == keepId)) await _c.selectTab(keepId);
+    if (mounted) setState(() => _showHome = false);
+  }
+  Future<void> _closeAllTabs() async {
+    final identityId = _c.activeId;
+    if (identityId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Close all tabs?'),
+        content: Text('Close all ${_c.tabs.length} tabs in ${_c.active?.name ?? 'this identity'}? Other identities are not affected.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Close all')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    for (final tab in List<TabInfo>.from(_c.tabs)) {
+      await GeckoApi.closeTab(identityId, tab.id);
+    }
+    await _c.loadTabs();
+    if (mounted) setState(() => _showHome = true);
+  }
+  Future<void> _showTabActions(TabInfo tab) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kBar,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(tab.label, maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text(tab.host)),
+          ListTile(leading: const Icon(Icons.open_in_browser), title: const Text('Switch to tab'), onTap: () => Navigator.pop(ctx, 'select')),
+          ListTile(leading: Icon(tab.pinned ? Icons.push_pin : Icons.push_pin_outlined), title: Text(tab.pinned ? 'Unpin tab' : 'Pin tab'), onTap: () => Navigator.pop(ctx, 'pin')),
+          ListTile(leading: const Icon(Icons.tab_unselected), title: const Text('Close other tabs'), onTap: () => Navigator.pop(ctx, 'others')),
+          ListTile(leading: const Icon(Icons.close), title: const Text('Close tab'), onTap: () => Navigator.pop(ctx, 'close')),
+        ]),
+      ),
+    );
+    final id = _c.activeId;
+    if (id == null || !mounted) return;
+    if (choice == 'select') {
+      setState(() => _showHome = false);
+      await _c.selectTab(tab.id);
+    } else if (choice == 'pin') {
+      await GeckoApi.pinTab(id, tab.id, !tab.pinned);
+      await _c.loadTabs();
+    } else if (choice == 'others') {
+      await _closeOtherTabs(tab.id);
+    } else if (choice == 'close') {
+      await _c.closeTab(tab.id);
+    }
+  }
+  Future<void> _showTabs() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kBar,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        maxChildSize: 0.96,
+        builder: (ctx, scroll) => ListenableBuilder(
+          listenable: _c,
+          builder: (ctx, _) => ListView(controller: scroll, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Column(children: [
+                Row(children: [
+                  Expanded(child: Text('Tabs · ${_c.active?.name ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      unawaited(_c.newTab());
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('New tab'),
+                  ),
+                ]),
+                Row(children: [
+                  TextButton(onPressed: _c.selectedTabId == null || _c.tabs.length < 2 ? null : () => unawaited(_closeOtherTabs(_c.selectedTabId!)), child: const Text('Close others')),
+                  const Spacer(),
+                  TextButton(onPressed: _c.tabs.isEmpty ? null : () {
+                    Navigator.pop(ctx);
+                    unawaited(_closeAllTabs());
+                  }, child: const Text('Close all')),
+                ]),
+              ]),
+            ),
+            if (_c.tabs.isEmpty)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No open tabs. Create a new tab to start browsing.'))),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.18,
+              children: [
+                for (final t in _c.tabs)
+                  Card(
+                    color: t.id == _c.selectedTabId ? const Color(0xFF1D3432) : kCard,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        if (mounted) setState(() => _showHome = false);
+                        unawaited(_c.selectTab(t.id));
+                      },
+                      onLongPress: () {
+                        Navigator.pop(ctx);
+                        unawaited(_showTabActions(t));
+                      },
+                      child: Stack(children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(ThreatHeuristics.isBankingHost(t.host) ? Icons.account_balance : (t.pinned ? Icons.push_pin : Icons.public), color: kGreen, size: 22),
+                            const Spacer(),
+                            Text(t.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 3),
+                            Text(t.host, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                          ]),
+                        ),
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: IconButton(
+                            tooltip: 'Close tab',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => unawaited(_c.closeTab(t.id)),
+                          ),
+                        ),
+                        if (t.loading)
+                          const Positioned(left: 0, right: 0, bottom: 0, child: LinearProgressIndicator(minHeight: 2)),
+                      ]),
+                    ),
+                  ),
+              ],
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+  Future<void> _menu(String v) async {
+    switch (v) {
+      case 'newTab':
+        return _c.newTab();
+      case 'bookmark':
+        return _bookmarkThis();
+      case 'bookmarks':
+        return _openBookmarks();
+      case 'saveLater':
+        return _saveForLater();
+      case 'readingList':
+        return _openReadingList();
+      case 'history':
+        return _openHistory();
+      case 'reader':
+        return _reader();
+      case 'translate':
+        return _translatePage();
+      case 'find':
+        return _findInPage();
+      case 'desktop':
+        return _toggleDesktopSite();
+      case 'copyLink':
+        return _copyPageLink();
+      case 'report':
+        return _report();
+      case 'downloads':
+        return _openDownloads();
+      case 'passwords':
+        return _openPasswords();
+      case 'security':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SecurityCenterScreen(controller: _c, settings: _s)));
+        return;
+      case 'privacy':
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => PrivacyScreen(stats: _stats, settings: _s, integrity: _integrity, identity: _c.active, biometric: _c.biometric || _c.credential)));
+        return;
+      case 'settings':
+        final settingsIdentity = _c.activeId;
+        if (settingsIdentity == null) return;
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(settings: _s, identityId: settingsIdentity)));
+        if (mounted) setState(() {});
+        unawaited(GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {}));
+        return;
+      case 'lock':
+        final id = _c.activeId;
+        if (id != null) await GeckoApi.lock(id);
+        return;
+      case 'exit':
+        await _exitApp();
+        return;
+    }
+  }
+  Future<void> _quickPanic() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Quick Panic'),
+        content: Text(_s.panicWipesVault
+          ? 'This will destroy all temporary identities, lock every permanent identity, cancel active downloads, and permanently erase the encrypted download vault.'
+          : 'This will destroy all temporary identities, lock every permanent identity, and cancel active downloads. Permanent identity data and saved vault downloads will be kept.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm panic'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final authenticated = await GeckoApi.authenticate('Confirm Quick Panic');
+      if (!authenticated || !mounted) {
+        _toast('Quick Panic cancelled: device authentication was not completed.');
+        return;
+      }
+      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
+      await _downloads.cancelAll();
+      _stats.bump(wipe: 1);
+      await _c.refreshIdentities();
+      final current = _c.activeId;
+      if (current == null || _c.identities.every((i) => i.id != current)) {
+        if (_c.identities.isNotEmpty) await _c.switchTo(_c.identities.first.id);
+      } else {
+        await _c.loadTabs();
+      }
+      _toast('Quick Panic complete. Temporary identities removed; permanent identities are locked. Unlock an identity to continue.');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    } catch (e) {
+      _toast('Quick Panic failed: $e');
+    }
+  }
+  Future<void> _exitApp() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Exit GhostLeaf?'),
+        content: const Text('Open tabs will be saved according to their identity settings.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+        ],
+      ),
+    );
+    if (leave != true || !mounted) return;
+    _urlFocus.unfocus();
+    setState(() {
+      _showHome = true;
+      _shownUrl = '';
+      _urlCtl.clear();
+    });
+    try {
+      await GeckoApi.appState(foreground: false);
+    } catch (_) {
+    }
+    if (mounted) SystemNavigator.pop();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = const [
+      Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6),
+      Color(0xFFEC4899), Color(0xFFF59E0B), Color(0xFF34D399),
+      Color(0xFFFB7185), Color(0xFF6366F1), Color(0xFF14B8A6),
+    ][_s.accentColor.clamp(0, 8).toInt()];
+    kBar = dark ? const Color(0xFF111827) : const Color(0xFFE8EDF2);
+    kCard = dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF);
+    kGreen = accent;
+    if (!_booted) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_integrity.compromised && _s.strictIntegrity) {
+      return IntegrityBlockedScreen(report: _integrity, onExit: () => SystemNavigator.pop());
+    }
+    return ListenableBuilder(
+      listenable: _c,
+      builder: (context, _) {
+        if (_c.fatal != null) {
+          return Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.error_outline, size: 48, color: Colors.orange),
+                  const SizedBox(height: 12),
+                  const Text('The browser engine could not start', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(_c.fatal!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60)),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: () {
+                    _c.fatal = null;
+                    unawaited(_c.start());
+                  }, child: const Text('Try again')),
+                ]),
+              ),
+            ),
+          );
+        }
+        final a = _c.active;
+        final t = _c.selected;
+        final verdict = t == null ? ThreatVerdict.clean : ThreatHeuristics.assess(t.host);
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            final homeUrl = SecurityShield.homeFor(_s.searchEngine, searxBase: _s.searxBase);
+            // The Home screen is a browser UI state, not a navigation entry in Gecko history.
+            // Pressing Back from Home must exit even when the selected tab still holds a prior page.
+            if (_showHome || (t != null && t.url == homeUrl)) {
+              unawaited(_exitApp());
+            } else if (t != null && t.canBack) {
+              unawaited(_tabAction(GeckoApi.back));
+            } else if (_c.tabs.length > 1 && t != null) {
+              unawaited(_c.closeTab(t.id));
+            } else {
+              unawaited(_exitApp());
+            }
+          },
+          child: Scaffold(
+            resizeToAvoidBottomInset: true,
+            body: SafeArea(
+              child: Column(children: [
+                _topBar(a, t),
+                if (_c.securityWarning.value != null)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF7F1D1D),
+                    padding: const EdgeInsets.fromLTRB(12, 9, 4, 9),
+                    child: Row(children: [
+                      const Icon(Icons.shield_outlined, color: Color(0xFFFCA5A5), size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_c.securityWarning.value!, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600))),
+                      IconButton(tooltip: 'Dismiss warning', visualDensity: VisualDensity.compact, onPressed: () => _c.securityWarning.value = null, icon: const Icon(Icons.close, color: Colors.white70, size: 18)),
+                    ]),
+                  ),
+                if (_s.bankingOnlyMode)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF064E3B),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: const Row(children: [
+                      Icon(Icons.account_balance, color: Color(0xFF6EE7B7), size: 17),
+                      SizedBox(width: 8),
+                      Expanded(child: Text('BANKING-ONLY MODE ACTIVE · Only approved financial sites can open', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
+                    ]),
+                  ),
+                if (t != null && t.loading) LinearProgressIndicator(value: t.progress > 0 ? t.progress / 100 : null, minHeight: 2, color: kGreen),
+                if (verdict.suspicious)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF451A03),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Icon(Icons.warning_amber_rounded, color: Color(0xFFFBBF24), size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('POSSIBLE LOOK-ALIKE SITE\n${verdict.reasons.join('; ')}',
+                          style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600))),
+                    ]),
+                  ),
+                Expanded(child: _body(a, t)),
+                _bottomBar(a, t),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+  Widget _body(IdentityInfo? a, TabInfo? t) {
+    if (a == null) return const Center(child: CircularProgressIndicator());
+    if (a.isLocked) return IdentityLockedView(key: ValueKey<String>('lock-${a.id}'), controller: _c, identity: a);
+    if (_showHome) return _homeDashboard(a, t);
+    if (t == null) return const Center(child: CircularProgressIndicator());
+    return GeckoSurface(identityId: a.id, tabId: t.id);
+  }
+  Widget _homeDashboard(IdentityInfo identity, TabInfo? tab) {
+    final secure = tab?.secure ?? false;
+    final compact = _s.compactMode;
+    final gap = compact ? 12.0 : 20.0;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(compact ? 14 : 20, compact ? 16 : 28, compact ? 14 : 20, 24),
+      children: [
+        SizedBox(height: compact ? 2 : 10),
+        const Center(child: Icon(Icons.eco, size: 42, color: Color(0xFF5EEAD4))),
+        const SizedBox(height: 8),
+        const Center(child: Text('GhostLeaf', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: 0.4))),
+        const Center(child: Text('Private browsing, on your terms', style: TextStyle(color: Colors.white60, fontSize: 12))),
+        SizedBox(height: gap),
+        Card(color: kCard, child: ListTile(
+          leading: Icon(Icons.shield_outlined, color: secure ? kGreen : Colors.white54, size: 28),
+          title: Text(secure ? 'Secure connection' : 'Security overview'),
+          subtitle: Text('${tab?.blocked ?? 0} trackers blocked · ${identity.name} identity'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(_menu('security')),
+        )),
+        SizedBox(height: gap),
+        const Text('Quick access', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final site in const <(String, String, IconData)>[
+            ('DuckDuckGo', 'https://duckduckgo.com', Icons.search),
+            ('YouTube', 'https://www.youtube.com', Icons.play_circle_outline),
+            ('Wikipedia', 'https://www.wikipedia.org', Icons.menu_book_outlined),
+            ('GitHub', 'https://github.com', Icons.code),
+          ])
+            ActionChip(avatar: Icon(site.$3, size: 18), label: Text(site.$1), onPressed: () => unawaited(_navigateFromHome(site.$2))),
+        ]),
+        if (_s.showLibrary) ...[
+          SizedBox(height: gap),
+          const Text('Your library', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Card(color: kCard, child: Column(children: [
+            ListTile(leading: const Icon(Icons.bookmarks_outlined), title: const Text('Bookmarks'), trailing: const Icon(Icons.chevron_right), onTap: _openBookmarks),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.bookmark_added_outlined), title: const Text('Reading List'), trailing: const Icon(Icons.chevron_right), onTap: _openReadingList),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Downloads'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloads),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.history), title: const Text('History'), trailing: const Icon(Icons.chevron_right), onTap: _openHistory),
+          ])),
+        ],
+        if (_s.showRecentlyVisited) ...[
+          SizedBox(height: gap),
+          Row(children: [
+            const Expanded(child: Text('Recently visited', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            TextButton(onPressed: _openHistory, child: const Text('See all')),
+          ]),
+          FutureBuilder<List<Map<Object?, Object?>>>(future: _homeHistory, builder: (context, snapshot) {
+            final rows = snapshot.data ?? const <Map<Object?, Object?>>[];
+            if (snapshot.connectionState == ConnectionState.waiting) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+            if (rows.isEmpty) return const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Your recent sites will appear here when history is enabled.', style: TextStyle(color: Colors.white54)));
+            return Card(color: kCard, child: Column(children: [
+              for (final row in rows.take(5))
+                ListTile(dense: true, leading: const Icon(Icons.public, size: 19),
+                  title: Text((row['title'] ?? row['url'] ?? 'Website').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text((row['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () => unawaited(_navigateFromHome((row['url'] ?? '').toString()))),
+            ]));
+          }),
+        ],
+      ],
+    );
+  }
+  Widget _topBar(IdentityInfo? a, TabInfo? t) {
+    return Container(
+      color: kBar,
+      padding: const EdgeInsets.fromLTRB(6, 4, 2, 4),
+      child: Row(children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => showIdentitySwitcher(context, _c),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: a == null ? const Icon(Icons.person) : IdentityAvatar(identity: a, size: 34),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: TextField(
+            controller: _urlCtl,
+            focusNode: _urlFocus,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            style: const TextStyle(fontSize: 14),
+            onSubmitted: _submit,
+            onTap: () => _urlCtl.selection = TextSelection(baseOffset: 0, extentOffset: _urlCtl.text.length),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: kCard,
+              hintText: 'Search or enter address',
+              prefixIcon: Icon(t != null && t.secure ? Icons.lock : Icons.lock_open, size: 16, color: t != null && t.secure ? kGreen : Colors.white38),
+              prefixIconConstraints: const BoxConstraints(minWidth: 32),
+              suffixIcon: t == null || _showHome ? null : IconButton(tooltip: t.loading ? 'Stop loading' : 'Refresh', visualDensity: VisualDensity.compact, icon: Icon(t.loading ? Icons.close : Icons.refresh, size: 19), onPressed: a == null || a.isLocked ? null : () => _tabAction(t.loading ? GeckoApi.stop : GeckoApi.reload)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+        ),
+        if (t != null && t.blocked > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Tooltip(message: '${t.blocked} trackers blocked', child: Chip(avatar: Icon(Icons.shield, size: 14, color: kGreen), label: Text('${t.blocked}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero)),
+          ),
+        IconButton(icon: const Icon(Icons.exit_to_app, size: 21), tooltip: 'Exit GhostLeaf', onPressed: _exitApp),
+        IconButton(icon: const Icon(Icons.local_fire_department, color: Color(0xFFEF4444), size: 22), tooltip: 'Quick panic', onPressed: _quickPanic),
+      ]),
+    );
+  }
+  Widget _bottomBar(IdentityInfo? a, TabInfo? t) {
+    final locked = a == null || a.isLocked;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: kBar,
+        border: Border(top: BorderSide(color: dark ? Colors.white10 : const Color(0xFFD5DCE5))),
+      ),
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+        _navItem(Icons.home_outlined, 'Home', _showHome, _home),
+        _navItem(Icons.bookmarks_outlined, 'Bookmarks', false, _openBookmarks, disabled: locked),
+        _navItem(Icons.search, 'Search', false, _focusSearch, disabled: locked),
+        _navItem(Icons.tab, 'Tabs ${_c.tabs.length}', false, _showTabs, disabled: locked),
+        _navItem(Icons.more_horiz, 'More', false, _showMoreSheet),
+      ]),
+    );
+  }
+  Widget _navItem(IconData icon, String label, bool selected, VoidCallback action, {bool disabled = false}) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final inactive = dark ? const Color(0xFFCBD5E1) : const Color(0xFF475569);
+    final disabledColor = dark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    return Expanded(
+      child: InkWell(
+        onTap: disabled ? null : action,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 21, color: disabled ? disabledColor : selected ? kGreen : inactive),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(fontSize: 10, fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: disabled ? disabledColor : selected ? kGreen : inactive)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/gecko_view.dart)"
+cat > lib/ui/gecko_view.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+class GeckoSurface extends StatelessWidget {
+  const GeckoSurface({super.key, required this.identityId, required this.tabId});
+  final String identityId;
+  final String tabId;
+  static const String viewType = 'ghostleaf/gecko';
+  @override
+  Widget build(BuildContext context) {
+    return PlatformViewLink(
+      key: ValueKey<String>('$identityId/$tabId'),
+      viewType: viewType,
+      surfaceFactory: (BuildContext context, PlatformViewController controller) {
+        return AndroidViewSurface(
+          controller: controller as AndroidViewController,
+          gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+            Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
+          },
+          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+        );
+      },
+      onCreatePlatformView: (PlatformViewCreationParams params) {
+        return PlatformViewsService.initExpensiveAndroidView(
+          id: params.id,
+          viewType: viewType,
+          layoutDirection: TextDirection.ltr,
+          creationParams: <String, Object?>{'identityId': identityId, 'tabId': tabId},
+          creationParamsCodec: const StandardMessageCodec(),
+          onFocus: () => params.onFocusChanged(true),
+        )
+          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+          ..create();
+      },
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/identity_screens.dart)"
+cat > lib/ui/identity_screens.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../services/gecko_api.dart';
+import '../services/identity_controller.dart';
+import '../services/settings_store.dart';
+import 'screens.dart';
+const Map<String, IconData> kIdentityIcons = {
+  'person': Icons.person,
+  'work': Icons.work,
+  'shopping': Icons.shopping_bag,
+  'bank': Icons.account_balance,
+  'game': Icons.sports_esports,
+  'school': Icons.school,
+  'shield': Icons.shield,
+  'bolt': Icons.bolt,
+};
+const List<int> kIdentityColors = [0x10B981, 0x3B82F6, 0xF59E0B, 0xEF4444, 0x8B5CF6, 0xEC4899, 0x14B8A6, 0x64748B];
+const Map<String, String> kClosePolicies = {
+  'manual': 'Only when I delete it',
+  'lastTab': 'When its last tab closes',
+  'appExit': 'When the app exits',
+  'inactivity': 'After a period of inactivity',
+  'oneTime': 'One-time: when I leave it',
+};
+IconData iconFor(IdentityInfo i) => i.temporary ? Icons.timer_outlined : (kIdentityIcons[i.icon] ?? Icons.person);
+class IdentityAvatar extends StatelessWidget {
+  const IdentityAvatar({super.key, required this.identity, this.size = 36});
+  final IdentityInfo identity;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: identity.tint.withValues(alpha: 0.25), shape: BoxShape.circle, border: Border.all(color: identity.tint, width: 2)),
+      child: Icon(iconFor(identity), size: size * 0.55, color: identity.tint),
+    );
+  }
+}
+String _plain(Object e) => e is NativeFailure ? e.toString() : 'Something went wrong';
+void _say(BuildContext context, String m) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+}
+Future<void> showIdentitySwitcher(BuildContext context, IdentityController c) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: kBar,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      maxChildSize: 0.95,
+      builder: (ctx, scroll) => ListenableBuilder(
+        listenable: c,
+        builder: (ctx, _) => ListView(controller: scroll, children: [
+          const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 4), child: Text('Identities', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Each identity is a separate browser: its own cookies, storage, history, tabs and permissions.',
+                style: TextStyle(fontSize: 12, color: Colors.white60)),
+          ),
+          for (final i in c.identities)
+            ListTile(
+              leading: IdentityAvatar(identity: i),
+              title: Row(children: [
+                Flexible(child: Text(i.name, overflow: TextOverflow.ellipsis)),
+                if (i.temporary) const Padding(padding: EdgeInsets.only(left: 6), child: Chip(label: Text('temporary', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact)),
+                if (i.hasLock) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(i.isLocked ? Icons.lock : Icons.lock_open, size: 16, color: Colors.white54)),
+              ]),
+              subtitle: Text('${i.tabCount} tab${i.tabCount == 1 ? '' : 's'}${i.id == c.activeId ? ' · current' : ''}', style: const TextStyle(fontSize: 12)),
+              selected: i.id == c.activeId,
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _switch(context, c, i);
+              },
+              trailing: PopupMenuButton<String>(
+                onSelected: (v) => _menu(context, c, i, v),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  const PopupMenuItem(value: 'lock', child: Text('Lock settings')),
+                  if (i.hasLock && !i.isLocked) const PopupMenuItem(value: 'lockNow', child: Text('Lock now')),
+                  const PopupMenuItem(value: 'perms', child: Text('Site permissions')),
+                  const PopupMenuItem(value: 'clear', child: Text('Clear its data')),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ),
+          const Divider(),
+          ListTile(leading: Icon(Icons.add_circle_outline, color: kGreen), title: const Text('New permanent identity'), onTap: () {
+            Navigator.pop(ctx);
+            unawaited(showIdentityEditor(context, c, temporary: false));
+          }),
+          ListTile(leading: Icon(Icons.timer_outlined, color: kGreen), title: const Text('New temporary identity'), subtitle: const Text('Kept in memory only, destroyed by its policy'), onTap: () {
+            Navigator.pop(ctx);
+            unawaited(showIdentityEditor(context, c, temporary: true));
+          }),
+          const SizedBox(height: 24),
+        ]),
+      ),
+    ),
+  );
+}
+Future<void> _switch(BuildContext context, IdentityController c, IdentityInfo i) async {
+  try {
+    await c.switchTo(i.id);
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<void> _menu(BuildContext context, IdentityController c, IdentityInfo i, String v) async {
+  try {
+    switch (v) {
+      case 'edit':
+        await showIdentityEditor(context, c, edit: i);
+        break;
+      case 'lock':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LockSettingsScreen(controller: c, identity: i)));
+        break;
+      case 'lockNow':
+        await GeckoApi.lock(i.id);
+        break;
+      case 'perms':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PermissionsScreen(identity: i)));
+        break;
+      case 'clear':
+        await _confirmData(context, c, i);
+        break;
+      case 'delete':
+        await _confirmDelete(context, c, i);
+        break;
+    }
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<String?> _typeToConfirm(BuildContext context, String title, String body, String phrase) {
+  final ctl = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(body),
+        const SizedBox(height: 12),
+        Text('Type "$phrase" to confirm.', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+        TextField(controller: ctl, autofocus: true),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Confirm')),
+      ],
+    ),
+  );
+}
+Future<void> _confirmDelete(BuildContext context, IdentityController c, IdentityInfo i) async {
+  String? typed;
+  if (!i.temporary) {
+    typed = await _typeToConfirm(context, 'Delete "${i.name}"?',
+        'Its cookies, logins, tabs, history, bookmarks and permissions are destroyed. This cannot be undone.', i.name);
+    if (typed == null) return;
+  }
+  try {
+    await c.remove(i.id, confirm: typed);
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<void> _confirmData(BuildContext context, IdentityController c, IdentityInfo i) async {
+  String? typed;
+  if (!i.temporary) {
+    typed = await _typeToConfirm(context, 'Clear data of "${i.name}"?', 'Closes its tabs and erases its cookies, storage, cache and history. The identity, its lock and its bookmarks stay.', i.name);
+    if (typed == null) return;
+  }
+  try {
+    await GeckoApi.clearData(i.id, confirm: typed);
+    if (i.id == c.activeId) await c.loadTabs();
+    if (context.mounted) _say(context, 'Data cleared');
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<void> showIdentityEditor(BuildContext context, IdentityController c, {IdentityInfo? edit, bool temporary = false}) async {
+  final isTemp = edit?.temporary ?? temporary;
+  final name = TextEditingController(text: edit?.name ?? '');
+  var color = edit?.color ?? kIdentityColors[c.identities.length % kIdentityColors.length];
+  var icon = edit?.icon ?? 'person';
+  var policy = edit?.closePolicy ?? (isTemp ? 'appExit' : 'manual');
+  var ttl = (edit?.ttlMinutes ?? 0) > 0 ? edit!.ttlMinutes : 30;
+  var keepHistory = edit?.keepHistory ?? true;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: Text(edit == null ? (isTemp ? 'New temporary identity' : 'New identity') : 'Edit identity'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: name, maxLength: 40, decoration: const InputDecoration(labelText: 'Name'), autofocus: edit == null),
+            Wrap(spacing: 8, children: [
+              for (final k in kIdentityColors)
+                GestureDetector(
+                  onTap: () => set(() => color = k),
+                  child: CircleAvatar(radius: 14, backgroundColor: Color(0xFF000000 | k), child: color == k ? const Icon(Icons.check, size: 16, color: Colors.white) : null),
+                ),
+            ]),
+            const SizedBox(height: 12),
+            if (!isTemp)
+              Wrap(spacing: 6, children: [
+                for (final e in kIdentityIcons.entries)
+                  ChoiceChip(label: Icon(e.value, size: 18), selected: icon == e.key, onSelected: (_) => set(() => icon = e.key)),
+              ]),
+            if (isTemp) ...[
+              const Text('Destroy this identity', style: TextStyle(fontSize: 12, color: Colors.white60)),
+              DropdownButton<String>(
+                isExpanded: true,
+                value: policy,
+                items: [for (final e in kClosePolicies.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (v) => set(() => policy = v ?? policy),
+              ),
+              if (policy == 'inactivity')
+                DropdownButton<int>(
+                  isExpanded: true,
+                  value: const [5, 15, 30, 60, 240].contains(ttl) ? ttl : 30,
+                  items: [for (final m in const [5, 15, 30, 60, 240]) DropdownMenuItem(value: m, child: Text('After $m min idle'))],
+                  onChanged: (v) => set(() => ttl = v ?? ttl),
+                ),
+              const Text('Temporary identities live in memory only: nothing about them is written to disk.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+            ] else
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Keep history'), value: keepHistory, onChanged: (v) => set(() => keepHistory = v)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(edit == null ? 'Create' : 'Save')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return;
+  try {
+    if (edit == null) {
+      final i = await c.create(name: name.text, temporary: isTemp, color: color, closePolicy: policy, ttl: ttl);
+      if (i != null) await c.switchTo(i.id);
+    } else {
+      await GeckoApi.updateIdentity(edit.id, name: name.text, color: color, icon: icon, keepHistory: keepHistory, closePolicy: isTemp ? policy : null, ttlMinutes: isTemp ? ttl : null);
+      await c.refreshIdentities();
+    }
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+class LockSettingsScreen extends StatefulWidget {
+  const LockSettingsScreen({super.key, required this.controller, required this.identity});
+  final IdentityController controller;
+  final IdentityInfo identity;
+  @override
+  State<LockSettingsScreen> createState() => _LockSettingsScreenState();
+}
+class _LockSettingsScreenState extends State<LockSettingsScreen> {
+  late String _method = widget.identity.lockMethod;
+  late bool _auto = widget.identity.autoLock;
+  late int _secs = widget.identity.lockSeconds;
+  late bool _reauth = widget.identity.reauthOnSwitch;
+  final TextEditingController _pin = TextEditingController();
+  bool _busy = false;
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+  Future<void> _save() async {
+    if (_method == 'pin' && _pin.text.isEmpty && widget.identity.lockMethod != 'pin') {
+      _say(context, 'Choose a PIN of at least 6 digits');
+      return;
+    }
+    if (_method == 'pin' && _pin.text.isNotEmpty && _pin.text.length < 6) {
+      _say(context, 'The PIN needs at least 6 characters');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await GeckoApi.setLock(widget.identity.id,
+          method: _method, pin: _pin.text.isEmpty ? null : _pin.text, autoLock: _auto, lockSeconds: _secs, reauth: _reauth);
+      await widget.controller.refreshIdentities();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        _say(context, _plain(e));
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text('Lock: ${widget.identity.name}')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('This lock protects only this identity. Opening it, or its saved logins and history, needs the method below.',
+            style: TextStyle(color: Colors.white70)),
+        RadioGroup<String>(
+          groupValue: _method,
+          onChanged: (v) => setState(() => _method = v ?? _method),
+          child: Column(children: [
+            const RadioListTile<String>(title: Text('No lock'), value: 'none'),
+            if (c.biometric || _method == 'biometric')
+              const RadioListTile<String>(title: Text('Fingerprint / face'), subtitle: Text('Biometric only'), value: 'biometric'),
+            if (c.credential || _method == 'device')
+              const RadioListTile<String>(title: Text('Device screen lock'), subtitle: Text('Biometric, PIN, pattern or password of the phone'), value: 'device'),
+            const RadioListTile<String>(title: Text('Separate PIN'), subtitle: Text('Its own PIN, with lockout after wrong tries'), value: 'pin'),
+          ]),
+        ),
+        if (_method == 'pin')
+          TextField(controller: _pin, obscureText: true, keyboardType: TextInputType.visiblePassword, decoration: InputDecoration(labelText: widget.identity.lockMethod == 'pin' ? 'New PIN (leave empty to keep)' : 'PIN (6+ characters)')),
+        if (_method != 'none') ...[
+          SwitchListTile(title: const Text('Auto-lock'), value: _auto, onChanged: (v) => setState(() => _auto = v)),
+          if (_auto)
+            ListTile(
+              title: const Text('Lock after'),
+              trailing: DropdownButton<int>(
+                value: const [0, 30, 60, 300, 900].contains(_secs) ? _secs : 300,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('Leaving the app')),
+                  DropdownMenuItem(value: 30, child: Text('30 seconds')),
+                  DropdownMenuItem(value: 60, child: Text('1 minute')),
+                  DropdownMenuItem(value: 300, child: Text('5 minutes')),
+                  DropdownMenuItem(value: 900, child: Text('15 minutes')),
+                ],
+                onChanged: (v) => setState(() => _secs = v ?? _secs),
+              ),
+            ),
+          SwitchListTile(title: const Text('Ask again when switching to it'), value: _reauth, onChanged: (v) => setState(() => _reauth = v)),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+      ]),
+    );
+  }
+}
+class IdentityLockedView extends StatefulWidget {
+  const IdentityLockedView({super.key, required this.controller, required this.identity});
+  final IdentityController controller;
+  final IdentityInfo identity;
+  @override
+  State<IdentityLockedView> createState() => _IdentityLockedViewState();
+}
+class _IdentityLockedViewState extends State<IdentityLockedView> {
+  final TextEditingController _pin = TextEditingController();
+  String? _error;
+  bool _busy = false;
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+  Future<void> _unlock() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.unlock(widget.identity.id, pin: widget.identity.lockMethod == 'pin' ? _pin.text : null);
+      _pin.clear();
+    } on NativeFailure catch (e) {
+      await widget.controller.refreshIdentities();
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.identity;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          IdentityAvatar(identity: i, size: 64),
+          const SizedBox(height: 12),
+          Text('${i.name} is locked', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          if (i.lockMethod == 'pin')
+            SizedBox(
+              width: 240,
+              child: TextField(controller: _pin, obscureText: true, textAlign: TextAlign.center, keyboardType: TextInputType.visiblePassword, onSubmitted: (_) => _unlock(), decoration: const InputDecoration(hintText: 'PIN')),
+            ),
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.orange))),
+          const SizedBox(height: 16),
+          FilledButton.icon(onPressed: _busy ? null : _unlock, icon: Icon(i.lockMethod == 'pin' ? Icons.lock_open : Icons.fingerprint), label: const Text('Unlock')),
+          TextButton(onPressed: () => showIdentitySwitcher(context, widget.controller), child: const Text('Use another identity')),
+        ]),
+      ),
+    );
+  }
+}
+class PermissionsScreen extends StatefulWidget {
+  const PermissionsScreen({super.key, required this.identity});
+  final IdentityInfo identity;
+  @override
+  State<PermissionsScreen> createState() => _PermissionsScreenState();
+}
+class _PermissionsScreenState extends State<PermissionsScreen> {
+  List<Map<Object?, Object?>> _rows = const [];
+  bool _loading = true;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.permissions(widget.identity.id);
+      if (mounted) setState(() => _rows = r);
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text('Permissions: ${widget.identity.name}')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _rows.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('No saved decisions. Sites are denied location, notifications and similar powers by default, and a decision here applies to this identity only.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                  ),
+                )
+              : ListView(children: [
+                  for (final r in _rows)
+                    ListTile(
+                      title: Text(Uri.tryParse((r['origin'] ?? '').toString())?.host ?? (r['origin'] ?? '').toString()),
+                      subtitle: Text('${r['perm']}: ${r['value'] == 1 ? 'allowed' : 'blocked'}'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          try {
+                            await GeckoApi.removePermission(widget.identity.id, (r['key'] ?? '').toString(), (r['perm'] ?? '').toString());
+                            await _load();
+                          } catch (e) {
+                            if (context.mounted) _say(context, _plain(e));
+                          }
+                        },
+                      ),
+                    ),
+                ]),
+    );
+  }
+}
+class SecurityCenterScreen extends StatefulWidget {
+  const SecurityCenterScreen({super.key, required this.controller, required this.settings});
+  final IdentityController controller;
+  final AppSettings settings;
+  @override
+  State<SecurityCenterScreen> createState() => _SecurityCenterScreenState();
+}
+class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
+  List<Map<Object?, Object?>> _events = const [];
+  List<Map<Object?, Object?>>? _tests;
+  bool _testing = false;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.securityEvents();
+      if (mounted) setState(() => _events = r);
+    } catch (_) {
+    }
+  }
+  Future<void> _runTests() async {
+    setState(() => _testing = true);
+    try {
+      final r = await GeckoApi.selfTest();
+      if (mounted) setState(() => _tests = r);
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+    if (mounted) {
+      setState(() => _testing = false);
+      unawaited(widget.controller.refreshIdentities());
+      unawaited(_load());
+    }
+  }
+  Future<void> _quickPanic() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Quick Panic'),
+        content: Text(widget.settings.panicWipesVault
+            ? 'Destroys all temporary identities, locks every permanent identity, cancels active downloads, and permanently erases the encrypted download vault.'
+            : 'Destroys all temporary identities, locks every permanent identity, and cancels active downloads. Permanent identity data and saved vault downloads are kept.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm panic'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final authenticated = await GeckoApi.authenticate('Confirm Quick Panic');
+      if (!authenticated || !mounted) {
+        _say(context, 'Quick Panic cancelled: device authentication was not completed.');
+        return;
+      }
+      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
+      await widget.controller.downloads.cancelAll();
+      await widget.controller.refreshIdentities();
+      await widget.controller.loadTabs();
+      unawaited(_load());
+      if (mounted) _say(context, 'Quick Panic complete. Temporary identities removed; permanent identities are locked.');
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+  }
+  Future<void> _wipeAll() async {
+    final typed = await _typeToConfirm(context, 'Erase everything?', widget.settings.panicWipesVault
+        ? 'Deletes every identity and irreversibly destroys the encrypted download vault. This cannot be undone.'
+        : 'Deletes every identity, including permanent ones, with all their logins, tabs, bookmarks and history. This cannot be undone.', 'WIPE EVERYTHING');
+    if (typed == null) return;
+    try {
+      await GeckoApi.panic('everything', confirm: typed, wipeVault: widget.settings.panicWipesVault);
+      await widget.controller.start();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    String when(Object? ts) {
+      final d = DateTime.fromMillisecondsSinceEpoch((ts as num?)?.toInt() ?? 0);
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Security centre')),
+      body: ListView(children: [
+        ListTile(leading: const Icon(Icons.bolt, color: Colors.orange), title: const Text('Quick panic'), subtitle: const Text('Temporary identities removed; storage cleanup is queued for retry. Permanent data is kept.'), onTap: _quickPanic),
+        ListTile(leading: const Icon(Icons.delete_forever, color: Colors.redAccent), title: const Text('Erase everything'), subtitle: const Text('Requires typing a confirmation phrase'), onTap: _wipeAll),
+        const Divider(),
+        ListTile(
+          leading: Icon(Icons.verified_user, color: kGreen),
+          title: const Text('Run isolation tests'),
+          subtitle: const Text('Creates throwaway identities and checks that they cannot reach each other'),
+          trailing: _testing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+          onTap: _testing ? null : _runTests,
+        ),
+        if (_tests != null)
+          for (final t in _tests!)
+            ListTile(
+              dense: true,
+              leading: Icon(t['pass'] == true ? Icons.check_circle : Icons.error, color: t['pass'] == true ? kGreen : Colors.redAccent, size: 20),
+              title: Text((t['name'] ?? '').toString()),
+              subtitle: (t['detail'] ?? '').toString().isEmpty ? null : Text((t['detail'] ?? '').toString()),
+            ),
+        const Divider(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+          child: Row(children: [
+            Expanded(child: Text('SECURITY LOG', style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1))),
+            TextButton(
+              onPressed: () async {
+                try {
+                  await GeckoApi.clearSecurityEvents();
+                } catch (_) {}
+                await _load();
+              },
+              child: const Text('Clear'),
+            ),
+          ]),
+        ),
+        if (_events.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Nothing recorded.', style: TextStyle(color: Colors.white54))),
+        for (final e in _events)
+          ListTile(
+            dense: true,
+            title: Text((e['kind'] ?? '').toString().replaceAll('_', ' ')),
+            subtitle: Text([
+              widget.controller.identities.where((i) => i.id == e['identity']).map((i) => i.name).join(),
+              (e['detail'] ?? '').toString(),
+            ].where((s) => s.isNotEmpty).join(' · ')),
+            trailing: Text(when(e['ts']), style: const TextStyle(fontSize: 11, color: Colors.white38)),
+          ),
+        const SizedBox(height: 24),
+      ]),
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/screens.dart)"
+cat > lib/ui/screens.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../security/security_shield.dart';
+import '../services/download_manager.dart';
+import '../services/download_utils.dart';
+import '../services/gecko_api.dart';
+import '../services/native_bridge.dart';
+import '../services/settings_store.dart';
+import 'vault_screens.dart';
+Color kBar = const Color(0xFF111827);
+Color kGreen = const Color(0xFF10B981);
+Color kCard = const Color(0xFF1F2937);
+class IntegrityBlockedScreen extends StatelessWidget {
+  const IntegrityBlockedScreen({super.key, required this.report, required this.onExit});
+  final IntegrityReport report;
+  final VoidCallback onExit;
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B0F17),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.gpp_bad, size: 56, color: Color(0xFFEF4444)),
+            const SizedBox(height: 12),
+            const Text('Integrity check failed', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Text('Strict integrity mode is on, so GhostLeaf will not run in this state:',
+                style: TextStyle(color: Colors.white70)),
+            const SizedBox(height: 12),
+            for (final f in report.findings) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $f')),
+            const Spacer(),
+            FilledButton(onPressed: onExit, child: const Text('Exit')),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+class ReaderBlock {
+  final String tag;
+  final String text;
+  const ReaderBlock(this.tag, this.text);
+}
+class ReaderScreen extends StatefulWidget {
+  const ReaderScreen({super.key, required this.title, required this.blocks});
+  final String title;
+  final List<ReaderBlock> blocks;
+  @override
+  State<ReaderScreen> createState() => _ReaderScreenState();
+}
+class _ReaderScreenState extends State<ReaderScreen> {
+  double _scale = 1.0;
+  TextStyle _style(String tag) {
+    switch (tag) {
+      case 'H1':
+        return const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, height: 1.3);
+      case 'H2':
+        return const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, height: 1.3);
+      case 'H3':
+      case 'H4':
+        return const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.3);
+      case 'PRE':
+        return const TextStyle(fontSize: 13, fontFamily: 'monospace', height: 1.4);
+      case 'BLOCKQUOTE':
+        return const TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: Colors.white70, height: 1.6);
+      default:
+        return const TextStyle(fontSize: 16, height: 1.6);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBar,
+        title: const Text('Reader'),
+        actions: [
+          IconButton(
+              icon: const Icon(Icons.text_decrease),
+              onPressed: () => setState(() => _scale = (_scale - 0.1).clamp(0.7, 2.0))),
+          IconButton(
+              icon: const Icon(Icons.text_increase),
+              onPressed: () => setState(() => _scale = (_scale + 0.1).clamp(0.7, 2.0))),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+        children: [
+          Text(widget.title, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+          const SizedBox(height: 12),
+          for (final b in widget.blocks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SelectableText(
+                b.tag == 'LI' ? '•  ${b.text}' : b.text,
+                textScaler: TextScaler.linear(_scale),
+                style: _style(b.tag),
+              ),
+            ),
+          const SizedBox(height: 12),
+          const Text('Text-only view: no images, scripts or network requests.',
+              style: TextStyle(fontSize: 11, color: Colors.white38)),
+        ],
+      ),
+    );
+  }
+}
+class DownloadsScreen extends StatefulWidget {
+  const DownloadsScreen({super.key, required this.manager});
+  final DownloadManager manager;
+  @override
+  State<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+class _DownloadsScreenState extends State<DownloadsScreen> {
+  List<VaultEntry> _entries = const [];
+  bool _loading = true;
+  int _doneSeen = 0;
+  String _query = '';
+  @override
+  void initState() {
+    super.initState();
+    widget.manager.addListener(_onManager);
+    _reload();
+  }
+  @override
+  void dispose() {
+    widget.manager.removeListener(_onManager);
+    super.dispose();
+  }
+  void _onManager() {
+    final done = widget.manager.tasks.where((t) => t.state == DownloadState.done).length;
+    if (done != _doneSeen) {
+      _doneSeen = done;
+      _reload();
+    }
+  }
+  Future<void> _reload() async {
+    try {
+      final list = await NativeBridge.vaultList();
+      list.sort((a, b) => b.addedMs.compareTo(a.addedMs));
+      if (!mounted) return;
+      setState(() {
+        _entries = list;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
+  Future<bool> _confirm(String title, String body, String ok) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(ok)),
+        ],
+      ),
+    );
+    return r ?? false;
+  }
+  Future<void> _export(VaultEntry e) async {
+    final risk = RiskAnalyzer.assess(e.name, e.mime);
+    if (risk.level == RiskLevel.high) {
+      final ok = await _confirm('Export risky file?', '${e.name}\n\n${risk.note}\n\nOnly export files you trust.', 'Export');
+      if (!ok) return;
+    }
+    try {
+      final saved = await NativeBridge.vaultExport(e.id);
+      _toast(saved ? 'Decrypted copy saved.' : 'Export cancelled.');
+    } catch (_) {
+      _toast('Export failed.');
+    }
+  }
+  Future<void> _delete(VaultEntry e) async {
+    if (!await _confirm('Delete from vault?', e.name, 'Delete')) return;
+    await NativeBridge.vaultDelete(e.id);
+    await _reload();
+  }
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: kBar,
+          title: const Text('Downloads & Vault'),
+          actions: [
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'pause') widget.manager.pauseAll();
+                if (v == 'resume') widget.manager.resumeAll();
+                if (v == 'clear') unawaited(widget.manager.clearFinished());
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'pause', child: Text('Pause all')),
+                PopupMenuItem(value: 'resume', child: Text('Resume all')),
+                PopupMenuItem(value: 'clear', child: Text('Clear finished')),
+              ],
+            ),
+          ],
+          bottom: const TabBar(tabs: [Tab(text: 'Transfers'), Tab(text: 'Encrypted vault')]),
+        ),
+        body: TabBarView(children: [_transfers(), _vault()]),
+      ),
+    );
+  }
+  Widget _transfers() {
+    return ListenableBuilder(
+      listenable: widget.manager,
+      builder: (context, _) {
+        final tasks = widget.manager.tasks;
+        if (tasks.isEmpty) {
+          return const Center(child: Text('No transfers yet.', style: TextStyle(color: Colors.white54)));
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: tasks.length,
+          itemBuilder: (_, i) => _taskCard(tasks[i]),
+        );
+      },
+    );
+  }
+  Widget _taskCard(DownloadTask t) {
+    final m = widget.manager;
+    String status;
+    switch (t.state) {
+      case DownloadState.queued:
+        status = 'Queued';
+        break;
+      case DownloadState.running:
+        status = '${formatBytes(t.received)} / ${t.total > 0 ? formatBytes(t.total) : '?'}'
+            '  •  ${formatBytes(t.bytesPerSec)}/s  •  ETA ${formatEta(t.etaSeconds)}'
+            '${t.connections > 1 ? '  •  ${t.connections} connections' : ''}';
+        break;
+      case DownloadState.paused:
+        status = 'Paused at ${formatBytes(t.received)}';
+        break;
+      case DownloadState.finishing:
+        status = 'Encrypting into vault…';
+        break;
+      case DownloadState.done:
+        status = 'Sealed in vault  •  ${formatBytes(t.total)}';
+        break;
+      case DownloadState.failed:
+        status = t.error ?? 'Failed';
+        break;
+      case DownloadState.canceled:
+        status = 'Cancelled';
+        break;
+    }
+    final risky = t.risk.level != RiskLevel.low && t.risk.note.isNotEmpty;
+    return Card(
+      color: kCard,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(t.url.host, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          const SizedBox(height: 8),
+          if (t.state == DownloadState.running || t.state == DownloadState.paused)
+            LinearProgressIndicator(value: t.total > 0 ? t.progress : null, color: kGreen),
+          const SizedBox(height: 6),
+          Text(status,
+              style: TextStyle(fontSize: 12, color: t.state == DownloadState.failed ? const Color(0xFFF87171) : Colors.white70)),
+          if (t.sha256 != null)
+            SelectableText('SHA-256 ${t.sha256}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+          if (risky)
+            Text('⚠ ${t.risk.note}',
+                style: TextStyle(fontSize: 12, color: t.risk.level == RiskLevel.high ? const Color(0xFFF87171) : Colors.orange)),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            if (t.state == DownloadState.running || t.state == DownloadState.queued)
+              IconButton(tooltip: 'Pause', icon: const Icon(Icons.pause), onPressed: () => m.pause(t)),
+            if (t.state == DownloadState.paused || t.state == DownloadState.failed)
+              IconButton(tooltip: 'Resume / retry', icon: const Icon(Icons.play_arrow), onPressed: () => m.resume(t)),
+            if (t.state != DownloadState.done && t.state != DownloadState.canceled && t.state != DownloadState.finishing)
+              IconButton(tooltip: 'Cancel', icon: const Icon(Icons.close), onPressed: () => m.cancel(t)),
+            if (t.state == DownloadState.done || t.state == DownloadState.canceled || t.state == DownloadState.failed)
+              IconButton(tooltip: 'Clear', icon: const Icon(Icons.delete_outline), onPressed: () => m.remove(t)),
+          ]),
+        ]),
+      ),
+    );
+  }
+  Widget _vault() {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_entries.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Downloads are sealed here with AES-256-GCM. The key never leaves the Android Keystore.',
+              textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+        ),
+      );
+    }
+    final q = _query.trim().toLowerCase();
+    final shown = q.isEmpty ? _entries : _entries.where((e) => e.name.toLowerCase().contains(q)).toList();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: TextField(
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search vault', isDense: true),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      ),
+      Expanded(child: _vaultList(shown)),
+    ]);
+  }
+  Widget _vaultList(List<VaultEntry> shown) {
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: shown.length,
+      itemBuilder: (_, i) {
+        final e = shown[i];
+        final kind = previewKindFor(e.name);
+        return Card(
+          color: kCard,
+          child: ListTile(
+            title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${formatBytes(e.size)}  •  ${e.sha256.length >= 12 ? e.sha256.substring(0, 12) : e.sha256}…'),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (kind != null)
+                IconButton(
+                  tooltip: 'Preview',
+                  icon: const Icon(Icons.visibility_outlined),
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => VaultPreviewScreen(entry: e, kind: kind))),
+                ),
+              IconButton(tooltip: 'Export decrypted copy', icon: const Icon(Icons.save_alt), onPressed: () => _export(e)),
+              IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(e)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, required this.settings, required this.identityId});
+  final AppSettings settings;
+  final String identityId;
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _searx = TextEditingController(text: widget.settings.searxBase);
+  late final TextEditingController _doh = TextEditingController(text: widget.settings.dohCustom);
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.settings.reloadFromNative());
+  }
+  @override
+  void dispose() {
+    _searx.dispose();
+    _doh.dispose();
+    super.dispose();
+  }
+  Widget _dropdown<T>(String title, T value, Map<T, String> options, ValueChanged<T> onChanged, {String? subtitle}) {
+    return ListTile(
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: DropdownButton<T>(
+        value: value,
+        underline: const SizedBox.shrink(),
+        items: [for (final e in options.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value))],
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+      ),
+    );
+  }
+  Widget _header(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1)),
+      );
+  Future<void> _addFilterException() async {
+    final controller = TextEditingController();
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Website exception'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: 'Domain', hintText: 'example.com', helperText: 'Applies to this domain and its subdomains.'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'allow'), child: const Text('Allow trackers')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'block'), child: const Text('Block trackers')),
+        ],
+      ),
+    );
+    final host = controller.text;
+    controller.dispose();
+    if (choice == null || !mounted) return;
+    try {
+      await widget.settings.addFilterException(widget.identityId, choice, host);
+      await GeckoApi.refreshFilterConfig(widget.identityId);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+  Future<void> _removeFilterException(String action, String host) async {
+    await widget.settings.removeFilterException(widget.identityId, action, host);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
+  Future<void> _allowLearnedHost(String host) async {
+    await widget.settings.addFilterException(widget.identityId, 'allow', host);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
+  Future<void> _setFilterCategory(String category, bool enabled) async {
+    await widget.settings.setFilterCategory(widget.identityId, category, enabled);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
+  Future<void> _copyDiagnostics() async {
+    try {
+      final log = await NativeBridge.readDiagnostics();
+      await Clipboard.setData(ClipboardData(text: log));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Diagnostic log copied. Paste it into this chat.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read diagnostic log: $e')),
+      );
+    }
+  }
+  Future<void> _setScreenshotProtection(bool enabled) async {
+    final s = widget.settings;
+    if (!enabled) {
+      final authenticated = await GeckoApi.authenticate('Turn off screenshot protection');
+      if (!authenticated || !mounted) return;
+    }
+    final previous = s.screenshotProtection;
+    try {
+      await NativeBridge.setScreenshotProtection(enabled);
+      await s.setScreenshotProtection(enabled);
+    } catch (e) {
+      if (s.screenshotProtection != previous) await s.setScreenshotProtection(previous);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not change screenshot protection: $e')),
+        );
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Settings')),
+      body: ListenableBuilder(
+        listenable: s,
+        builder: (context, _) => ListView(children: [
+          _header('Identities'),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text('Every identity has a separate Gecko storage context and cookie jar. Use a dedicated locked identity for banking. Lock, auto-lock, temporary lifetime and permissions are configured from the identity switcher.',
+                style: TextStyle(fontSize: 12, color: Colors.white60)),
+          ),
+          _header('Secure DNS (applies after restarting the app)'),
+          _dropdown<int>('DNS-over-HTTPS', s.dohMode, const {0: 'Off (system DNS)', 1: 'On, fall back to system', 2: 'On, never fall back'}, s.setDohMode),
+          _dropdown<int>('Provider', s.dohProvider, const {0: 'Cloudflare', 1: 'Quad9', 2: 'Mullvad', 3: 'Custom'}, s.setDohProvider),
+          if (s.dohProvider == 3)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: _doh,
+                decoration: const InputDecoration(labelText: 'DoH URL (https://…/dns-query)'),
+                keyboardType: TextInputType.url,
+                onSubmitted: s.setDohCustom,
+                onEditingComplete: () => s.setDohCustom(_doh.text),
+              ),
+            ),
+          _header('Search'),
+          _dropdown<SearchEngine>('Search engine', s.searchEngine,
+              {for (final e in SearchEngine.values) e: e.label}, s.setSearchEngine),
+          _header('Home screen'),
+          SwitchListTile(title: const Text('Show Library on Home'), subtitle: const Text('Shows Bookmarks, Downloads and History shortcuts.'), value: s.showLibrary, onChanged: s.setShowLibrary),
+          SwitchListTile(title: const Text('Show Recently Visited on Home'), subtitle: const Text('Shows recent browsing history on the start page.'), value: s.showRecentlyVisited, onChanged: s.setShowRecentlyVisited),
+          _header('Appearance'),
+          _dropdown<String>('Theme', s.themeMode, const {'dark': 'Dark', 'light': 'Light', 'system': 'Follow system'}, s.setThemeMode),
+          _dropdown<int>('Accent colour', s.accentColor, const {
+            0: 'Mint', 1: 'Ocean blue', 2: 'Violet', 3: 'Rose',
+            4: 'Amber', 5: 'Emerald', 6: 'Coral', 7: 'Indigo', 8: 'Teal',
+          }, s.setAccentColor),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(spacing: 10, runSpacing: 8, children: [
+              for (final entry in const <(int, Color)>[
+                (0, Color(0xFF10B981)), (1, Color(0xFF3B82F6)), (2, Color(0xFF8B5CF6)),
+                (3, Color(0xFFEC4899)), (4, Color(0xFFF59E0B)), (5, Color(0xFF34D399)),
+                (6, Color(0xFFFB7185)), (7, Color(0xFF6366F1)), (8, Color(0xFF14B8A6)),
+              ])
+                InkWell(
+                  onTap: () => s.setAccentColor(entry.$1),
+                  borderRadius: BorderRadius.circular(22),
+                  child: Container(
+                    width: 30, height: 30,
+                    decoration: BoxDecoration(
+                      color: entry.$2, shape: BoxShape.circle,
+                      border: Border.all(color: s.accentColor == entry.$1 ? Theme.of(context).colorScheme.onSurface : Colors.transparent, width: 3),
+                    ),
+                    child: s.accentColor == entry.$1 ? const Icon(Icons.check, size: 17, color: Colors.white) : null,
+                  ),
+                ),
+            ]),
+          ),
+          SwitchListTile(title: const Text('Compact layout'), subtitle: const Text('Reduces spacing on the Home screen.'), value: s.compactMode, onChanged: s.setCompactMode),
+          _header('Accessibility — app'),
+          _dropdown<int>('App text size', s.appFontScale, const {100: 'Normal', 115: 'Large', 130: 'Extra large', 150: 'Maximum'}, s.setAppFontScale,
+            subtitle: 'Changes GhostLeaf menus, settings, labels and buttons.'),
+          _dropdown<int>('App text colour', s.appTextColor, const {0: 'Theme default', 1: 'White', 2: 'Black', 3: 'Yellow'}, s.setAppTextColor),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Theme.of(context).dividerColor)),
+              child: Text('Accessibility preview — GhostLeaf menus and settings', style: TextStyle(fontSize: 16 * s.appFontScale / 100, fontWeight: FontWeight.w600,
+                color: const [null, Colors.white, Colors.black, Colors.yellow][s.appTextColor])),
+            ),
+          ),
+          _header('Accessibility — webpages'),
+          _dropdown<int>('Webpage text size', s.webTextScale, const {100: 'Normal', 125: 'Large', 150: 'Extra large', 175: 'Very large', 200: 'Maximum'}, s.setWebTextScale,
+            subtitle: 'Applies to text in supported webpage content.'),
+          _dropdown<int>('Webpage text colour', s.webTextColor, const {0: 'Website default', 1: 'White', 2: 'Black', 3: 'Yellow', 4: 'Light blue'}, s.setWebTextColor),
+          _dropdown<int>('Webpage background', s.webBackgroundColor, const {0: 'Website default', 1: 'Black', 2: 'White', 3: 'Dark grey', 4: 'Cream'}, s.setWebBackgroundColor),
+          SwitchListTile(title: const Text('High contrast webpages'), subtitle: const Text('Improves text contrast and link visibility.'), value: s.webHighContrast, onChanged: s.setWebHighContrast),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Reset accessibility settings'),
+              onPressed: () async {
+                await s.resetAccessibility();
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Accessibility settings reset')));
+              },
+            ),
+          ),
+          _header('Startup'),
+          SwitchListTile(
+            title: const Text('Restore previous browsing session'),
+            subtitle: const Text('OFF by default: GhostLeaf opens Home. Saved tabs remain in the Tabs screen and can be reopened manually.'),
+            value: s.restoreSession,
+            onChanged: s.setRestoreSession,
+          ),
+          if (s.searchEngine == SearchEngine.searxng)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: _searx,
+                decoration: const InputDecoration(labelText: 'SearXNG instance (https://…)'),
+                keyboardType: TextInputType.url,
+                onSubmitted: s.setSearxBase,
+                onEditingComplete: () => s.setSearxBase(_searx.text),
+              ),
+            ),
+          _header('Network protection'),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'GhostLeaf-owned rules are configured separately for each identity. Changes apply to its open tabs immediately. Local and private-network destinations remain blocked.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Automatically learn tracker rules'),
+            subtitle: const Text('GhostLeaf observes third-party requests and activates only high-confidence rules seen across multiple websites. Temporary identities are not learned.'),
+            value: s.autoLearnTrackers,
+            onChanged: s.setAutoLearnTrackers,
+          ),
+          ListTile(
+            title: const Text('Automatically learned rules'),
+            subtitle: Text('${s.learnedFilterRules(widget.identityId).length} active rule(s). Use Allow to undo a false positive.'),
+          ),
+          for (final host in s.learnedFilterRules(widget.identityId))
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.auto_awesome, color: kGreen),
+              title: Text(host),
+              subtitle: const Text('Automatically learned · active'),
+              trailing: IconButton(
+                tooltip: 'Allow this domain',
+                icon: const Icon(Icons.check_circle_outline),
+                onPressed: () => _allowLearnedHost(host),
+              ),
+            ),
+          for (final entry in const <(String, String)>[
+            ('advertising', 'Advertising'),
+            ('analytics', 'Analytics'),
+            ('social', 'Social widgets'),
+            ('attribution', 'Attribution'),
+          ])
+            SwitchListTile(
+              title: Text(entry.$2),
+              subtitle: const Text('Block this category of tracker hosts'),
+              value: s.filterCategories(widget.identityId)[entry.$1] ?? true,
+              onChanged: (v) => _setFilterCategory(entry.$1, v),
+            ),
+          ListTile(
+            title: const Text('Website exceptions'),
+            subtitle: const Text('Allow exceptions override static and automatically learned rules. Block exceptions force tracker blocking for a domain and its subdomains.'),
+            trailing: IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: _addFilterException),
+          ),
+          for (final action in const ['allow', 'block'])
+            for (final host in s.filterExceptions(widget.identityId, action))
+              ListTile(
+                dense: true,
+                leading: Icon(action == 'allow' ? Icons.check_circle_outline : Icons.block,
+                    color: action == 'allow' ? kGreen : Colors.orange),
+                title: Text(host),
+                subtitle: Text(action == 'allow' ? 'Trackers allowed' : 'Trackers blocked'),
+                trailing: IconButton(
+                  tooltip: 'Remove exception',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _removeFilterException(action, host),
+                ),
+              ),
+          _header('Diagnostics'),
+          ListTile(
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('Copy diagnostic log'),
+            subtitle: const Text('Copies recent browser lifecycle and crash events. Does not include webpage URLs or page content.'),
+            trailing: const Icon(Icons.copy),
+            onTap: _copyDiagnostics,
+          ),
+          _header('Engine hardening (applies after restarting the app)'),
+          ListTile(
+            leading: Icon(Icons.layers_outlined, color: kGreen),
+            title: Text('Site isolation (Gecko Fission)'),
+            subtitle: Text('Enabled in the Gecko runtime configuration.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.block, color: kGreen),
+            title: Text('Network tracker blocking'),
+            subtitle: Text('GhostLeaf-owned advertising, analytics, social and attribution rules. Categories and website exceptions are configured per identity above.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.extension, color: kGreen),
+            title: Text('Third-party extensions'),
+            subtitle: Text('Not supported. Only GhostLeaf’s built-in page-tools and tracker-filter extension is installed.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.warning_amber_rounded, color: kGreen),
+            title: Text('Local phishing heuristics'),
+            subtitle: Text('Checks look-alike domains and suspicious URL patterns locally. This is not a cloud AI model.'),
+          ),
+          SwitchListTile(
+            title: const Text('Maximum security'),
+            subtitle: const Text('No JavaScript JIT, WebAssembly, WebGL, web fonts or DRM. Some sites slow down or break. Applies after restarting the app.'),
+            value: s.maximumSecurity,
+            onChanged: s.setMaximumSecurity,
+          ),
+          SwitchListTile(
+            title: const Text('Block WebRTC'),
+            subtitle: const Text('Stops IP leaks around a VPN; breaks in-browser video calls'),
+            value: s.blockWebRtc,
+            onChanged: s.setBlockWebRtc,
+          ),
+          SwitchListTile(
+            title: const Text('Fingerprint protection'),
+            subtitle: const Text('Firefox resist-fingerprinting: uniform screen, timezone, fonts and timing'),
+            value: s.fingerprintProtection,
+            onChanged: s.setFingerprintProtection,
+          ),
+          SwitchListTile(
+            title: const Text('Hide cookie banners and ad slots'),
+            subtitle: const Text('Page style rules for well-known consent pop-ups and ad containers'),
+            value: s.cosmeticCleanup,
+            onChanged: s.setCosmeticCleanup,
+          ),
+          SwitchListTile(
+            title: const Text('Google Safe Browsing'),
+            subtitle: const Text('Malware warnings, but sends hashed URL prefixes to Google'),
+            value: s.safeBrowsing,
+            onChanged: s.setSafeBrowsing,
+          ),
+          SwitchListTile(
+            title: const Text('Domain Lock'),
+            subtitle: const Text('Stops automatic redirects to a different site. You can approve a single destination without disabling protection.'),
+            value: s.domainLockEnabled,
+            onChanged: s.setDomainLockEnabled,
+          ),
+          SwitchListTile(
+            title: const Text('Banking-only mode'),
+            subtitle: const Text('Restricts navigation to a built-in allowlist of banks and payment providers. This applies to the whole browser until switched off.'),
+            value: s.bankingOnlyMode,
+            onChanged: s.setBankingOnlyMode,
+          ),
+          _header('Downloads'),
+          ListTile(
+            leading: Icon(Icons.all_inclusive, color: kGreen),
+            title: Text('No fixed per-file size limit'),
+            subtitle: Text('Downloads stop automatically before critically low device storage (256 MB reserve).'),
+          ),
+          _dropdown<int>('Parallel connections per file', s.segments,
+              const {1: '1', 2: '2', 4: '4', 6: '6'}, s.setSegments),
+          _header('Panic & integrity'),
+          SwitchListTile(
+            title: const Text('Panic also erases the vault'),
+            subtitle: const Text('Irreversible: every encrypted download is destroyed'),
+            value: s.panicWipesVault,
+            onChanged: s.setPanicWipesVault,
+          ),
+          SwitchListTile(
+            title: const Text('Route through Tor (needs Orbot)'),
+            subtitle: const Text('Start Orbot first. Pages will not load without it. Restart GhostLeaf after changing. Not as anonymous as Tor Browser.'),
+            value: s.useTor,
+            onChanged: s.setUseTor,
+          ),
+          SwitchListTile(
+            title: const Text('Block risky downloads'),
+            subtitle: const Text('Refuses apps, programs and other files rated high risk'),
+            value: s.blockRiskyDownloads,
+            onChanged: s.setBlockRiskyDownloads,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.screenshot_monitor),
+            title: const Text('Screenshot protection'),
+            subtitle: const Text('Blocks screenshots, screen recording and app previews. Turning it off requires biometric or device authentication.'),
+            value: s.screenshotProtection,
+            onChanged: _setScreenshotProtection,
+          ),
+          SwitchListTile(
+            title: const Text('App lock'),
+            subtitle: const Text('Ask for biometrics or your screen lock when GhostLeaf opens'),
+            value: s.appLock,
+            onChanged: s.setAppLock,
+          ),
+          SwitchListTile(
+            title: const Text('Strict integrity mode'),
+            subtitle: const Text('Refuse to run if hooking, debugging or a re-signed APK is detected'),
+            value: s.strictIntegrity,
+            onChanged: s.setStrictIntegrity,
+          ),
+          const SizedBox(height: 32),
+        ]),
+      ),
+    );
+  }
+}
+class PrivacyScreen extends StatefulWidget {
+  const PrivacyScreen({
+    super.key,
+    required this.stats,
+    required this.settings,
+    required this.integrity,
+    required this.identity,
+    required this.biometric,
+  });
+  final PrivacyStats stats;
+  final AppSettings settings;
+  final IntegrityReport integrity;
+  final IdentityInfo? identity;
+  final bool biometric;
+  @override
+  State<PrivacyScreen> createState() => _PrivacyScreenState();
+}
+class _PrivacyScreenState extends State<PrivacyScreen> {
+  String _dns = '…';
+  @override
+  void initState() {
+    super.initState();
+    NativeBridge.privateDnsMode().then((m) {
+      if (mounted) setState(() => _dns = m);
+    });
+  }
+  Widget _stat(String label, int v) => ListTile(
+        dense: true,
+        title: Text(label),
+        trailing: Text('$v', style: const TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold, fontSize: 16)),
+      );
+  Widget _row(String label, String value, {bool good = true}) => ListTile(
+        dense: true,
+        title: Text(label),
+        trailing: Text(value, style: TextStyle(color: good ? const Color(0xFF34D399) : Colors.orange)),
+      );
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    final i = widget.integrity;
+    final dnsGood = _dns == 'hostname' || _dns == 'opportunistic';
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Privacy centre')),
+      body: ListenableBuilder(
+        listenable: widget.stats,
+        builder: (context, _) => ListView(children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('${widget.identity?.name ?? 'No identity'} — counters for this session only. Nothing here is saved or sent anywhere.',
+                style: const TextStyle(color: Colors.white70)),
+          ),
+          _stat('Trackers and unsafe navigations blocked', widget.stats.blockedNavigations),
+          _stat('Tracking links cleaned', widget.stats.linksCleaned),
+          _stat('Downloads sealed in vault', widget.stats.downloadsSecured),
+          _stat('Identities destroyed', widget.stats.wipes),
+          const Divider(),
+          _row('HTTPS-only', 'On'),
+          _row('Third-party cookies', 'Blocked'),
+          _row('Telemetry sent to GhostLeaf', '0 bytes'),
+          _row('WebRTC', s.blockWebRtc ? 'Blocked' : 'Allowed', good: s.blockWebRtc),
+          _row('Fingerprint protection', s.fingerprintProtection ? 'On' : 'Off', good: s.fingerprintProtection),
+          _row('Identity isolation', 'Separate cookie jar per identity'),
+          _row('Lock on this identity', (widget.identity?.hasLock ?? false) ? (widget.identity?.lockMethod ?? '') : 'None', good: widget.identity?.hasLock ?? false),
+          _row('Secure DNS (DoH)', s.dohMode == 0 ? 'Off' : 'On', good: s.dohMode != 0),
+          _row('Android Private DNS (DNS-over-TLS)', _dns, good: dnsGood),
+          if (!dnsGood)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: NativeBridge.openNetworkSettings, child: const Text('Open network settings to enable Private DNS')),
+              ),
+            ),
+          const Divider(),
+          _row('App integrity', i.clean ? 'Clean' : 'Issues found', good: i.clean),
+          if (i.certOk == null) _row('Release signature check', 'Not configured', good: false),
+          for (final f in i.findings)
+            Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text('• $f', style: const TextStyle(color: Colors.orange, fontSize: 12))),
+          const SizedBox(height: 24),
+        ]),
+      ),
+    );
+  }
+}
+class SiteReport {
+  final String host;
+  final int score;
+  final String grade;
+  final int thirdParties;
+  final int trackerHits;
+  final int blockedByEngine;
+  final int cookies;
+  final List<String> notes;
+  const SiteReport({
+    required this.host,
+    required this.score,
+    required this.grade,
+    required this.thirdParties,
+    required this.trackerHits,
+    required this.blockedByEngine,
+    required this.cookies,
+    required this.notes,
+  });
+  static String gradeFor(int score) {
+    if (score >= 90) return 'A+';
+    if (score >= 80) return 'A';
+    if (score >= 65) return 'B';
+    if (score >= 50) return 'C';
+    return 'D';
+  }
+}
+class SiteReportSheet extends StatelessWidget {
+  const SiteReportSheet({super.key, required this.report});
+  final SiteReport report;
+  @override
+  Widget build(BuildContext context) {
+    final r = report;
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
+            child: Text(r.grade, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF34D399))),
+          ),
+          const SizedBox(width: 16),
+          Expanded(child: Text(r.host, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+        ]),
+        const SizedBox(height: 16),
+        Text('Score ${r.score}/100'),
+        Text('Third-party hosts contacted: ${r.thirdParties}'),
+        Text('Known tracker hosts that got through: ${r.trackerHits}'),
+        Text('Cookies stored: ${r.cookies}'),
+        Text('Blocked by the engine on this page: ${r.blockedByEngine}'),
+        const Text('HTTPS: enforced'),
+        for (final n in r.notes) Padding(padding: const EdgeInsets.only(top: 6), child: Text('⚠ $n', style: const TextStyle(color: Colors.orange))),
+        const SizedBox(height: 8),
+        const Text('Computed on-device from what this page loaded.', style: TextStyle(fontSize: 11, color: Colors.white38)),
+      ]),
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/vault_screens.dart)"
+cat > lib/ui/vault_screens.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/download_utils.dart';
+import '../services/gecko_api.dart';
+import '../services/native_bridge.dart';
+import '../services/secure_stores.dart';
+import 'screens.dart';
+class BookmarksScreen extends StatefulWidget {
+  const BookmarksScreen({super.key, required this.identityId, required this.title});
+  final String identityId;
+  final String title;
+  @override
+  State<BookmarksScreen> createState() => _BookmarksScreenState();
+}
+class _BookmarksScreenState extends State<BookmarksScreen> {
+  List<Map<Object?, Object?>>? _rows;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.bookmarks(widget.identityId);
+      if (mounted) setState(() => _rows = r);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text(widget.title)),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : rows == null
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('No bookmarks in this identity. Bookmarks are encrypted and never shared between identities.',
+                            textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                      ),
+                    )
+                  : ListView(children: [
+                      for (final b in rows)
+                        ListTile(
+                          title: Text((b['title'] ?? '').toString().isEmpty ? (b['url'] ?? '').toString() : (b['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text((b['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, (b['url'] ?? '').toString()),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              try {
+                                await GeckoApi.removeBookmark(widget.identityId, (b['id'] as num?)?.toInt() ?? 0);
+                              } catch (_) {}
+                              await _load();
+                            },
+                          ),
+                        ),
+                    ]),
+    );
+  }
+}
+class ReadingListScreen extends StatefulWidget {
+  const ReadingListScreen({super.key, required this.identityId, required this.title});
+  final String identityId;
+  final String title;
+  @override
+  State<ReadingListScreen> createState() => _ReadingListScreenState();
+}
+class _ReadingListScreenState extends State<ReadingListScreen> {
+  List<Map<Object?, Object?>>? _rows;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final rows = await GeckoApi.readingList(widget.identityId);
+      if (mounted) setState(() { _rows = rows; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text(widget.title)),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : rows == null
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? const Center(child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('Your Reading List is empty. Save a webpage from More to read it later.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                    ))
+                  : ListView(children: [
+                      for (final item in rows)
+                        ListTile(
+                          leading: const Icon(Icons.article_outlined),
+                          title: Text((item['title'] ?? '').toString().isEmpty
+                            ? (item['url'] ?? '').toString()
+                            : (item['title'] ?? '').toString(),
+                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                          subtitle: Text((item['url'] ?? '').toString(),
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, (item['url'] ?? '').toString()),
+                          trailing: IconButton(
+                            tooltip: 'Remove from Reading List',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              await GeckoApi.removeReadingItem(widget.identityId, (item['id'] as num?)?.toInt() ?? 0);
+                              await _load();
+                            },
+                          ),
+                        ),
+                    ]),
+    );
+  }
+}
+class HistoryScreen extends StatefulWidget {
+  const HistoryScreen({super.key, required this.identityId, required this.title});
+  final String identityId;
+  final String title;
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+class _HistoryScreenState extends State<HistoryScreen> {
+  List<Map<Object?, Object?>>? _rows;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.history(widget.identityId);
+      if (mounted) setState(() => _rows = r);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBar,
+        title: Text(widget.title),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep),
+            tooltip: 'Clear history',
+            onPressed: () async {
+              try {
+                await GeckoApi.clearHistory(widget.identityId);
+              } catch (_) {}
+              await _load();
+            },
+          ),
+        ],
+      ),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : rows == null
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? const Center(child: Text('No history.', style: TextStyle(color: Colors.white54)))
+                  : ListView(children: [
+                      for (final h in rows)
+                        ListTile(
+                          dense: true,
+                          title: Text((h['title'] ?? '').toString().isEmpty ? (h['url'] ?? '').toString() : (h['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text((h['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, (h['url'] ?? '').toString()),
+                        ),
+                    ]),
+    );
+  }
+}
+class PasswordsScreen extends StatefulWidget {
+  const PasswordsScreen({super.key, required this.store, required this.currentHost});
+  final PasswordStore store;
+  final String currentHost;
+  @override
+  State<PasswordsScreen> createState() => _PasswordsScreenState();
+}
+class _PasswordsScreenState extends State<PasswordsScreen> {
+  Timer? _clipTimer;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.store.ensureLoaded());
+  }
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
+  Future<void> _copy(String value, String what) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    _clipTimer?.cancel();
+    _clipTimer = Timer(const Duration(seconds: 30), () {
+      unawaited(Clipboard.setData(const ClipboardData(text: '')));
+    });
+    _toast('$what copied. Clipboard clears in 30 seconds.');
+  }
+  Future<void> _edit(PasswordEntry? existing) async {
+    final site = TextEditingController(text: existing?.site ?? widget.currentHost);
+    final user = TextEditingController(text: existing?.user ?? '');
+    final pass = TextEditingController(text: existing?.password ?? '');
+    final note = TextEditingController(text: existing?.note ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(existing == null ? 'Add login' : 'Edit login'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
+            TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
+            TextField(
+              controller: pass,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                suffixIcon: IconButton(
+                  tooltip: 'Generate',
+                  icon: const Icon(Icons.casino_outlined),
+                  onPressed: () => pass.text = generatePassword(),
+                ),
+              ),
+            ),
+            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    final entry = PasswordEntry(
+      id: existing?.id ?? PasswordStore.newId(),
+      site: site.text.trim(),
+      user: user.text.trim(),
+      password: pass.text,
+      note: note.text.trim(),
+    );
+    site.dispose();
+    user.dispose();
+    pass.dispose();
+    note.dispose();
+    if (ok == true && entry.site.isNotEmpty && entry.password.isNotEmpty) {
+      await widget.store.upsert(entry);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Passwords')),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: kGreen,
+        onPressed: () => _edit(null),
+        child: const Icon(Icons.add),
+      ),
+      body: ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) {
+          final items = widget.store.items;
+          if (items.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                    'Logins are sealed with AES-256-GCM (key in the Android Keystore). '
+                    'There is no autofill: copy a value, paste it, and the clipboard is cleared after 30 seconds.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white54)),
+              ),
+            );
+          }
+          return ListView(padding: const EdgeInsets.only(bottom: 88), children: [
+            for (final e in items)
+              ListTile(
+                title: Text(e.site),
+                subtitle: Text(e.user.isEmpty ? '(no username)' : e.user),
+                onTap: () => _edit(e),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                      tooltip: 'Copy username', icon: const Icon(Icons.person_outline), onPressed: () => _copy(e.user, 'Username')),
+                  IconButton(tooltip: 'Copy password', icon: const Icon(Icons.key), onPressed: () => _copy(e.password, 'Password')),
+                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => widget.store.remove(e)),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+enum PreviewKind { image, text }
+PreviewKind? previewKindFor(String name) {
+  switch (RiskAnalyzer.extensionOf(name)) {
+    case 'png':
+    case 'jpg':
+    case 'jpeg':
+    case 'gif':
+    case 'webp':
+    case 'bmp':
+      return PreviewKind.image;
+    case 'txt':
+    case 'md':
+    case 'csv':
+    case 'json':
+    case 'log':
+      return PreviewKind.text;
+    default:
+      return null;
+  }
+}
+class VaultPreviewScreen extends StatefulWidget {
+  const VaultPreviewScreen({super.key, required this.entry, required this.kind});
+  final VaultEntry entry;
+  final PreviewKind kind;
+  @override
+  State<VaultPreviewScreen> createState() => _VaultPreviewScreenState();
+}
+class _VaultPreviewScreenState extends State<VaultPreviewScreen> {
+  Uint8List? _bytes;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+  Future<void> _load() async {
+    final limit = widget.kind == PreviewKind.image ? 12 * 1024 * 1024 : 512 * 1024;
+    try {
+      final b = await NativeBridge.vaultRead(widget.entry.id, limit);
+      if (mounted) setState(() => _bytes = b);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Too large to preview here. Use Export instead.');
+    }
+  }
+  @override
+  void dispose() {
+    _bytes = null;
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final b = _bytes;
+    Widget body;
+    if (_error != null) {
+      body = Center(child: Text(_error!, style: const TextStyle(color: Colors.white70)));
+    } else if (b == null) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (widget.kind == PreviewKind.image) {
+      body = InteractiveViewer(
+        child: Center(
+          child: Image.memory(b, errorBuilder: (_, __, ___) => const Text('This image could not be decoded.')),
+        ),
+      );
+    } else {
+      body = SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(utf8.decode(b, allowMalformed: true), style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text(widget.entry.name, overflow: TextOverflow.ellipsis)),
+      body: body,
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname pubspec.yaml)"
+cat > pubspec.yaml <<'GHOSTLEAF_EOF'
+name: ghostleaf
+description: Hardened, privacy-first Android browser with isolated identities (Gecko engine), tracker blocking, encrypted download vault and panic wipe.
+publish_to: 'none'
+version: 2.1.0+2
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+flutter:
+  uses-material-design: true
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/identity_test.dart)"
+cat > test/identity_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/services/gecko_api.dart';
+void main() {
+  group('IdentityInfo', () {
+    test('parses a native identity map and applies safe defaults', () {
+      final i = IdentityInfo.fromMap(<Object?, Object?>{'id': 'a1', 'name': 'Work', 'temporary': false, 'color': 0x3B82F6, 'isLocked': true, 'lockMethod': 'pin'});
+      expect(i.name, 'Work');
+      expect(i.hasLock, isTrue);
+      expect(i.isLocked, isTrue);
+      expect(i.keepHistory, isTrue);
+      expect(i.tint.toARGB32(), 0xFF3B82F6);
+    });
+    test('no lock method means no lock', () {
+      final i = IdentityInfo.fromMap(<Object?, Object?>{'id': 'b', 'name': 'x'});
+      expect(i.hasLock, isFalse);
+      expect(i.closePolicy, 'manual');
+    });
+  });
+  group('TabInfo', () {
+    test('label falls back to the host, then to a placeholder', () {
+      expect(TabInfo.fromMap(<Object?, Object?>{'id': '1', 'url': 'https://example.com/a'}).label, 'example.com');
+      expect(TabInfo.fromMap(<Object?, Object?>{'id': '2', 'title': 'Hello'}).label, 'Hello');
+      expect(TabInfo.fromMap(<Object?, Object?>{'id': '3'}).label, 'New tab');
+    });
+  });
+  test('NativeFailure prints its message, or the code when there is none', () {
+    expect(const NativeFailure('LOCKED', 'This identity is locked').toString(), 'This identity is locked');
+    expect(const NativeFailure('LOCKED', '').toString(), 'LOCKED');
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/home_navigation_test.dart)"
+cat > test/home_navigation_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/services/identity_controller.dart';
+void main() {
+  test('keeps the currently selected tab when one is active', () {
+    expect(homeNavigationTabId(selectedTabId: 'tab-2', startupTabId: 'tab-1', tabIds: ['tab-1', 'tab-2']), 'tab-2');
+  });
+  test('reuses the startup tab when Home is shown with session restore disabled', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: 'tab-1', tabIds: ['tab-1']), 'tab-1');
+  });
+  test('does not reuse a stale startup tab that no longer exists', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: 'old-tab', tabIds: ['new-tab']), isNull);
+  });
+  test('returns no tab when there are no existing tabs', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: null, tabIds: const []), isNull);
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/security_shield_test.dart)"
+cat > test/security_shield_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/security/security_shield.dart';
+void main() {
+  group('isPrivateOrLocalHost', () {
+    for (final h in [
+      '127.0.0.1', '127.1', '2130706433', '0x7f.0.0.1', '0177.0.0.1', '10.1.2.3', '172.20.0.1',
+      '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', 'localhost', 'localhost.', 'a.localhost',
+      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', '',
+    ]) {
+      test('blocks $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isTrue));
+    }
+    for (final h in ['duckduckgo.com', '8.8.8.8', '172.32.0.1', 'example.co.uk', '2606:4700::1111']) {
+      test('allows $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isFalse));
+    }
+  });
+  test('tracker matching is suffix-aware, not substring', () {
+    expect(SecurityShield.isTrackerOrAdHost('stats.doubleclick.net'), isTrue);
+    expect(SecurityShield.isTrackerOrAdHost('notdoubleclick.net'), isFalse);
+    expect(SecurityShield.isTrackerOrAdHost('adjust.com'), isFalse);
+    expect(SecurityShield.isTrackerOrAdHost('connect.facebook.net'), isTrue);
+  });
+  test('rule registry has stable, disjoint categories', () {
+    expect(kTrackerRuleCategories.keys.toSet(),
+        {'advertising', 'analytics', 'social', 'attribution'});
+    final all = kTrackerRuleCategories.values.expand((v) => v).toList();
+    expect(all.length, all.toSet().length);
+    expect(all.toSet(), kTrackerDomains.toSet());
+    expect(kTrackerRuleCategories['advertising'], contains('doubleclick.net'));
+    expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
+    expect(kTrackerRuleCategories['social'], contains('facebook.net'));
+    expect(kTrackerRuleCategories['attribution'], contains('appsflyer.com'));
+  });
+  test('baseDomain handles multi-label suffixes', () {
+    expect(SecurityShield.baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
+    expect(SecurityShield.baseDomain('a.b.example.com'), 'example.com');
+    expect(SecurityShield.baseDomain('evil.co.uk'), isNot(SecurityShield.baseDomain('bbc.co.uk')));
+  });
+  group('evaluateNavigation', () {
+    NavigationDecision eval(String u, {String? lock = 'example.com', bool gesture = false}) =>
+        SecurityShield.evaluateNavigation(
+            targetUri: Uri.parse(u), lockedBaseDomain: lock, domainLockEnabled: true, hasUserGesture: gesture);
+    test('blocks http, javascript, file, intent', () {
+      for (final u in ['http://example.com', 'javascript:alert(1)', 'file:///etc/passwd', 'intent://x#Intent;end']) {
+        expect(eval(u).allow, isFalse, reason: u);
+      }
+    });
+    test('blocks credentials in URL', () => expect(eval('https://example.com@evil.com/').allow, isFalse));
+    test('lock blocks automatic cross-site redirect only', () {
+      expect(eval('https://other.org/').allow, isFalse);
+      expect(eval('https://other.org/', gesture: true).allow, isTrue);
+      expect(eval('https://sub.example.com/').allow, isTrue);
+    });
+    test('QR redirect from qrfy.io to youtu.be requires explicit approval', () {
+      expect(eval('https://youtu.be/P_58qzW25Ww', lock: 'qrfy.io').allow, isFalse);
+      expect(eval('https://youtu.be/P_58qzW25Ww', lock: 'qrfy.io', gesture: true).allow, isTrue);
+    });
+  });
+  group('normalizeUserInput', () {
+    test('upgrades http, case-insensitively', () {
+      expect(SecurityShield.normalizeUserInput('http://example.com'), 'https://example.com');
+      expect(SecurityShield.normalizeUserInput('HTTP://Example.com/a'), 'https://Example.com/a');
+    });
+    test('domains vs searches', () {
+      expect(SecurityShield.normalizeUserInput('example.com/x?y=1'), 'https://example.com/x?y=1');
+      expect(SecurityShield.normalizeUserInput('node.js tutorial'), startsWith('https://duckduckgo.com/?q='));
+      expect(SecurityShield.normalizeUserInput('e.g.'), startsWith('https://duckduckgo.com/?q='));
+      expect(SecurityShield.normalizeUserInput('javascript:alert(document.domain)'), startsWith('https://duckduckgo.com/?q='));
+    });
+    test('empty goes home', () => expect(SecurityShield.normalizeUserInput('  '), SecurityShield.homeUrl));
+    test('other engines', () {
+      expect(SecurityShield.normalizeUserInput('hello world', engine: SearchEngine.brave),
+          startsWith('https://search.brave.com/search?q='));
+      expect(SecurityShield.normalizeUserInput('hi', engine: SearchEngine.startpage),
+          startsWith('https://www.startpage.com/sp/search?query='));
+      expect(SecurityShield.normalizeUserInput('hi', engine: SearchEngine.searxng, searxBase: 'searx.example.org'),
+          'https://searx.example.org/search?q=hi');
+      expect(SecurityShield.normalizeUserInput('hi', engine: SearchEngine.searxng), startsWith('https://duckduckgo.com/'));
+    });
+    test('searx base must be public https', () {
+      expect(SecurityShield.parseSearxBase('http://x.example.org'), isNull);
+      expect(SecurityShield.parseSearxBase('192.168.1.5'), isNull);
+      expect(SecurityShield.parseSearxBase(''), isNull);
+    });
+  });
+  group('stripTrackingParams', () {
+    String clean(String u) => SecurityShield.stripTrackingParams(Uri.parse(u)).toString();
+    test('removes only tracking parameters', () {
+      expect(clean('https://amazon.com/item?utm_source=facebook'), 'https://amazon.com/item');
+      expect(clean('https://a.com/x?id=3&utm_medium=x&fbclid=1#f'), 'https://a.com/x?id=3#f');
+      expect(clean('https://a.com/?GCLID=1&q=a%20b'), 'https://a.com/?q=a%20b');
+    });
+    test('leaves clean URLs untouched', () {
+      final u = Uri.parse('https://a.com/?q=1&page=2');
+      expect(identical(SecurityShield.stripTrackingParams(u), u), isTrue);
+    });
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/services_test.dart)"
+cat > test/services_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/security/threat_heuristics.dart';
+import 'package:ghostleaf/services/download_utils.dart';
+void main() {
+  group('FileNamer', () {
+    test('RFC 5987 filename*', () {
+      final n = FileNamer.fromHeaders(
+          url: Uri.parse('https://x.com/d'), contentDisposition: "attachment; filename*=UTF-8''na%C3%AFve%20file.txt");
+      expect(n, 'naïve file.txt');
+    });
+    test('quoted filename', () {
+      expect(FileNamer.fromHeaders(url: Uri.parse('https://x.com/d'), contentDisposition: 'attachment; filename="a b.pdf"'),
+          'a b.pdf');
+    });
+    test('falls back to URL path and MIME', () {
+      expect(FileNamer.fromHeaders(url: Uri.parse('https://x.com/files/report%20final.pdf?x=1')), 'report final.pdf');
+      expect(FileNamer.fromHeaders(url: Uri.parse('https://x.com/download'), mime: 'application/pdf; charset=binary'),
+          'download.pdf');
+    });
+    test('sanitize blocks path tricks and bidi overrides', () {
+      final s = FileNamer.sanitize('../../etc/passwd');
+      expect(s.contains('/'), isFalse);
+      expect(s.startsWith('.'), isFalse);
+      expect(FileNamer.sanitize('photo${String.fromCharCode(0x202E)}gpj.exe'), 'photogpj.exe');
+      expect(FileNamer.sanitize('   '), 'download');
+    });
+    test('long names keep their extension', () {
+      final s = FileNamer.sanitize('${'a' * 300}.pdf');
+      expect(s.length, 120);
+      expect(s.endsWith('.pdf'), isTrue);
+    });
+  });
+  group('RiskAnalyzer', () {
+    test('by extension', () {
+      expect(RiskAnalyzer.assess('setup.apk', null).level, RiskLevel.high);
+      expect(RiskAnalyzer.assess('photo.jpg', null).level, RiskLevel.low);
+      expect(RiskAnalyzer.assess('a.zip', null).level, RiskLevel.medium);
+      expect(RiskAnalyzer.assess('invoice.pdf.exe', null).level, RiskLevel.high);
+    });
+    test('by content', () {
+      expect(RiskAnalyzer.assess('photo.jpg', null, head: [0x4D, 0x5A, 0, 0]).level, RiskLevel.high);
+      expect(RiskAnalyzer.assess('notes.txt', null, head: [0x68, 0x65, 0x6C, 0x6C]).level, RiskLevel.low);
+    });
+  });
+  test('formatBytes', () {
+    expect(formatBytes(0), '0 B');
+    expect(formatBytes(1536), '1.5 KB');
+    expect(formatBytes(5 * 1024 * 1024), '5.0 MB');
+  });
+  group('ThreatHeuristics', () {
+    for (final h in ['paypa1.com', 'secure-paypal-login.xyz', 'paypal.com.evil.xyz', 'xn--pypal-4ve.com', 'amazon.zip']) {
+      test('flags $h', () => expect(ThreatHeuristics.assess(h).suspicious, isTrue));
+    }
+    for (final h in [
+      'duckduckgo.com', 'github.com', 'accounts.google.com', 'bbc.co.uk', 'en.wikipedia.org', 'amazon.in',
+      'mail.yahoo.com', 'example.com', '8.8.8.8',
+    ]) {
+      test('allows $h', () => expect(ThreatHeuristics.assess(h).suspicious, isFalse));
+    }
+    test('banking hosts', () {
+      expect(ThreatHeuristics.isBankingHost('netbanking.hdfcbank.com'), isTrue);
+      expect(ThreatHeuristics.isBankingHost('example.com'), isFalse);
+    });
+  });
+}
+GHOSTLEAF_EOF
+cat >> android/build.gradle.kts <<'GHOSTLEAF_EOF'
+allprojects {
+    repositories {
+        maven { url = uri("https://maven.mozilla.org/maven2/") }
+    }
+}
+GHOSTLEAF_EOF
+cat >> android/app/build.gradle.kts <<'GHOSTLEAF_EOF'
+android {
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        minSdk = 26
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
+    }
+}
+dependencies {
+    implementation("org.mozilla.geckoview:geckoview-omni:162.+")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment:1.8.5")
+    testImplementation("junit:junit:4.13.2")
+}
+GHOSTLEAF_EOF
+mkdir -p android/app/src/test/java/com/ghostleaf/ghostleaf
+cat > android/app/src/test/java/com/ghostleaf/ghostleaf/NetworkAddressPolicyTest.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+class NetworkAddressPolicyTest {
+    @Test fun blocksPrivateAndLoopbackIpv4() {
+        listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
+            "100.64.0.1", "0.0.0.0", "224.0.0.1").forEach {
+            assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun blocksLegacyIpv4Representations() {
+        listOf("127.1", "2130706433", "0x7f000001", "0177.0.0.1").forEach {
+            assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun blocksLocalNamesAndPrivateIpv6() {
+        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1").forEach {
+            assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun permitsOrdinaryPublicHostsAndAddresses() {
+        listOf("example.com", "8.8.8.8", "1.1.1.1", "2606:4700:4700::1111").forEach {
+            assertFalse("$it should be allowed by the private-host check", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun detectsHighConfidenceBrandLookalikes() {
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypa1-login.xyz").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("amazon.zip").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("xn--pypal-4ve.com").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("example.com").isEmpty())
+    }
+    @Test fun detectsBrandNamesHiddenInDeceptiveSubdomainsAndBaseLabels() {
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypal.com.attacker.example").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("hdfcbank.com.evil.in").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypal-shop.example").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("login.paypal.com").isEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("secure.hdfcbank.com").isEmpty())
+    }
+}
+GHOSTLEAF_EOF
+), '');
+    final validHost = host.length <= 253 &&
+        RegExp(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+
+  List<String> filterExceptions(String identityId, String action) =>
+      List<String>.from(_filterConfig(identityId)[action] as List);
+  Future<void> setFilterCategory(String identityId, String category, bool enabled) async {
+    const valid = {'advertising', 'analytics', 'social', 'attribution'};
+    if (!valid.contains(category)) throw ArgumentError('Unknown filter category');
+    final config = _filterConfig(identityId);
+    final categories = Map<String, bool>.from(config['categories'] as Map);
+    categories[category] = enabled;
+    config['categories'] = categories;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> addFilterException(String identityId, String action, String rawHost) async {
+    if (action != 'allow' && action != 'block') throw ArgumentError('Invalid exception action');
+    final host = rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+    final validHost = host.length <= 253 &&
+        RegExp(r'^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$').hasMatch(host);
+    if (!validHost) throw ArgumentError('Enter a valid domain name, such as example.com');
+    final config = _filterConfig(identityId);
+    final opposite = action == 'allow' ? 'block' : 'allow';
+    final oppositeList = List<String>.from(config[opposite] as List)..remove(host);
+    final target = List<String>.from(config[action] as List);
+    if (!target.contains(host)) target.add(host);
+    config[opposite] = oppositeList;
+    config[action] = target;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> removeFilterException(String identityId, String action, String host) async {
+    final config = _filterConfig(identityId);
+    final values = List<String>.from(config[action] as List)..remove(host);
+    config[action] = values;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+}
+class PrivacyStats extends ChangeNotifier {
+  int blockedNavigations = 0;
+  int linksCleaned = 0;
+  int fingerprintAttempts = 0;
+  int cookiesDeleted = 0;
+  int tabsExpired = 0;
+  int downloadsSecured = 0;
+  int wipes = 0;
+  void bump({
+    int blocked = 0,
+    int links = 0,
+    int fingerprint = 0,
+    int cookies = 0,
+    int expired = 0,
+    int downloads = 0,
+    int wipe = 0,
+  }) {
+    blockedNavigations += blocked;
+    linksCleaned += links;
+    fingerprintAttempts += fingerprint;
+    cookiesDeleted += cookies;
+    tabsExpired += expired;
+    downloadsSecured += downloads;
+    wipes += wipe;
+    notifyListeners();
+  }
+  void reset() {
+    blockedNavigations = 0;
+    linksCleaned = 0;
+    fingerprintAttempts = 0;
+    cookiesDeleted = 0;
+    tabsExpired = 0;
+    downloadsSecured = 0;
+    wipes = 0;
+    notifyListeners();
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/browser_screen.dart)"
+cat > lib/ui/browser_screen.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'dart:math' as math;
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../security/security_shield.dart';
+import '../security/threat_heuristics.dart';
+import '../services/download_manager.dart';
+import '../services/download_utils.dart';
+import '../services/gecko_api.dart';
+import '../services/identity_controller.dart';
+import '../services/native_bridge.dart';
+import '../services/secure_stores.dart';
+import '../services/settings_store.dart';
+import 'gecko_view.dart';
+import 'identity_screens.dart';
+import 'screens.dart';
+import 'vault_screens.dart';
+const String _kExpectedCert = String.fromEnvironment('EXPECTED_CERT_SHA256');
+class BrowserScreen extends StatefulWidget {
+  const BrowserScreen({super.key, required this.settings});
+  final AppSettings settings;
+  @override
+  State<BrowserScreen> createState() => _BrowserScreenState();
+}
+class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserver {
+  late final PrivacyStats _stats = PrivacyStats();
+  late final DownloadManager _downloads = DownloadManager(settings: widget.settings, stats: _stats);
+  late final IdentityController _c = IdentityController(settings: widget.settings, stats: _stats, downloads: _downloads);
+  final PasswordStore _passwords = PasswordStore();
+  final TextEditingController _urlCtl = TextEditingController();
+  final FocusNode _urlFocus = FocusNode();
+  IntegrityReport _integrity = IntegrityReport.unknown;
+  bool _booted = false;
+  bool _showHome = true;
+  bool _returnedFromBackground = false;
+  Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
+  String _shownUrl = '';
+  AppSettings get _s => widget.settings;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _c.addListener(_syncUrl);
+    _s.addListener(_onSettingsChanged);
+    _c.downloadOffer.addListener(_onOffer);
+    _c.redirectWarning.addListener(_onRedirectWarning);
+    _c.securityWarning.addListener(_onSecurityWarning);
+    _c.toast.addListener(_onToast);
+    unawaited(_boot());
+  }
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _c.removeListener(_syncUrl);
+    _s.removeListener(_onSettingsChanged);
+    _c.downloadOffer.removeListener(_onOffer);
+    _c.redirectWarning.removeListener(_onRedirectWarning);
+    _c.securityWarning.removeListener(_onSecurityWarning);
+    _c.toast.removeListener(_onToast);
+    _c.dispose();
+    _downloads.dispose();
+    _stats.dispose();
+    _urlCtl.dispose();
+    _urlFocus.dispose();
+    super.dispose();
+  }
+  Future<void> _boot() async {
+    _integrity = await NativeBridge.integrity(_kExpectedCert);
+    await NativeBridge.purgeTemp();
+    if (!_integrity.compromised || !_s.strictIntegrity) {
+      await _c.start();
+      await GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {});
+      await GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {});
+    }
+    final homeIdentity = _c.activeId;
+    if (homeIdentity != null) _homeHistory = GeckoApi.history(homeIdentity);
+    if (mounted) setState(() { _booted = true; _showHome = true; });
+  }
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused) {
+      _returnedFromBackground = true;
+      unawaited(GeckoApi.appState(foreground: false).then((_) {}, onError: (Object _) {}));
+    } else if (state == AppLifecycleState.resumed) {
+      if (_returnedFromBackground) {
+        _returnedFromBackground = false;
+        _urlFocus.unfocus();
+        if (mounted) {
+          setState(() => _showHome = true);
+          _shownUrl = '';
+          _urlCtl.clear();
+        }
+      }
+      unawaited(() async {
+        try {
+          await GeckoApi.appState(foreground: true);
+          await _c.refreshIdentities();
+          final a = _c.active;
+          if (a != null && !a.isLocked && _c.tabs.isEmpty) await _c.loadTabs();
+        } catch (_) {
+        }
+      }());
+    }
+  }
+  void _onSettingsChanged() {
+    unawaited(GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {}));
+  }
+  void _syncUrl() {
+    final t = _c.selected;
+    final u = _showHome ? '' : (t?.url ?? '');
+    if (u != _shownUrl && !_urlFocus.hasFocus) {
+      _shownUrl = u;
+      _urlCtl.value = TextEditingValue(
+        text: u,
+        selection: TextSelection.collapsed(offset: u.length),
+      );
+    }
+  }
+  void _onToast() {
+    final m = _c.toast.value;
+    if (m == null || !mounted) return;
+    _c.toast.value = null;
+    _toast(m);
+  }
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m), duration: const Duration(seconds: 4)));
+  }
+  void _onSecurityWarning() {
+    if (mounted) setState(() {});
+  }
+  bool _redirectDialogOpen = false;
+  void _onRedirectWarning() {
+    final warning = _c.redirectWarning.value;
+    if (warning == null || !mounted || _redirectDialogOpen) return;
+    _c.redirectWarning.value = null;
+    _redirectDialogOpen = true;
+    unawaited(_showRedirectWarning(warning).whenComplete(() => _redirectDialogOpen = false));
+  }
+  Future<void> _showRedirectWarning(Map<Object?, Object?> warning) async {
+    final identityId = (warning['identityId'] ?? '').toString();
+    final tabId = (warning['tabId'] ?? '').toString();
+    final destination = (warning['url'] ?? '').toString();
+    final from = (warning['from'] ?? 'current site').toString();
+    final to = (warning['to'] ?? Uri.tryParse(destination)?.host ?? 'unknown site').toString();
+    final reason = (warning['reason'] ?? '').toString();
+    final phishing = reason.startsWith('Potential phishing site');
+    if (identityId.isEmpty || tabId.isEmpty || destination.isEmpty || !destination.startsWith('https://')) return;
+    final choice = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+          backgroundColor: const Color(0xFF111827),
+          icon: const Icon(Icons.shield_outlined, color: Color(0xFFFBBF24), size: 34),
+          title: Text(phishing ? 'Potential phishing site blocked' : 'Redirect stopped by Domain Lock',
+              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(phishing
+                ? 'GhostLeaf detected warning signs in this website address. The page was stopped before it could load.'
+                : 'This page tried to move you to a different website automatically.',
+                style: const TextStyle(color: Color(0xFFE5E7EB))),
+            if (phishing) ...[
+              const SizedBox(height: 10),
+              Text(reason.replaceFirst('Potential phishing site blocked: ', ''),
+                  style: const TextStyle(color: Color(0xFFFBBF24), fontSize: 12)),
+            ],
+            const SizedBox(height: 14),
+            const Text('FROM', style: TextStyle(color: Color(0xFF9CA3AF), fontSize: 11, fontWeight: FontWeight.bold)),
+            SelectableText(from, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+            const SizedBox(height: 8),
+            const Text('DESTINATION', style: TextStyle(color: Color(0xFFFBBF24), fontSize: 11, fontWeight: FontWeight.bold)),
+            SelectableText(to, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            Text(phishing
+                ? 'Proceed once allows only this exact URL one time. GhostLeaf will check later navigations again.'
+                : 'Open once approves only this destination navigation. Domain Lock stays enabled for later redirects.',
+                style: const TextStyle(color: Color(0xFFD1D5DB), fontSize: 12)),
+          ]),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Stay here', style: TextStyle(color: Color(0xFFE5E7EB)))),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(phishing ? 'Proceed once' : 'Open once')),
+          ],
+        ),
+    );
+    if (choice == true && mounted && _c.activeId == identityId && _c.selectedTabId == tabId) {
+      try {
+        if (phishing) {
+          await GeckoApi.approveNavigationOnce(identityId, tabId, destination);
+        } else {
+          await GeckoApi.navigate(identityId, tabId, destination);
+        }
+        await _c.loadTabs();
+      } on NativeFailure catch (e) {
+        _toast(e.toString());
+      }
+    }
+  }
+  Future<void> _submit(String text) async {
+    _urlFocus.unfocus();
+    final url = SecurityShield.normalizeUserInput(text, engine: _s.searchEngine, searxBase: _s.searxBase);
+    if (mounted) setState(() => _showHome = false);
+    await _c.navigateFromHome(url);
+    final id = _c.activeId;
+    if (id != null) unawaited(GeckoApi.touch(id).then((_) {}, onError: (Object _) {}));
+  }
+  Future<void> _home() async {
+    _urlFocus.unfocus();
+    final id = _c.activeId;
+    if (id != null) _homeHistory = GeckoApi.history(id);
+    if (mounted) {
+      setState(() => _showHome = true);
+      _shownUrl = '';
+      _urlCtl.clear();
+    }
+  }
+  Future<void> _navigateFromHome(String input) async {
+    final url = SecurityShield.normalizeUserInput(input, engine: _s.searchEngine, searxBase: _s.searxBase);
+    if (mounted) setState(() => _showHome = false);
+    await _c.navigateFromHome(url);
+  }
+  void _focusSearch() {
+    if (mounted) setState(() => _showHome = true);
+    _urlFocus.requestFocus();
+    _urlCtl.selection = TextSelection(baseOffset: 0, extentOffset: _urlCtl.text.length);
+  }
+  Future<void> _showMoreSheet() async {
+    final actions = <(String, IconData, String)>[
+      ('newTab', Icons.add_box_outlined, 'New tab'),
+      ('bookmark', Icons.bookmark_add_outlined, 'Bookmark this page'),
+      ('saveLater', Icons.bookmark_added_outlined, 'Save to reading list'),
+      ('readingList', Icons.bookmark_added_outlined, 'Open reading list'),
+      ('history', Icons.history, 'History'),
+      ('downloads', Icons.download_outlined, 'Downloads and vault'),
+      ('passwords', Icons.key_outlined, 'Password vault'),
+      ('reader', Icons.chrome_reader_mode_outlined, 'Reader mode'),
+      ('translate', Icons.translate, 'Translate page'),
+      ('find', Icons.search, 'Find in page'),
+      ('desktop', Icons.desktop_windows_outlined, 'Toggle desktop site'),
+      ('copyLink', Icons.link, 'Copy page link'),
+      ('report', Icons.shield_outlined, 'Site privacy report'),
+      ('security', Icons.security, 'Security centre'),
+      ('privacy', Icons.privacy_tip_outlined, 'Privacy centre'),
+      ('settings', Icons.settings_outlined, 'Settings'),
+      ('exit', Icons.exit_to_app, 'Exit GhostLeaf'),
+    ];
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kBar,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: MediaQuery.of(ctx).size.height * 0.88),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(8, 4, 8, 10),
+                child: Row(children: [
+                  Expanded(child: Text('More', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+                  Text('All actions', style: TextStyle(fontSize: 11, color: Colors.grey)),
+                ]),
+              ),
+              Flexible(
+                child: GridView.count(
+                  crossAxisCount: 2,
+                  mainAxisSpacing: 5,
+                  crossAxisSpacing: 7,
+                  childAspectRatio: 2.85,
+                  shrinkWrap: true,
+                  physics: const NeverScrollableScrollPhysics(),
+                  children: [
+                    for (final action in actions)
+                      Material(
+                        color: dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF),
+                        borderRadius: BorderRadius.circular(10),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(10),
+                          onTap: () {
+                            Navigator.pop(ctx);
+                            unawaited(_menu(action.$1));
+                          },
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                            child: Row(children: [
+                              Icon(action.$2, size: 18, color: action.$1 == 'exit' ? Colors.redAccent : kGreen),
+                              const SizedBox(width: 7),
+                              Expanded(child: Text(
+                                action.$3,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700,
+                                  color: action.$1 == 'exit' ? Colors.redAccent : null),
+                              )),
+                            ]),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ]),
+          ),
+        ),
+      ),
+    );
+  }
+  Future<void> _tabAction(Future<void> Function(String id, String tab) f) async {
+    final id = _c.activeId;
+    final t = _c.selectedTabId;
+    if (id == null || t == null) return;
+    try {
+      await f(id, t);
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  void _onOffer() {
+    final o = _c.downloadOffer.value;
+    if (o == null || !mounted) return;
+    _c.downloadOffer.value = null;
+    unawaited(_askDownload(o));
+  }
+  Future<void> _askDownload(Map<Object?, Object?> o) async {
+    final name = (o['name'] ?? 'download').toString();
+    final mime = (o['mime'] ?? '').toString();
+    final len = (o['length'] as num?)?.toInt() ?? -1;
+    final url = Uri.tryParse((o['url'] ?? '').toString());
+    final risk = RiskAnalyzer.assess(name, mime.isEmpty ? null : mime);
+    if (widget.settings.blockRiskyDownloads && risk.level == RiskLevel.high) {
+      await _c.declineDownload(o);
+      _toast('Blocked a high-risk download. You can change this in Settings.');
+      return;
+    }
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Download file?'),
+        content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+          Text('${url?.host ?? ''}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          if (risk.level != RiskLevel.low) Padding(padding: const EdgeInsets.only(top: 8), child: Text('⚠ ${risk.note}', style: const TextStyle(color: Colors.orange))),
+          const SizedBox(height: 8),
+          const Text('The file is encrypted into the vault. Nothing is saved to shared storage.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, 'no'), child: const Text('Cancel')),
+          if (!widget.settings.useTor && url != null && url.scheme == 'https') TextButton(onPressed: () => Navigator.pop(ctx, 'fast'), child: const Text('Fast (public)')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'session'), child: const Text('With login')),
+        ],
+      ),
+    );
+    if (choice == 'session' || choice == 'fast') {
+      await _c.acceptDownload(o, sessionMode: choice == 'session');
+      _toast('Added to downloads');
+    } else {
+      await _c.declineDownload(o);
+    }
+  }
+  String _size(int b) {
+    if (b >= 1 << 30) return '${(b / (1 << 30)).toStringAsFixed(1)} GB';
+    if (b >= 1 << 20) return '${(b / (1 << 20)).toStringAsFixed(1)} MB';
+    return '${math.max(1, b ~/ 1024)} KB';
+  }
+  Future<void> _reader() async {
+    final id = _c.activeId;
+    final t = _c.selectedTabId;
+    if (id == null || t == null) return;
+    try {
+      final res = await GeckoApi.pageTool(id, t, 'reader');
+      final list = res['blocks'];
+      final blocks = <ReaderBlock>[
+        if (list is List)
+          for (final b in list)
+            if (b is Map) ReaderBlock((b['t'] ?? 'P').toString(), (b['x'] ?? '').toString()),
+      ];
+      if (blocks.isEmpty) return _toast('No readable article found on this page');
+      if (!mounted) return;
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => ReaderScreen(title: (res['title'] ?? '').toString(), blocks: blocks)));
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _translatePage() async {
+    final tab = _c.selected;
+    if (tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
+    final page = Uri.tryParse(tab.url);
+    if (page == null || !page.hasScheme || !{'http', 'https'}.contains(page.scheme)) {
+      return _toast('This page cannot be translated');
+    }
+    const languages = <(String, String)>[
+      ('Hindi', 'hi'), ('English', 'en'), ('Bengali', 'bn'), ('Tamil', 'ta'),
+      ('Telugu', 'te'), ('Marathi', 'mr'), ('Gujarati', 'gu'), ('Kannada', 'kn'),
+      ('Malayalam', 'ml'), ('Punjabi', 'pa'), ('Urdu', 'ur'),
+      ('French', 'fr'), ('German', 'de'), ('Spanish', 'es'), ('Japanese', 'ja'),
+    ];
+    final target = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kBar,
+      builder: (ctx) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            const ListTile(title: Text('Translate page', style: TextStyle(fontWeight: FontWeight.bold))),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: Text('The page URL will be sent to Google Translate. Choose a language.',
+                  style: TextStyle(color: Colors.white60, fontSize: 12)),
+            ),
+            for (final language in languages)
+              ListTile(
+                leading: const Icon(Icons.translate),
+                title: Text(language.$1),
+                onTap: () => Navigator.pop(ctx, language.$2),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (target == null || !mounted) return;
+    final translated = Uri.https('translate.google.com', '/translate', {
+      'sl': 'auto',
+      'tl': target,
+      'u': page.toString(),
+    }).toString();
+    await _navigateFromHome(translated);
+  }
+  Future<void> _findPage(String query, {bool backward = false}) async {
+    final id = _c.activeId;
+    final tab = _c.selected;
+    if (id == null || tab == null) return _toast('Open a webpage first');
+    try {
+      final found = await GeckoApi.findPage(id, tab.id, query, backward: backward);
+      if (query.isNotEmpty) _toast(found ? 'Match found' : 'No further match');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _findInPage() async {
+    final controller = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Find in page'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          textInputAction: TextInputAction.search,
+          decoration: const InputDecoration(hintText: 'Search this page'),
+          onSubmitted: (value) => unawaited(_findPage(value)),
+        ),
+        actions: [
+          TextButton(onPressed: () => unawaited(_findPage('')), child: const Text('Clear')),
+          TextButton(onPressed: () => unawaited(_findPage(controller.text, backward: true)), child: const Text('Previous')),
+          FilledButton(onPressed: () => unawaited(_findPage(controller.text)), child: const Text('Next')),
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Close')),
+        ],
+      ),
+    );
+    controller.dispose();
+  }
+  Future<void> _toggleDesktopSite() async {
+    final id = _c.activeId;
+    final tab = _c.selected;
+    if (id == null || tab == null || tab.url.isEmpty) return _toast('Open a webpage first');
+    try {
+      final enabled = await GeckoApi.toggleDesktopMode(id, tab.id);
+      _toast(enabled ? 'Desktop site requested. Reloading page…' : 'Mobile site requested. Reloading page…');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _copyPageLink() async {
+    final url = _c.selected?.url ?? '';
+    if (url.isEmpty) return _toast('Open a webpage first');
+    await Clipboard.setData(ClipboardData(text: url));
+    _toast('Page link copied');
+  }
+  Future<void> _report() async {
+    final id = _c.activeId;
+    final tab = _c.selected;
+    if (id == null || tab == null) return;
+    final host = tab.host;
+    if (host.isEmpty) return _toast('Open a page first');
+    var hosts = <String>{};
+    var cookies = 0;
+    try {
+      final res = await GeckoApi.pageTool(id, tab.id, 'report');
+      final h = res['hosts'];
+      if (h is List) hosts = {for (final x in h) x.toString()};
+      cookies = (res['cookies'] as num?)?.toInt() ?? 0;
+    } on NativeFailure {
+    }
+    final base = SecurityShield.baseDomain(host);
+    final third = hosts.where((h) => h.isNotEmpty && SecurityShield.baseDomain(h) != base).toSet();
+    final trackers = third.where(SecurityShield.isTrackerOrAdHost).length;
+    final verdict = ThreatHeuristics.assess(host);
+    var score = 100;
+    score -= math.min(40, third.length * 4);
+    score -= math.min(45, trackers * 15);
+    score -= math.min(10, cookies);
+    if (!tab.url.startsWith('https://')) score -= 50;
+    if (verdict.suspicious) score -= 30;
+    score = math.max(0, score);
+    final report = SiteReport(
+      host: host,
+      score: score,
+      grade: SiteReport.gradeFor(score),
+      thirdParties: third.length,
+      trackerHits: trackers,
+      blockedByEngine: tab.blocked,
+      cookies: cookies,
+      notes: verdict.reasons,
+    );
+    if (!mounted) return;
+    await showModalBottomSheet<void>(context: context, builder: (_) => SiteReportSheet(report: report));
+  }
+  Future<void> _bookmarkThis() async {
+    final id = _c.activeId;
+    final t = _c.selected;
+    if (id == null || t == null || t.url.isEmpty) return;
+    try {
+      await GeckoApi.addBookmark(id, t.url, t.title);
+      _toast('Bookmarked in ${_c.active?.name ?? 'this identity'}');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _openBookmarks() async {
+    final id = _c.activeId;
+    if (id == null) return;
+    final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => BookmarksScreen(identityId: id, title: 'Bookmarks: ${_c.active?.name ?? ''}')));
+    if (url != null) {
+      if (mounted) setState(() => _showHome = false);
+      if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+    }
+  }
+  Future<void> _saveForLater() async {
+    final id = _c.activeId;
+    final t = _c.selected;
+    if (id == null || t == null || t.url.isEmpty) return _toast('Open a webpage first');
+    try {
+      await GeckoApi.saveReadingItem(id, t.url, t.title);
+      _toast('Saved to Reading List');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    }
+  }
+  Future<void> _openReadingList() async {
+    final id = _c.activeId;
+    if (id == null) return;
+    final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(
+      builder: (_) => ReadingListScreen(identityId: id, title: 'Reading List: ${_c.active?.name ?? ''}')));
+    if (url != null) {
+      if (mounted) setState(() => _showHome = false);
+      if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+    }
+  }
+  Future<void> _openHistory() async {
+    final id = _c.activeId;
+    if (id == null) return;
+    final url = await Navigator.of(context).push<String>(MaterialPageRoute<String>(builder: (_) => HistoryScreen(identityId: id, title: 'History: ${_c.active?.name ?? ''}')));
+    if (url != null) {
+      if (mounted) setState(() => _showHome = false);
+      if (_c.selectedTabId == null) await _c.newTab(url: url); else await _c.go(url);
+    }
+  }
+  Future<bool> _authForVault() async {
+    if (!_c.credential && !_c.biometric) return true;
+    try {
+      return await GeckoApi.authenticate('Open the password vault');
+    } on NativeFailure {
+      return false;
+    }
+  }
+  Future<void> _openPasswords() async {
+    if (!await _authForVault()) return;
+    if (!mounted) return;
+    final host = _c.selected?.host ?? '';
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PasswordsScreen(store: _passwords, currentHost: host)));
+    _passwords.forget();
+  }
+  Future<void> _openDownloads() async {
+    if (!await _authForVault()) return;
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => DownloadsScreen(manager: _downloads)));
+  }
+  Future<void> _closeOtherTabs(String keepId) async {
+    final identityId = _c.activeId;
+    if (identityId == null) return;
+    final targets = List<TabInfo>.from(_c.tabs.where((tab) => tab.id != keepId));
+    for (final tab in targets) {
+      await GeckoApi.closeTab(identityId, tab.id);
+    }
+    await _c.loadTabs();
+    if (_c.tabs.any((tab) => tab.id == keepId)) await _c.selectTab(keepId);
+    if (mounted) setState(() => _showHome = false);
+  }
+  Future<void> _closeAllTabs() async {
+    final identityId = _c.activeId;
+    if (identityId == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Close all tabs?'),
+        content: Text('Close all ${_c.tabs.length} tabs in ${_c.active?.name ?? 'this identity'}? Other identities are not affected.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Close all')),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    for (final tab in List<TabInfo>.from(_c.tabs)) {
+      await GeckoApi.closeTab(identityId, tab.id);
+    }
+    await _c.loadTabs();
+    if (mounted) setState(() => _showHome = true);
+  }
+  Future<void> _showTabActions(TabInfo tab) async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: kBar,
+      builder: (ctx) => SafeArea(
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          ListTile(title: Text(tab.label, maxLines: 1, overflow: TextOverflow.ellipsis), subtitle: Text(tab.host)),
+          ListTile(leading: const Icon(Icons.open_in_browser), title: const Text('Switch to tab'), onTap: () => Navigator.pop(ctx, 'select')),
+          ListTile(leading: Icon(tab.pinned ? Icons.push_pin : Icons.push_pin_outlined), title: Text(tab.pinned ? 'Unpin tab' : 'Pin tab'), onTap: () => Navigator.pop(ctx, 'pin')),
+          ListTile(leading: const Icon(Icons.tab_unselected), title: const Text('Close other tabs'), onTap: () => Navigator.pop(ctx, 'others')),
+          ListTile(leading: const Icon(Icons.close), title: const Text('Close tab'), onTap: () => Navigator.pop(ctx, 'close')),
+        ]),
+      ),
+    );
+    final id = _c.activeId;
+    if (id == null || !mounted) return;
+    if (choice == 'select') {
+      setState(() => _showHome = false);
+      await _c.selectTab(tab.id);
+    } else if (choice == 'pin') {
+      await GeckoApi.pinTab(id, tab.id, !tab.pinned);
+      await _c.loadTabs();
+    } else if (choice == 'others') {
+      await _closeOtherTabs(tab.id);
+    } else if (choice == 'close') {
+      await _c.closeTab(tab.id);
+    }
+  }
+  Future<void> _showTabs() async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: kBar,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.68,
+        maxChildSize: 0.96,
+        builder: (ctx, scroll) => ListenableBuilder(
+          listenable: _c,
+          builder: (ctx, _) => ListView(controller: scroll, children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 8, 8),
+              child: Column(children: [
+                Row(children: [
+                  Expanded(child: Text('Tabs · ${_c.active?.name ?? ''}', style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+                  TextButton.icon(
+                    onPressed: () {
+                      Navigator.pop(ctx);
+                      unawaited(_c.newTab());
+                    },
+                    icon: const Icon(Icons.add),
+                    label: const Text('New tab'),
+                  ),
+                ]),
+                Row(children: [
+                  TextButton(onPressed: _c.selectedTabId == null || _c.tabs.length < 2 ? null : () => unawaited(_closeOtherTabs(_c.selectedTabId!)), child: const Text('Close others')),
+                  const Spacer(),
+                  TextButton(onPressed: _c.tabs.isEmpty ? null : () {
+                    Navigator.pop(ctx);
+                    unawaited(_closeAllTabs());
+                  }, child: const Text('Close all')),
+                ]),
+              ]),
+            ),
+            if (_c.tabs.isEmpty)
+              const Padding(padding: EdgeInsets.all(24), child: Center(child: Text('No open tabs. Create a new tab to start browsing.'))),
+            GridView.count(
+              crossAxisCount: 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(12, 0, 12, 18),
+              crossAxisSpacing: 10,
+              mainAxisSpacing: 10,
+              childAspectRatio: 1.18,
+              children: [
+                for (final t in _c.tabs)
+                  Card(
+                    color: t.id == _c.selectedTabId ? const Color(0xFF1D3432) : kCard,
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      onTap: () {
+                        Navigator.pop(ctx);
+                        if (mounted) setState(() => _showHome = false);
+                        unawaited(_c.selectTab(t.id));
+                      },
+                      onLongPress: () {
+                        Navigator.pop(ctx);
+                        unawaited(_showTabActions(t));
+                      },
+                      child: Stack(children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                            Icon(ThreatHeuristics.isBankingHost(t.host) ? Icons.account_balance : (t.pinned ? Icons.push_pin : Icons.public), color: kGreen, size: 22),
+                            const Spacer(),
+                            Text(t.label, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                            const SizedBox(height: 3),
+                            Text(t.host, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+                          ]),
+                        ),
+                        Positioned(
+                          top: 0,
+                          right: 0,
+                          child: IconButton(
+                            tooltip: 'Close tab',
+                            visualDensity: VisualDensity.compact,
+                            icon: const Icon(Icons.close, size: 18),
+                            onPressed: () => unawaited(_c.closeTab(t.id)),
+                          ),
+                        ),
+                        if (t.loading)
+                          const Positioned(left: 0, right: 0, bottom: 0, child: LinearProgressIndicator(minHeight: 2)),
+                      ]),
+                    ),
+                  ),
+              ],
+            ),
+          ]),
+        ),
+      ),
+    );
+  }
+  Future<void> _menu(String v) async {
+    switch (v) {
+      case 'newTab':
+        return _c.newTab();
+      case 'bookmark':
+        return _bookmarkThis();
+      case 'bookmarks':
+        return _openBookmarks();
+      case 'saveLater':
+        return _saveForLater();
+      case 'readingList':
+        return _openReadingList();
+      case 'history':
+        return _openHistory();
+      case 'reader':
+        return _reader();
+      case 'translate':
+        return _translatePage();
+      case 'find':
+        return _findInPage();
+      case 'desktop':
+        return _toggleDesktopSite();
+      case 'copyLink':
+        return _copyPageLink();
+      case 'report':
+        return _report();
+      case 'downloads':
+        return _openDownloads();
+      case 'passwords':
+        return _openPasswords();
+      case 'security':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SecurityCenterScreen(controller: _c, settings: _s)));
+        return;
+      case 'privacy':
+        await Navigator.of(context).push(MaterialPageRoute<void>(
+            builder: (_) => PrivacyScreen(stats: _stats, settings: _s, integrity: _integrity, identity: _c.active, biometric: _c.biometric || _c.credential)));
+        return;
+      case 'settings':
+        final settingsIdentity = _c.activeId;
+        if (settingsIdentity == null) return;
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SettingsScreen(settings: _s, identityId: settingsIdentity)));
+        if (mounted) setState(() {});
+        unawaited(GeckoApi.setCosmetic(_c.activeId ?? '', _s.cosmeticCleanup).then((_) {}, onError: (Object _) {}));
+        return;
+      case 'lock':
+        final id = _c.activeId;
+        if (id != null) await GeckoApi.lock(id);
+        return;
+      case 'exit':
+        await _exitApp();
+        return;
+    }
+  }
+  Future<void> _quickPanic() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Quick Panic'),
+        content: Text(_s.panicWipesVault
+          ? 'This will destroy all temporary identities, lock every permanent identity, cancel active downloads, and permanently erase the encrypted download vault.'
+          : 'This will destroy all temporary identities, lock every permanent identity, and cancel active downloads. Permanent identity data and saved vault downloads will be kept.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm panic'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      final authenticated = await GeckoApi.authenticate('Confirm Quick Panic');
+      if (!authenticated || !mounted) {
+        _toast('Quick Panic cancelled: device authentication was not completed.');
+        return;
+      }
+      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
+      await _downloads.cancelAll();
+      _stats.bump(wipe: 1);
+      await _c.refreshIdentities();
+      final current = _c.activeId;
+      if (current == null || _c.identities.every((i) => i.id != current)) {
+        if (_c.identities.isNotEmpty) await _c.switchTo(_c.identities.first.id);
+      } else {
+        await _c.loadTabs();
+      }
+      _toast('Quick Panic complete. Temporary identities removed; permanent identities are locked. Unlock an identity to continue.');
+    } on NativeFailure catch (e) {
+      _toast(e.toString());
+    } catch (e) {
+      _toast('Quick Panic failed: $e');
+    }
+  }
+  Future<void> _exitApp() async {
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Exit GhostLeaf?'),
+        content: const Text('Open tabs will be saved according to their identity settings.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+        ],
+      ),
+    );
+    if (leave != true || !mounted) return;
+    _urlFocus.unfocus();
+    setState(() {
+      _showHome = true;
+      _shownUrl = '';
+      _urlCtl.clear();
+    });
+    try {
+      await GeckoApi.appState(foreground: false);
+    } catch (_) {
+    }
+    if (mounted) SystemNavigator.pop();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final accent = const [
+      Color(0xFF10B981), Color(0xFF3B82F6), Color(0xFF8B5CF6),
+      Color(0xFFEC4899), Color(0xFFF59E0B), Color(0xFF34D399),
+      Color(0xFFFB7185), Color(0xFF6366F1), Color(0xFF14B8A6),
+    ][_s.accentColor.clamp(0, 8).toInt()];
+    kBar = dark ? const Color(0xFF111827) : const Color(0xFFE8EDF2);
+    kCard = dark ? const Color(0xFF1F2937) : const Color(0xFFFFFFFF);
+    kGreen = accent;
+    if (!_booted) {
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    }
+    if (_integrity.compromised && _s.strictIntegrity) {
+      return IntegrityBlockedScreen(report: _integrity, onExit: () => SystemNavigator.pop());
+    }
+    return ListenableBuilder(
+      listenable: _c,
+      builder: (context, _) {
+        if (_c.fatal != null) {
+          return Scaffold(
+            body: Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Icon(Icons.error_outline, size: 48, color: Colors.orange),
+                  const SizedBox(height: 12),
+                  const Text('The browser engine could not start', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                  const SizedBox(height: 8),
+                  Text(_c.fatal!, textAlign: TextAlign.center, style: const TextStyle(color: Colors.white60)),
+                  const SizedBox(height: 16),
+                  FilledButton(onPressed: () {
+                    _c.fatal = null;
+                    unawaited(_c.start());
+                  }, child: const Text('Try again')),
+                ]),
+              ),
+            ),
+          );
+        }
+        final a = _c.active;
+        final t = _c.selected;
+        final verdict = t == null ? ThreatVerdict.clean : ThreatHeuristics.assess(t.host);
+        return PopScope(
+          canPop: false,
+          onPopInvokedWithResult: (didPop, _) {
+            if (didPop) return;
+            final homeUrl = SecurityShield.homeFor(_s.searchEngine, searxBase: _s.searxBase);
+            // The Home screen is a browser UI state, not a navigation entry in Gecko history.
+            // Pressing Back from Home must exit even when the selected tab still holds a prior page.
+            if (_showHome || (t != null && t.url == homeUrl)) {
+              unawaited(_exitApp());
+            } else if (t != null && t.canBack) {
+              unawaited(_tabAction(GeckoApi.back));
+            } else if (_c.tabs.length > 1 && t != null) {
+              unawaited(_c.closeTab(t.id));
+            } else {
+              unawaited(_exitApp());
+            }
+          },
+          child: Scaffold(
+            resizeToAvoidBottomInset: true,
+            body: SafeArea(
+              child: Column(children: [
+                _topBar(a, t),
+                if (_c.securityWarning.value != null)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF7F1D1D),
+                    padding: const EdgeInsets.fromLTRB(12, 9, 4, 9),
+                    child: Row(children: [
+                      const Icon(Icons.shield_outlined, color: Color(0xFFFCA5A5), size: 18),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(_c.securityWarning.value!, style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600))),
+                      IconButton(tooltip: 'Dismiss warning', visualDensity: VisualDensity.compact, onPressed: () => _c.securityWarning.value = null, icon: const Icon(Icons.close, color: Colors.white70, size: 18)),
+                    ]),
+                  ),
+                if (_s.bankingOnlyMode)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF064E3B),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                    child: const Row(children: [
+                      Icon(Icons.account_balance, color: Color(0xFF6EE7B7), size: 17),
+                      SizedBox(width: 8),
+                      Expanded(child: Text('BANKING-ONLY MODE ACTIVE · Only approved financial sites can open', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
+                    ]),
+                  ),
+                if (t != null && t.loading) LinearProgressIndicator(value: t.progress > 0 ? t.progress / 100 : null, minHeight: 2, color: kGreen),
+                if (verdict.suspicious)
+                  Container(
+                    width: double.infinity,
+                    color: const Color(0xFF451A03),
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      const Icon(Icons.warning_amber_rounded, color: Color(0xFFFBBF24), size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text('POSSIBLE LOOK-ALIKE SITE\n${verdict.reasons.join('; ')}',
+                          style: const TextStyle(fontSize: 12, color: Colors.white, fontWeight: FontWeight.w600))),
+                    ]),
+                  ),
+                Expanded(child: _body(a, t)),
+                _bottomBar(a, t),
+              ]),
+            ),
+          ),
+        );
+      },
+    );
+  }
+  Widget _body(IdentityInfo? a, TabInfo? t) {
+    if (a == null) return const Center(child: CircularProgressIndicator());
+    if (a.isLocked) return IdentityLockedView(key: ValueKey<String>('lock-${a.id}'), controller: _c, identity: a);
+    if (_showHome) return _homeDashboard(a, t);
+    if (t == null) return const Center(child: CircularProgressIndicator());
+    return GeckoSurface(identityId: a.id, tabId: t.id);
+  }
+  Widget _homeDashboard(IdentityInfo identity, TabInfo? tab) {
+    final secure = tab?.secure ?? false;
+    final compact = _s.compactMode;
+    final gap = compact ? 12.0 : 20.0;
+    return ListView(
+      padding: EdgeInsets.fromLTRB(compact ? 14 : 20, compact ? 16 : 28, compact ? 14 : 20, 24),
+      children: [
+        SizedBox(height: compact ? 2 : 10),
+        const Center(child: Icon(Icons.eco, size: 42, color: Color(0xFF5EEAD4))),
+        const SizedBox(height: 8),
+        const Center(child: Text('GhostLeaf', style: TextStyle(fontSize: 27, fontWeight: FontWeight.w800, letterSpacing: 0.4))),
+        const Center(child: Text('Private browsing, on your terms', style: TextStyle(color: Colors.white60, fontSize: 12))),
+        SizedBox(height: gap),
+        Card(color: kCard, child: ListTile(
+          leading: Icon(Icons.shield_outlined, color: secure ? kGreen : Colors.white54, size: 28),
+          title: Text(secure ? 'Secure connection' : 'Security overview'),
+          subtitle: Text('${tab?.blocked ?? 0} trackers blocked · ${identity.name} identity'),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => unawaited(_menu('security')),
+        )),
+        SizedBox(height: gap),
+        const Text('Quick access', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 10),
+        Wrap(spacing: 10, runSpacing: 10, children: [
+          for (final site in const <(String, String, IconData)>[
+            ('DuckDuckGo', 'https://duckduckgo.com', Icons.search),
+            ('YouTube', 'https://www.youtube.com', Icons.play_circle_outline),
+            ('Wikipedia', 'https://www.wikipedia.org', Icons.menu_book_outlined),
+            ('GitHub', 'https://github.com', Icons.code),
+          ])
+            ActionChip(avatar: Icon(site.$3, size: 18), label: Text(site.$1), onPressed: () => unawaited(_navigateFromHome(site.$2))),
+        ]),
+        if (_s.showLibrary) ...[
+          SizedBox(height: gap),
+          const Text('Your library', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 8),
+          Card(color: kCard, child: Column(children: [
+            ListTile(leading: const Icon(Icons.bookmarks_outlined), title: const Text('Bookmarks'), trailing: const Icon(Icons.chevron_right), onTap: _openBookmarks),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.bookmark_added_outlined), title: const Text('Reading List'), trailing: const Icon(Icons.chevron_right), onTap: _openReadingList),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.download_outlined), title: const Text('Downloads'), trailing: const Icon(Icons.chevron_right), onTap: _openDownloads),
+            const Divider(height: 1),
+            ListTile(leading: const Icon(Icons.history), title: const Text('History'), trailing: const Icon(Icons.chevron_right), onTap: _openHistory),
+          ])),
+        ],
+        if (_s.showRecentlyVisited) ...[
+          SizedBox(height: gap),
+          Row(children: [
+            const Expanded(child: Text('Recently visited', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold))),
+            TextButton(onPressed: _openHistory, child: const Text('See all')),
+          ]),
+          FutureBuilder<List<Map<Object?, Object?>>>(future: _homeHistory, builder: (context, snapshot) {
+            final rows = snapshot.data ?? const <Map<Object?, Object?>>[];
+            if (snapshot.connectionState == ConnectionState.waiting) return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+            if (rows.isEmpty) return const Padding(padding: EdgeInsets.symmetric(vertical: 14), child: Text('Your recent sites will appear here when history is enabled.', style: TextStyle(color: Colors.white54)));
+            return Card(color: kCard, child: Column(children: [
+              for (final row in rows.take(5))
+                ListTile(dense: true, leading: const Icon(Icons.public, size: 19),
+                  title: Text((row['title'] ?? row['url'] ?? 'Website').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  subtitle: Text((row['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                  onTap: () => unawaited(_navigateFromHome((row['url'] ?? '').toString()))),
+            ]));
+          }),
+        ],
+      ],
+    );
+  }
+  Widget _topBar(IdentityInfo? a, TabInfo? t) {
+    return Container(
+      color: kBar,
+      padding: const EdgeInsets.fromLTRB(6, 4, 2, 4),
+      child: Row(children: [
+        InkWell(
+          borderRadius: BorderRadius.circular(20),
+          onTap: () => showIdentitySwitcher(context, _c),
+          child: Padding(
+            padding: const EdgeInsets.all(4),
+            child: a == null ? const Icon(Icons.person) : IdentityAvatar(identity: a, size: 34),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Expanded(
+          child: TextField(
+            controller: _urlCtl,
+            focusNode: _urlFocus,
+            keyboardType: TextInputType.url,
+            textInputAction: TextInputAction.go,
+            style: const TextStyle(fontSize: 14),
+            onSubmitted: _submit,
+            onTap: () => _urlCtl.selection = TextSelection(baseOffset: 0, extentOffset: _urlCtl.text.length),
+            decoration: InputDecoration(
+              isDense: true,
+              filled: true,
+              fillColor: kCard,
+              hintText: 'Search or enter address',
+              prefixIcon: Icon(t != null && t.secure ? Icons.lock : Icons.lock_open, size: 16, color: t != null && t.secure ? kGreen : Colors.white38),
+              prefixIconConstraints: const BoxConstraints(minWidth: 32),
+              suffixIcon: t == null || _showHome ? null : IconButton(tooltip: t.loading ? 'Stop loading' : 'Refresh', visualDensity: VisualDensity.compact, icon: Icon(t.loading ? Icons.close : Icons.refresh, size: 19), onPressed: a == null || a.isLocked ? null : () => _tabAction(t.loading ? GeckoApi.stop : GeckoApi.reload)),
+              border: OutlineInputBorder(borderRadius: BorderRadius.circular(20), borderSide: BorderSide.none),
+              contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            ),
+          ),
+        ),
+        if (t != null && t.blocked > 0)
+          Padding(
+            padding: const EdgeInsets.only(left: 4),
+            child: Tooltip(message: '${t.blocked} trackers blocked', child: Chip(avatar: Icon(Icons.shield, size: 14, color: kGreen), label: Text('${t.blocked}', style: const TextStyle(fontSize: 11)), visualDensity: VisualDensity.compact, padding: EdgeInsets.zero)),
+          ),
+        IconButton(icon: const Icon(Icons.exit_to_app, size: 21), tooltip: 'Exit GhostLeaf', onPressed: _exitApp),
+        IconButton(icon: const Icon(Icons.local_fire_department, color: Color(0xFFEF4444), size: 22), tooltip: 'Quick panic', onPressed: _quickPanic),
+      ]),
+    );
+  }
+  Widget _bottomBar(IdentityInfo? a, TabInfo? t) {
+    final locked = a == null || a.isLocked;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    return Container(
+      decoration: BoxDecoration(
+        color: kBar,
+        border: Border(top: BorderSide(color: dark ? Colors.white10 : const Color(0xFFD5DCE5))),
+      ),
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Row(mainAxisAlignment: MainAxisAlignment.spaceAround, children: [
+        _navItem(Icons.home_outlined, 'Home', _showHome, _home),
+        _navItem(Icons.bookmarks_outlined, 'Bookmarks', false, _openBookmarks, disabled: locked),
+        _navItem(Icons.search, 'Search', false, _focusSearch, disabled: locked),
+        _navItem(Icons.tab, 'Tabs ${_c.tabs.length}', false, _showTabs, disabled: locked),
+        _navItem(Icons.more_horiz, 'More', false, _showMoreSheet),
+      ]),
+    );
+  }
+  Widget _navItem(IconData icon, String label, bool selected, VoidCallback action, {bool disabled = false}) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final inactive = dark ? const Color(0xFFCBD5E1) : const Color(0xFF475569);
+    final disabledColor = dark ? const Color(0xFF64748B) : const Color(0xFF94A3B8);
+    return Expanded(
+      child: InkWell(
+        onTap: disabled ? null : action,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 7),
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 21, color: disabled ? disabledColor : selected ? kGreen : inactive),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(fontSize: 10, fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              color: disabled ? disabledColor : selected ? kGreen : inactive)),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/gecko_view.dart)"
+cat > lib/ui/gecko_view.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+class GeckoSurface extends StatelessWidget {
+  const GeckoSurface({super.key, required this.identityId, required this.tabId});
+  final String identityId;
+  final String tabId;
+  static const String viewType = 'ghostleaf/gecko';
+  @override
+  Widget build(BuildContext context) {
+    return PlatformViewLink(
+      key: ValueKey<String>('$identityId/$tabId'),
+      viewType: viewType,
+      surfaceFactory: (BuildContext context, PlatformViewController controller) {
+        return AndroidViewSurface(
+          controller: controller as AndroidViewController,
+          gestureRecognizers: <Factory<OneSequenceGestureRecognizer>>{
+            Factory<OneSequenceGestureRecognizer>(() => EagerGestureRecognizer()),
+          },
+          hitTestBehavior: PlatformViewHitTestBehavior.opaque,
+        );
+      },
+      onCreatePlatformView: (PlatformViewCreationParams params) {
+        return PlatformViewsService.initExpensiveAndroidView(
+          id: params.id,
+          viewType: viewType,
+          layoutDirection: TextDirection.ltr,
+          creationParams: <String, Object?>{'identityId': identityId, 'tabId': tabId},
+          creationParamsCodec: const StandardMessageCodec(),
+          onFocus: () => params.onFocusChanged(true),
+        )
+          ..addOnPlatformViewCreatedListener(params.onPlatformViewCreated)
+          ..create();
+      },
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/identity_screens.dart)"
+cat > lib/ui/identity_screens.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../services/gecko_api.dart';
+import '../services/identity_controller.dart';
+import '../services/settings_store.dart';
+import 'screens.dart';
+const Map<String, IconData> kIdentityIcons = {
+  'person': Icons.person,
+  'work': Icons.work,
+  'shopping': Icons.shopping_bag,
+  'bank': Icons.account_balance,
+  'game': Icons.sports_esports,
+  'school': Icons.school,
+  'shield': Icons.shield,
+  'bolt': Icons.bolt,
+};
+const List<int> kIdentityColors = [0x10B981, 0x3B82F6, 0xF59E0B, 0xEF4444, 0x8B5CF6, 0xEC4899, 0x14B8A6, 0x64748B];
+const Map<String, String> kClosePolicies = {
+  'manual': 'Only when I delete it',
+  'lastTab': 'When its last tab closes',
+  'appExit': 'When the app exits',
+  'inactivity': 'After a period of inactivity',
+  'oneTime': 'One-time: when I leave it',
+};
+IconData iconFor(IdentityInfo i) => i.temporary ? Icons.timer_outlined : (kIdentityIcons[i.icon] ?? Icons.person);
+class IdentityAvatar extends StatelessWidget {
+  const IdentityAvatar({super.key, required this.identity, this.size = 36});
+  final IdentityInfo identity;
+  final double size;
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(color: identity.tint.withValues(alpha: 0.25), shape: BoxShape.circle, border: Border.all(color: identity.tint, width: 2)),
+      child: Icon(iconFor(identity), size: size * 0.55, color: identity.tint),
+    );
+  }
+}
+String _plain(Object e) => e is NativeFailure ? e.toString() : 'Something went wrong';
+void _say(BuildContext context, String m) {
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(m)));
+}
+Future<void> showIdentitySwitcher(BuildContext context, IdentityController c) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: kBar,
+    builder: (ctx) => DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.7,
+      maxChildSize: 0.95,
+      builder: (ctx, scroll) => ListenableBuilder(
+        listenable: c,
+        builder: (ctx, _) => ListView(controller: scroll, children: [
+          const Padding(padding: EdgeInsets.fromLTRB(16, 16, 16, 4), child: Text('Identities', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
+          const Padding(
+            padding: EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Text('Each identity is a separate browser: its own cookies, storage, history, tabs and permissions.',
+                style: TextStyle(fontSize: 12, color: Colors.white60)),
+          ),
+          for (final i in c.identities)
+            ListTile(
+              leading: IdentityAvatar(identity: i),
+              title: Row(children: [
+                Flexible(child: Text(i.name, overflow: TextOverflow.ellipsis)),
+                if (i.temporary) const Padding(padding: EdgeInsets.only(left: 6), child: Chip(label: Text('temporary', style: TextStyle(fontSize: 10)), visualDensity: VisualDensity.compact)),
+                if (i.hasLock) Padding(padding: const EdgeInsets.only(left: 6), child: Icon(i.isLocked ? Icons.lock : Icons.lock_open, size: 16, color: Colors.white54)),
+              ]),
+              subtitle: Text('${i.tabCount} tab${i.tabCount == 1 ? '' : 's'}${i.id == c.activeId ? ' · current' : ''}', style: const TextStyle(fontSize: 12)),
+              selected: i.id == c.activeId,
+              onTap: () async {
+                Navigator.pop(ctx);
+                await _switch(context, c, i);
+              },
+              trailing: PopupMenuButton<String>(
+                onSelected: (v) => _menu(context, c, i, v),
+                itemBuilder: (_) => [
+                  const PopupMenuItem(value: 'edit', child: Text('Edit')),
+                  const PopupMenuItem(value: 'lock', child: Text('Lock settings')),
+                  if (i.hasLock && !i.isLocked) const PopupMenuItem(value: 'lockNow', child: Text('Lock now')),
+                  const PopupMenuItem(value: 'perms', child: Text('Site permissions')),
+                  const PopupMenuItem(value: 'clear', child: Text('Clear its data')),
+                  const PopupMenuItem(value: 'delete', child: Text('Delete')),
+                ],
+              ),
+            ),
+          const Divider(),
+          ListTile(leading: Icon(Icons.add_circle_outline, color: kGreen), title: const Text('New permanent identity'), onTap: () {
+            Navigator.pop(ctx);
+            unawaited(showIdentityEditor(context, c, temporary: false));
+          }),
+          ListTile(leading: Icon(Icons.timer_outlined, color: kGreen), title: const Text('New temporary identity'), subtitle: const Text('Kept in memory only, destroyed by its policy'), onTap: () {
+            Navigator.pop(ctx);
+            unawaited(showIdentityEditor(context, c, temporary: true));
+          }),
+          const SizedBox(height: 24),
+        ]),
+      ),
+    ),
+  );
+}
+Future<void> _switch(BuildContext context, IdentityController c, IdentityInfo i) async {
+  try {
+    await c.switchTo(i.id);
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<void> _menu(BuildContext context, IdentityController c, IdentityInfo i, String v) async {
+  try {
+    switch (v) {
+      case 'edit':
+        await showIdentityEditor(context, c, edit: i);
+        break;
+      case 'lock':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => LockSettingsScreen(controller: c, identity: i)));
+        break;
+      case 'lockNow':
+        await GeckoApi.lock(i.id);
+        break;
+      case 'perms':
+        await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PermissionsScreen(identity: i)));
+        break;
+      case 'clear':
+        await _confirmData(context, c, i);
+        break;
+      case 'delete':
+        await _confirmDelete(context, c, i);
+        break;
+    }
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<String?> _typeToConfirm(BuildContext context, String title, String body, String phrase) {
+  final ctl = TextEditingController();
+  return showDialog<String>(
+    context: context,
+    builder: (ctx) => AlertDialog(
+      title: Text(title),
+      content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Text(body),
+        const SizedBox(height: 12),
+        Text('Type "$phrase" to confirm.', style: const TextStyle(fontSize: 12, color: Colors.white60)),
+        TextField(controller: ctl, autofocus: true),
+      ]),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+        FilledButton(onPressed: () => Navigator.pop(ctx, ctl.text), child: const Text('Confirm')),
+      ],
+    ),
+  );
+}
+Future<void> _confirmDelete(BuildContext context, IdentityController c, IdentityInfo i) async {
+  String? typed;
+  if (!i.temporary) {
+    typed = await _typeToConfirm(context, 'Delete "${i.name}"?',
+        'Its cookies, logins, tabs, history, bookmarks and permissions are destroyed. This cannot be undone.', i.name);
+    if (typed == null) return;
+  }
+  try {
+    await c.remove(i.id, confirm: typed);
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<void> _confirmData(BuildContext context, IdentityController c, IdentityInfo i) async {
+  String? typed;
+  if (!i.temporary) {
+    typed = await _typeToConfirm(context, 'Clear data of "${i.name}"?', 'Closes its tabs and erases its cookies, storage, cache and history. The identity, its lock and its bookmarks stay.', i.name);
+    if (typed == null) return;
+  }
+  try {
+    await GeckoApi.clearData(i.id, confirm: typed);
+    if (i.id == c.activeId) await c.loadTabs();
+    if (context.mounted) _say(context, 'Data cleared');
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+Future<void> showIdentityEditor(BuildContext context, IdentityController c, {IdentityInfo? edit, bool temporary = false}) async {
+  final isTemp = edit?.temporary ?? temporary;
+  final name = TextEditingController(text: edit?.name ?? '');
+  var color = edit?.color ?? kIdentityColors[c.identities.length % kIdentityColors.length];
+  var icon = edit?.icon ?? 'person';
+  var policy = edit?.closePolicy ?? (isTemp ? 'appExit' : 'manual');
+  var ttl = (edit?.ttlMinutes ?? 0) > 0 ? edit!.ttlMinutes : 30;
+  var keepHistory = edit?.keepHistory ?? true;
+  final ok = await showDialog<bool>(
+    context: context,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, set) => AlertDialog(
+        title: Text(edit == null ? (isTemp ? 'New temporary identity' : 'New identity') : 'Edit identity'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            TextField(controller: name, maxLength: 40, decoration: const InputDecoration(labelText: 'Name'), autofocus: edit == null),
+            Wrap(spacing: 8, children: [
+              for (final k in kIdentityColors)
+                GestureDetector(
+                  onTap: () => set(() => color = k),
+                  child: CircleAvatar(radius: 14, backgroundColor: Color(0xFF000000 | k), child: color == k ? const Icon(Icons.check, size: 16, color: Colors.white) : null),
+                ),
+            ]),
+            const SizedBox(height: 12),
+            if (!isTemp)
+              Wrap(spacing: 6, children: [
+                for (final e in kIdentityIcons.entries)
+                  ChoiceChip(label: Icon(e.value, size: 18), selected: icon == e.key, onSelected: (_) => set(() => icon = e.key)),
+              ]),
+            if (isTemp) ...[
+              const Text('Destroy this identity', style: TextStyle(fontSize: 12, color: Colors.white60)),
+              DropdownButton<String>(
+                isExpanded: true,
+                value: policy,
+                items: [for (final e in kClosePolicies.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                onChanged: (v) => set(() => policy = v ?? policy),
+              ),
+              if (policy == 'inactivity')
+                DropdownButton<int>(
+                  isExpanded: true,
+                  value: const [5, 15, 30, 60, 240].contains(ttl) ? ttl : 30,
+                  items: [for (final m in const [5, 15, 30, 60, 240]) DropdownMenuItem(value: m, child: Text('After $m min idle'))],
+                  onChanged: (v) => set(() => ttl = v ?? ttl),
+                ),
+              const Text('Temporary identities live in memory only: nothing about them is written to disk.', style: TextStyle(fontSize: 11, color: Colors.white54)),
+            ] else
+              SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Keep history'), value: keepHistory, onChanged: (v) => set(() => keepHistory = v)),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: Text(edit == null ? 'Create' : 'Save')),
+        ],
+      ),
+    ),
+  );
+  if (ok != true) return;
+  try {
+    if (edit == null) {
+      final i = await c.create(name: name.text, temporary: isTemp, color: color, closePolicy: policy, ttl: ttl);
+      if (i != null) await c.switchTo(i.id);
+    } else {
+      await GeckoApi.updateIdentity(edit.id, name: name.text, color: color, icon: icon, keepHistory: keepHistory, closePolicy: isTemp ? policy : null, ttlMinutes: isTemp ? ttl : null);
+      await c.refreshIdentities();
+    }
+  } catch (e) {
+    if (context.mounted) _say(context, _plain(e));
+  }
+}
+class LockSettingsScreen extends StatefulWidget {
+  const LockSettingsScreen({super.key, required this.controller, required this.identity});
+  final IdentityController controller;
+  final IdentityInfo identity;
+  @override
+  State<LockSettingsScreen> createState() => _LockSettingsScreenState();
+}
+class _LockSettingsScreenState extends State<LockSettingsScreen> {
+  late String _method = widget.identity.lockMethod;
+  late bool _auto = widget.identity.autoLock;
+  late int _secs = widget.identity.lockSeconds;
+  late bool _reauth = widget.identity.reauthOnSwitch;
+  final TextEditingController _pin = TextEditingController();
+  bool _busy = false;
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+  Future<void> _save() async {
+    if (_method == 'pin' && _pin.text.isEmpty && widget.identity.lockMethod != 'pin') {
+      _say(context, 'Choose a PIN of at least 6 digits');
+      return;
+    }
+    if (_method == 'pin' && _pin.text.isNotEmpty && _pin.text.length < 6) {
+      _say(context, 'The PIN needs at least 6 characters');
+      return;
+    }
+    setState(() => _busy = true);
+    try {
+      await GeckoApi.setLock(widget.identity.id,
+          method: _method, pin: _pin.text.isEmpty ? null : _pin.text, autoLock: _auto, lockSeconds: _secs, reauth: _reauth);
+      await widget.controller.refreshIdentities();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        setState(() => _busy = false);
+        _say(context, _plain(e));
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.controller;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text('Lock: ${widget.identity.name}')),
+      body: ListView(padding: const EdgeInsets.all(16), children: [
+        const Text('This lock protects only this identity. Opening it, or its saved logins and history, needs the method below.',
+            style: TextStyle(color: Colors.white70)),
+        RadioGroup<String>(
+          groupValue: _method,
+          onChanged: (v) => setState(() => _method = v ?? _method),
+          child: Column(children: [
+            const RadioListTile<String>(title: Text('No lock'), value: 'none'),
+            if (c.biometric || _method == 'biometric')
+              const RadioListTile<String>(title: Text('Fingerprint / face'), subtitle: Text('Biometric only'), value: 'biometric'),
+            if (c.credential || _method == 'device')
+              const RadioListTile<String>(title: Text('Device screen lock'), subtitle: Text('Biometric, PIN, pattern or password of the phone'), value: 'device'),
+            const RadioListTile<String>(title: Text('Separate PIN'), subtitle: Text('Its own PIN, with lockout after wrong tries'), value: 'pin'),
+          ]),
+        ),
+        if (_method == 'pin')
+          TextField(controller: _pin, obscureText: true, keyboardType: TextInputType.visiblePassword, decoration: InputDecoration(labelText: widget.identity.lockMethod == 'pin' ? 'New PIN (leave empty to keep)' : 'PIN (6+ characters)')),
+        if (_method != 'none') ...[
+          SwitchListTile(title: const Text('Auto-lock'), value: _auto, onChanged: (v) => setState(() => _auto = v)),
+          if (_auto)
+            ListTile(
+              title: const Text('Lock after'),
+              trailing: DropdownButton<int>(
+                value: const [0, 30, 60, 300, 900].contains(_secs) ? _secs : 300,
+                items: const [
+                  DropdownMenuItem(value: 0, child: Text('Leaving the app')),
+                  DropdownMenuItem(value: 30, child: Text('30 seconds')),
+                  DropdownMenuItem(value: 60, child: Text('1 minute')),
+                  DropdownMenuItem(value: 300, child: Text('5 minutes')),
+                  DropdownMenuItem(value: 900, child: Text('15 minutes')),
+                ],
+                onChanged: (v) => setState(() => _secs = v ?? _secs),
+              ),
+            ),
+          SwitchListTile(title: const Text('Ask again when switching to it'), value: _reauth, onChanged: (v) => setState(() => _reauth = v)),
+        ],
+        const SizedBox(height: 16),
+        FilledButton(onPressed: _busy ? null : _save, child: const Text('Save')),
+      ]),
+    );
+  }
+}
+class IdentityLockedView extends StatefulWidget {
+  const IdentityLockedView({super.key, required this.controller, required this.identity});
+  final IdentityController controller;
+  final IdentityInfo identity;
+  @override
+  State<IdentityLockedView> createState() => _IdentityLockedViewState();
+}
+class _IdentityLockedViewState extends State<IdentityLockedView> {
+  final TextEditingController _pin = TextEditingController();
+  String? _error;
+  bool _busy = false;
+  @override
+  void dispose() {
+    _pin.dispose();
+    super.dispose();
+  }
+  Future<void> _unlock() async {
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.controller.unlock(widget.identity.id, pin: widget.identity.lockMethod == 'pin' ? _pin.text : null);
+      _pin.clear();
+    } on NativeFailure catch (e) {
+      await widget.controller.refreshIdentities();
+      if (mounted) setState(() => _error = e.toString());
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final i = widget.identity;
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(mainAxisSize: MainAxisSize.min, children: [
+          IdentityAvatar(identity: i, size: 64),
+          const SizedBox(height: 12),
+          Text('${i.name} is locked', style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 16),
+          if (i.lockMethod == 'pin')
+            SizedBox(
+              width: 240,
+              child: TextField(controller: _pin, obscureText: true, textAlign: TextAlign.center, keyboardType: TextInputType.visiblePassword, onSubmitted: (_) => _unlock(), decoration: const InputDecoration(hintText: 'PIN')),
+            ),
+          if (_error != null) Padding(padding: const EdgeInsets.only(top: 8), child: Text(_error!, style: const TextStyle(color: Colors.orange))),
+          const SizedBox(height: 16),
+          FilledButton.icon(onPressed: _busy ? null : _unlock, icon: Icon(i.lockMethod == 'pin' ? Icons.lock_open : Icons.fingerprint), label: const Text('Unlock')),
+          TextButton(onPressed: () => showIdentitySwitcher(context, widget.controller), child: const Text('Use another identity')),
+        ]),
+      ),
+    );
+  }
+}
+class PermissionsScreen extends StatefulWidget {
+  const PermissionsScreen({super.key, required this.identity});
+  final IdentityInfo identity;
+  @override
+  State<PermissionsScreen> createState() => _PermissionsScreenState();
+}
+class _PermissionsScreenState extends State<PermissionsScreen> {
+  List<Map<Object?, Object?>> _rows = const [];
+  bool _loading = true;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.permissions(widget.identity.id);
+      if (mounted) setState(() => _rows = r);
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+    if (mounted) setState(() => _loading = false);
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text('Permissions: ${widget.identity.name}')),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _rows.isEmpty
+              ? const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('No saved decisions. Sites are denied location, notifications and similar powers by default, and a decision here applies to this identity only.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                  ),
+                )
+              : ListView(children: [
+                  for (final r in _rows)
+                    ListTile(
+                      title: Text(Uri.tryParse((r['origin'] ?? '').toString())?.host ?? (r['origin'] ?? '').toString()),
+                      subtitle: Text('${r['perm']}: ${r['value'] == 1 ? 'allowed' : 'blocked'}'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () async {
+                          try {
+                            await GeckoApi.removePermission(widget.identity.id, (r['key'] ?? '').toString(), (r['perm'] ?? '').toString());
+                            await _load();
+                          } catch (e) {
+                            if (context.mounted) _say(context, _plain(e));
+                          }
+                        },
+                      ),
+                    ),
+                ]),
+    );
+  }
+}
+class SecurityCenterScreen extends StatefulWidget {
+  const SecurityCenterScreen({super.key, required this.controller, required this.settings});
+  final IdentityController controller;
+  final AppSettings settings;
+  @override
+  State<SecurityCenterScreen> createState() => _SecurityCenterScreenState();
+}
+class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
+  List<Map<Object?, Object?>> _events = const [];
+  List<Map<Object?, Object?>>? _tests;
+  bool _testing = false;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.securityEvents();
+      if (mounted) setState(() => _events = r);
+    } catch (_) {
+    }
+  }
+  Future<void> _runTests() async {
+    setState(() => _testing = true);
+    try {
+      final r = await GeckoApi.selfTest();
+      if (mounted) setState(() => _tests = r);
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+    if (mounted) {
+      setState(() => _testing = false);
+      unawaited(widget.controller.refreshIdentities());
+      unawaited(_load());
+    }
+  }
+  Future<void> _quickPanic() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Quick Panic'),
+        content: Text(widget.settings.panicWipesVault
+            ? 'Destroys all temporary identities, locks every permanent identity, cancels active downloads, and permanently erases the encrypted download vault.'
+            : 'Destroys all temporary identities, locks every permanent identity, and cancels active downloads. Permanent identity data and saved vault downloads are kept.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Confirm panic'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    try {
+      final authenticated = await GeckoApi.authenticate('Confirm Quick Panic');
+      if (!authenticated || !mounted) {
+        _say(context, 'Quick Panic cancelled: device authentication was not completed.');
+        return;
+      }
+      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
+      await widget.controller.downloads.cancelAll();
+      await widget.controller.refreshIdentities();
+      await widget.controller.loadTabs();
+      unawaited(_load());
+      if (mounted) _say(context, 'Quick Panic complete. Temporary identities removed; permanent identities are locked.');
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+  }
+  Future<void> _wipeAll() async {
+    final typed = await _typeToConfirm(context, 'Erase everything?', widget.settings.panicWipesVault
+        ? 'Deletes every identity and irreversibly destroys the encrypted download vault. This cannot be undone.'
+        : 'Deletes every identity, including permanent ones, with all their logins, tabs, bookmarks and history. This cannot be undone.', 'WIPE EVERYTHING');
+    if (typed == null) return;
+    try {
+      await GeckoApi.panic('everything', confirm: typed, wipeVault: widget.settings.panicWipesVault);
+      await widget.controller.start();
+      if (mounted) Navigator.pop(context);
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    String when(Object? ts) {
+      final d = DateTime.fromMillisecondsSinceEpoch((ts as num?)?.toInt() ?? 0);
+      String two(int n) => n.toString().padLeft(2, '0');
+      return '${two(d.month)}-${two(d.day)} ${two(d.hour)}:${two(d.minute)}';
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Security centre')),
+      body: ListView(children: [
+        ListTile(leading: const Icon(Icons.bolt, color: Colors.orange), title: const Text('Quick panic'), subtitle: const Text('Temporary identities removed; storage cleanup is queued for retry. Permanent data is kept.'), onTap: _quickPanic),
+        ListTile(leading: const Icon(Icons.delete_forever, color: Colors.redAccent), title: const Text('Erase everything'), subtitle: const Text('Requires typing a confirmation phrase'), onTap: _wipeAll),
+        const Divider(),
+        ListTile(
+          leading: Icon(Icons.verified_user, color: kGreen),
+          title: const Text('Run isolation tests'),
+          subtitle: const Text('Creates throwaway identities and checks that they cannot reach each other'),
+          trailing: _testing ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)) : null,
+          onTap: _testing ? null : _runTests,
+        ),
+        if (_tests != null)
+          for (final t in _tests!)
+            ListTile(
+              dense: true,
+              leading: Icon(t['pass'] == true ? Icons.check_circle : Icons.error, color: t['pass'] == true ? kGreen : Colors.redAccent, size: 20),
+              title: Text((t['name'] ?? '').toString()),
+              subtitle: (t['detail'] ?? '').toString().isEmpty ? null : Text((t['detail'] ?? '').toString()),
+            ),
+        const Divider(),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 8, 0),
+          child: Row(children: [
+            Expanded(child: Text('SECURITY LOG', style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1))),
+            TextButton(
+              onPressed: () async {
+                try {
+                  await GeckoApi.clearSecurityEvents();
+                } catch (_) {}
+                await _load();
+              },
+              child: const Text('Clear'),
+            ),
+          ]),
+        ),
+        if (_events.isEmpty) const Padding(padding: EdgeInsets.all(16), child: Text('Nothing recorded.', style: TextStyle(color: Colors.white54))),
+        for (final e in _events)
+          ListTile(
+            dense: true,
+            title: Text((e['kind'] ?? '').toString().replaceAll('_', ' ')),
+            subtitle: Text([
+              widget.controller.identities.where((i) => i.id == e['identity']).map((i) => i.name).join(),
+              (e['detail'] ?? '').toString(),
+            ].where((s) => s.isNotEmpty).join(' · ')),
+            trailing: Text(when(e['ts']), style: const TextStyle(fontSize: 11, color: Colors.white38)),
+          ),
+        const SizedBox(height: 24),
+      ]),
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/screens.dart)"
+cat > lib/ui/screens.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../security/security_shield.dart';
+import '../services/download_manager.dart';
+import '../services/download_utils.dart';
+import '../services/gecko_api.dart';
+import '../services/native_bridge.dart';
+import '../services/settings_store.dart';
+import 'vault_screens.dart';
+Color kBar = const Color(0xFF111827);
+Color kGreen = const Color(0xFF10B981);
+Color kCard = const Color(0xFF1F2937);
+class IntegrityBlockedScreen extends StatelessWidget {
+  const IntegrityBlockedScreen({super.key, required this.report, required this.onExit});
+  final IntegrityReport report;
+  final VoidCallback onExit;
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      backgroundColor: const Color(0xFF0B0F17),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Icon(Icons.gpp_bad, size: 56, color: Color(0xFFEF4444)),
+            const SizedBox(height: 12),
+            const Text('Integrity check failed', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 8),
+            const Text('Strict integrity mode is on, so GhostLeaf will not run in this state:',
+                style: TextStyle(color: Colors.white70)),
+            const SizedBox(height: 12),
+            for (final f in report.findings) Padding(padding: const EdgeInsets.only(bottom: 4), child: Text('• $f')),
+            const Spacer(),
+            FilledButton(onPressed: onExit, child: const Text('Exit')),
+          ]),
+        ),
+      ),
+    );
+  }
+}
+class ReaderBlock {
+  final String tag;
+  final String text;
+  const ReaderBlock(this.tag, this.text);
+}
+class ReaderScreen extends StatefulWidget {
+  const ReaderScreen({super.key, required this.title, required this.blocks});
+  final String title;
+  final List<ReaderBlock> blocks;
+  @override
+  State<ReaderScreen> createState() => _ReaderScreenState();
+}
+class _ReaderScreenState extends State<ReaderScreen> {
+  double _scale = 1.0;
+  TextStyle _style(String tag) {
+    switch (tag) {
+      case 'H1':
+        return const TextStyle(fontSize: 26, fontWeight: FontWeight.bold, height: 1.3);
+      case 'H2':
+        return const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, height: 1.3);
+      case 'H3':
+      case 'H4':
+        return const TextStyle(fontSize: 18, fontWeight: FontWeight.w600, height: 1.3);
+      case 'PRE':
+        return const TextStyle(fontSize: 13, fontFamily: 'monospace', height: 1.4);
+      case 'BLOCKQUOTE':
+        return const TextStyle(fontSize: 16, fontStyle: FontStyle.italic, color: Colors.white70, height: 1.6);
+      default:
+        return const TextStyle(fontSize: 16, height: 1.6);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBar,
+        title: const Text('Reader'),
+        actions: [
+          IconButton(
+              icon: const Icon(Icons.text_decrease),
+              onPressed: () => setState(() => _scale = (_scale - 0.1).clamp(0.7, 2.0))),
+          IconButton(
+              icon: const Icon(Icons.text_increase),
+              onPressed: () => setState(() => _scale = (_scale + 0.1).clamp(0.7, 2.0))),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 40),
+        children: [
+          Text(widget.title, style: const TextStyle(fontSize: 12, color: Colors.white54)),
+          const SizedBox(height: 12),
+          for (final b in widget.blocks)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 12),
+              child: SelectableText(
+                b.tag == 'LI' ? '•  ${b.text}' : b.text,
+                textScaler: TextScaler.linear(_scale),
+                style: _style(b.tag),
+              ),
+            ),
+          const SizedBox(height: 12),
+          const Text('Text-only view: no images, scripts or network requests.',
+              style: TextStyle(fontSize: 11, color: Colors.white38)),
+        ],
+      ),
+    );
+  }
+}
+class DownloadsScreen extends StatefulWidget {
+  const DownloadsScreen({super.key, required this.manager});
+  final DownloadManager manager;
+  @override
+  State<DownloadsScreen> createState() => _DownloadsScreenState();
+}
+class _DownloadsScreenState extends State<DownloadsScreen> {
+  List<VaultEntry> _entries = const [];
+  bool _loading = true;
+  int _doneSeen = 0;
+  String _query = '';
+  @override
+  void initState() {
+    super.initState();
+    widget.manager.addListener(_onManager);
+    _reload();
+  }
+  @override
+  void dispose() {
+    widget.manager.removeListener(_onManager);
+    super.dispose();
+  }
+  void _onManager() {
+    final done = widget.manager.tasks.where((t) => t.state == DownloadState.done).length;
+    if (done != _doneSeen) {
+      _doneSeen = done;
+      _reload();
+    }
+  }
+  Future<void> _reload() async {
+    try {
+      final list = await NativeBridge.vaultList();
+      list.sort((a, b) => b.addedMs.compareTo(a.addedMs));
+      if (!mounted) return;
+      setState(() {
+        _entries = list;
+        _loading = false;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
+  Future<bool> _confirm(String title, String body, String ok) async {
+    final r = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(title),
+        content: Text(body),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: Text(ok)),
+        ],
+      ),
+    );
+    return r ?? false;
+  }
+  Future<void> _export(VaultEntry e) async {
+    final risk = RiskAnalyzer.assess(e.name, e.mime);
+    if (risk.level == RiskLevel.high) {
+      final ok = await _confirm('Export risky file?', '${e.name}\n\n${risk.note}\n\nOnly export files you trust.', 'Export');
+      if (!ok) return;
+    }
+    try {
+      final saved = await NativeBridge.vaultExport(e.id);
+      _toast(saved ? 'Decrypted copy saved.' : 'Export cancelled.');
+    } catch (_) {
+      _toast('Export failed.');
+    }
+  }
+  Future<void> _delete(VaultEntry e) async {
+    if (!await _confirm('Delete from vault?', e.name, 'Delete')) return;
+    await NativeBridge.vaultDelete(e.id);
+    await _reload();
+  }
+  @override
+  Widget build(BuildContext context) {
+    return DefaultTabController(
+      length: 2,
+      child: Scaffold(
+        appBar: AppBar(
+          backgroundColor: kBar,
+          title: const Text('Downloads & Vault'),
+          actions: [
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                if (v == 'pause') widget.manager.pauseAll();
+                if (v == 'resume') widget.manager.resumeAll();
+                if (v == 'clear') unawaited(widget.manager.clearFinished());
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: 'pause', child: Text('Pause all')),
+                PopupMenuItem(value: 'resume', child: Text('Resume all')),
+                PopupMenuItem(value: 'clear', child: Text('Clear finished')),
+              ],
+            ),
+          ],
+          bottom: const TabBar(tabs: [Tab(text: 'Transfers'), Tab(text: 'Encrypted vault')]),
+        ),
+        body: TabBarView(children: [_transfers(), _vault()]),
+      ),
+    );
+  }
+  Widget _transfers() {
+    return ListenableBuilder(
+      listenable: widget.manager,
+      builder: (context, _) {
+        final tasks = widget.manager.tasks;
+        if (tasks.isEmpty) {
+          return const Center(child: Text('No transfers yet.', style: TextStyle(color: Colors.white54)));
+        }
+        return ListView.builder(
+          padding: const EdgeInsets.all(12),
+          itemCount: tasks.length,
+          itemBuilder: (_, i) => _taskCard(tasks[i]),
+        );
+      },
+    );
+  }
+  Widget _taskCard(DownloadTask t) {
+    final m = widget.manager;
+    String status;
+    switch (t.state) {
+      case DownloadState.queued:
+        status = 'Queued';
+        break;
+      case DownloadState.running:
+        status = '${formatBytes(t.received)} / ${t.total > 0 ? formatBytes(t.total) : '?'}'
+            '  •  ${formatBytes(t.bytesPerSec)}/s  •  ETA ${formatEta(t.etaSeconds)}'
+            '${t.connections > 1 ? '  •  ${t.connections} connections' : ''}';
+        break;
+      case DownloadState.paused:
+        status = 'Paused at ${formatBytes(t.received)}';
+        break;
+      case DownloadState.finishing:
+        status = 'Encrypting into vault…';
+        break;
+      case DownloadState.done:
+        status = 'Sealed in vault  •  ${formatBytes(t.total)}';
+        break;
+      case DownloadState.failed:
+        status = t.error ?? 'Failed';
+        break;
+      case DownloadState.canceled:
+        status = 'Cancelled';
+        break;
+    }
+    final risky = t.risk.level != RiskLevel.low && t.risk.note.isNotEmpty;
+    return Card(
+      color: kCard,
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(t.fileName, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w600)),
+          const SizedBox(height: 2),
+          Text(t.url.host, style: const TextStyle(fontSize: 11, color: Colors.white54)),
+          const SizedBox(height: 8),
+          if (t.state == DownloadState.running || t.state == DownloadState.paused)
+            LinearProgressIndicator(value: t.total > 0 ? t.progress : null, color: kGreen),
+          const SizedBox(height: 6),
+          Text(status,
+              style: TextStyle(fontSize: 12, color: t.state == DownloadState.failed ? const Color(0xFFF87171) : Colors.white70)),
+          if (t.sha256 != null)
+            SelectableText('SHA-256 ${t.sha256}', style: const TextStyle(fontSize: 10, color: Colors.white54)),
+          if (risky)
+            Text('⚠ ${t.risk.note}',
+                style: TextStyle(fontSize: 12, color: t.risk.level == RiskLevel.high ? const Color(0xFFF87171) : Colors.orange)),
+          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
+            if (t.state == DownloadState.running || t.state == DownloadState.queued)
+              IconButton(tooltip: 'Pause', icon: const Icon(Icons.pause), onPressed: () => m.pause(t)),
+            if (t.state == DownloadState.paused || t.state == DownloadState.failed)
+              IconButton(tooltip: 'Resume / retry', icon: const Icon(Icons.play_arrow), onPressed: () => m.resume(t)),
+            if (t.state != DownloadState.done && t.state != DownloadState.canceled && t.state != DownloadState.finishing)
+              IconButton(tooltip: 'Cancel', icon: const Icon(Icons.close), onPressed: () => m.cancel(t)),
+            if (t.state == DownloadState.done || t.state == DownloadState.canceled || t.state == DownloadState.failed)
+              IconButton(tooltip: 'Clear', icon: const Icon(Icons.delete_outline), onPressed: () => m.remove(t)),
+          ]),
+        ]),
+      ),
+    );
+  }
+  Widget _vault() {
+    if (_loading) return const Center(child: CircularProgressIndicator());
+    if (_entries.isEmpty) {
+      return const Center(
+        child: Padding(
+          padding: EdgeInsets.all(24),
+          child: Text('Downloads are sealed here with AES-256-GCM. The key never leaves the Android Keystore.',
+              textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+        ),
+      );
+    }
+    final q = _query.trim().toLowerCase();
+    final shown = q.isEmpty ? _entries : _entries.where((e) => e.name.toLowerCase().contains(q)).toList();
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+        child: TextField(
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search vault', isDense: true),
+          onChanged: (v) => setState(() => _query = v),
+        ),
+      ),
+      Expanded(child: _vaultList(shown)),
+    ]);
+  }
+  Widget _vaultList(List<VaultEntry> shown) {
+    return ListView.builder(
+      padding: const EdgeInsets.all(12),
+      itemCount: shown.length,
+      itemBuilder: (_, i) {
+        final e = shown[i];
+        final kind = previewKindFor(e.name);
+        return Card(
+          color: kCard,
+          child: ListTile(
+            title: Text(e.name, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${formatBytes(e.size)}  •  ${e.sha256.length >= 12 ? e.sha256.substring(0, 12) : e.sha256}…'),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (kind != null)
+                IconButton(
+                  tooltip: 'Preview',
+                  icon: const Icon(Icons.visibility_outlined),
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => VaultPreviewScreen(entry: e, kind: kind))),
+                ),
+              IconButton(tooltip: 'Export decrypted copy', icon: const Icon(Icons.save_alt), onPressed: () => _export(e)),
+              IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _delete(e)),
+            ]),
+          ),
+        );
+      },
+    );
+  }
+}
+class SettingsScreen extends StatefulWidget {
+  const SettingsScreen({super.key, required this.settings, required this.identityId});
+  final AppSettings settings;
+  final String identityId;
+  @override
+  State<SettingsScreen> createState() => _SettingsScreenState();
+}
+class _SettingsScreenState extends State<SettingsScreen> {
+  late final TextEditingController _searx = TextEditingController(text: widget.settings.searxBase);
+  late final TextEditingController _doh = TextEditingController(text: widget.settings.dohCustom);
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.settings.reloadFromNative());
+  }
+  @override
+  void dispose() {
+    _searx.dispose();
+    _doh.dispose();
+    super.dispose();
+  }
+  Widget _dropdown<T>(String title, T value, Map<T, String> options, ValueChanged<T> onChanged, {String? subtitle}) {
+    return ListTile(
+      title: Text(title),
+      subtitle: subtitle == null ? null : Text(subtitle, style: const TextStyle(fontSize: 12)),
+      trailing: DropdownButton<T>(
+        value: value,
+        underline: const SizedBox.shrink(),
+        items: [for (final e in options.entries) DropdownMenuItem<T>(value: e.key, child: Text(e.value))],
+        onChanged: (v) {
+          if (v != null) onChanged(v);
+        },
+      ),
+    );
+  }
+  Widget _header(String t) => Padding(
+        padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+        child: Text(t.toUpperCase(), style: TextStyle(fontSize: 12, color: kGreen, letterSpacing: 1)),
+      );
+  Future<void> _addFilterException() async {
+    final controller = TextEditingController();
+    final choice = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Website exception'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: 'Domain', hintText: 'example.com', helperText: 'Applies to this domain and its subdomains.'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(ctx, 'allow'), child: const Text('Allow trackers')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'block'), child: const Text('Block trackers')),
+        ],
+      ),
+    );
+    final host = controller.text;
+    controller.dispose();
+    if (choice == null || !mounted) return;
+    try {
+      await widget.settings.addFilterException(widget.identityId, choice, host);
+      await GeckoApi.refreshFilterConfig(widget.identityId);
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+  Future<void> _removeFilterException(String action, String host) async {
+    await widget.settings.removeFilterException(widget.identityId, action, host);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
+  Future<void> _allowLearnedHost(String host) async {
+    await widget.settings.addFilterException(widget.identityId, 'allow', host);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
+  Future<void> _setFilterCategory(String category, bool enabled) async {
+    await widget.settings.setFilterCategory(widget.identityId, category, enabled);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
+  Future<void> _copyDiagnostics() async {
+    try {
+      final log = await NativeBridge.readDiagnostics();
+      await Clipboard.setData(ClipboardData(text: log));
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Diagnostic log copied. Paste it into this chat.')),
+      );
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Could not read diagnostic log: $e')),
+      );
+    }
+  }
+  Future<void> _setScreenshotProtection(bool enabled) async {
+    final s = widget.settings;
+    if (!enabled) {
+      final authenticated = await GeckoApi.authenticate('Turn off screenshot protection');
+      if (!authenticated || !mounted) return;
+    }
+    final previous = s.screenshotProtection;
+    try {
+      await NativeBridge.setScreenshotProtection(enabled);
+      await s.setScreenshotProtection(enabled);
+    } catch (e) {
+      if (s.screenshotProtection != previous) await s.setScreenshotProtection(previous);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Could not change screenshot protection: $e')),
+        );
+      }
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Settings')),
+      body: ListenableBuilder(
+        listenable: s,
+        builder: (context, _) => ListView(children: [
+          _header('Identities'),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text('Every identity has a separate Gecko storage context and cookie jar. Use a dedicated locked identity for banking. Lock, auto-lock, temporary lifetime and permissions are configured from the identity switcher.',
+                style: TextStyle(fontSize: 12, color: Colors.white60)),
+          ),
+          _header('Secure DNS (applies after restarting the app)'),
+          _dropdown<int>('DNS-over-HTTPS', s.dohMode, const {0: 'Off (system DNS)', 1: 'On, fall back to system', 2: 'On, never fall back'}, s.setDohMode),
+          _dropdown<int>('Provider', s.dohProvider, const {0: 'Cloudflare', 1: 'Quad9', 2: 'Mullvad', 3: 'Custom'}, s.setDohProvider),
+          if (s.dohProvider == 3)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: _doh,
+                decoration: const InputDecoration(labelText: 'DoH URL (https://…/dns-query)'),
+                keyboardType: TextInputType.url,
+                onSubmitted: s.setDohCustom,
+                onEditingComplete: () => s.setDohCustom(_doh.text),
+              ),
+            ),
+          _header('Search'),
+          _dropdown<SearchEngine>('Search engine', s.searchEngine,
+              {for (final e in SearchEngine.values) e: e.label}, s.setSearchEngine),
+          _header('Home screen'),
+          SwitchListTile(title: const Text('Show Library on Home'), subtitle: const Text('Shows Bookmarks, Downloads and History shortcuts.'), value: s.showLibrary, onChanged: s.setShowLibrary),
+          SwitchListTile(title: const Text('Show Recently Visited on Home'), subtitle: const Text('Shows recent browsing history on the start page.'), value: s.showRecentlyVisited, onChanged: s.setShowRecentlyVisited),
+          _header('Appearance'),
+          _dropdown<String>('Theme', s.themeMode, const {'dark': 'Dark', 'light': 'Light', 'system': 'Follow system'}, s.setThemeMode),
+          _dropdown<int>('Accent colour', s.accentColor, const {
+            0: 'Mint', 1: 'Ocean blue', 2: 'Violet', 3: 'Rose',
+            4: 'Amber', 5: 'Emerald', 6: 'Coral', 7: 'Indigo', 8: 'Teal',
+          }, s.setAccentColor),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            child: Wrap(spacing: 10, runSpacing: 8, children: [
+              for (final entry in const <(int, Color)>[
+                (0, Color(0xFF10B981)), (1, Color(0xFF3B82F6)), (2, Color(0xFF8B5CF6)),
+                (3, Color(0xFFEC4899)), (4, Color(0xFFF59E0B)), (5, Color(0xFF34D399)),
+                (6, Color(0xFFFB7185)), (7, Color(0xFF6366F1)), (8, Color(0xFF14B8A6)),
+              ])
+                InkWell(
+                  onTap: () => s.setAccentColor(entry.$1),
+                  borderRadius: BorderRadius.circular(22),
+                  child: Container(
+                    width: 30, height: 30,
+                    decoration: BoxDecoration(
+                      color: entry.$2, shape: BoxShape.circle,
+                      border: Border.all(color: s.accentColor == entry.$1 ? Theme.of(context).colorScheme.onSurface : Colors.transparent, width: 3),
+                    ),
+                    child: s.accentColor == entry.$1 ? const Icon(Icons.check, size: 17, color: Colors.white) : null,
+                  ),
+                ),
+            ]),
+          ),
+          SwitchListTile(title: const Text('Compact layout'), subtitle: const Text('Reduces spacing on the Home screen.'), value: s.compactMode, onChanged: s.setCompactMode),
+          _header('Accessibility — app'),
+          _dropdown<int>('App text size', s.appFontScale, const {100: 'Normal', 115: 'Large', 130: 'Extra large', 150: 'Maximum'}, s.setAppFontScale,
+            subtitle: 'Changes GhostLeaf menus, settings, labels and buttons.'),
+          _dropdown<int>('App text colour', s.appTextColor, const {0: 'Theme default', 1: 'White', 2: 'Black', 3: 'Yellow'}, s.setAppTextColor),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+            child: Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: Theme.of(context).colorScheme.surface, borderRadius: BorderRadius.circular(12), border: Border.all(color: Theme.of(context).dividerColor)),
+              child: Text('Accessibility preview — GhostLeaf menus and settings', style: TextStyle(fontSize: 16 * s.appFontScale / 100, fontWeight: FontWeight.w600,
+                color: const [null, Colors.white, Colors.black, Colors.yellow][s.appTextColor])),
+            ),
+          ),
+          _header('Accessibility — webpages'),
+          _dropdown<int>('Webpage text size', s.webTextScale, const {100: 'Normal', 125: 'Large', 150: 'Extra large', 175: 'Very large', 200: 'Maximum'}, s.setWebTextScale,
+            subtitle: 'Applies to text in supported webpage content.'),
+          _dropdown<int>('Webpage text colour', s.webTextColor, const {0: 'Website default', 1: 'White', 2: 'Black', 3: 'Yellow', 4: 'Light blue'}, s.setWebTextColor),
+          _dropdown<int>('Webpage background', s.webBackgroundColor, const {0: 'Website default', 1: 'Black', 2: 'White', 3: 'Dark grey', 4: 'Cream'}, s.setWebBackgroundColor),
+          SwitchListTile(title: const Text('High contrast webpages'), subtitle: const Text('Improves text contrast and link visibility.'), value: s.webHighContrast, onChanged: s.setWebHighContrast),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+            child: OutlinedButton.icon(
+              icon: const Icon(Icons.restart_alt),
+              label: const Text('Reset accessibility settings'),
+              onPressed: () async {
+                await s.resetAccessibility();
+                if (context.mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Accessibility settings reset')));
+              },
+            ),
+          ),
+          _header('Startup'),
+          SwitchListTile(
+            title: const Text('Restore previous browsing session'),
+            subtitle: const Text('OFF by default: GhostLeaf opens Home. Saved tabs remain in the Tabs screen and can be reopened manually.'),
+            value: s.restoreSession,
+            onChanged: s.setRestoreSession,
+          ),
+          if (s.searchEngine == SearchEngine.searxng)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: TextField(
+                controller: _searx,
+                decoration: const InputDecoration(labelText: 'SearXNG instance (https://…)'),
+                keyboardType: TextInputType.url,
+                onSubmitted: s.setSearxBase,
+                onEditingComplete: () => s.setSearxBase(_searx.text),
+              ),
+            ),
+          _header('Network protection'),
+          const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              'GhostLeaf-owned rules are configured separately for each identity. Changes apply to its open tabs immediately. Local and private-network destinations remain blocked.',
+              style: TextStyle(fontSize: 12, color: Colors.white60),
+            ),
+          ),
+          SwitchListTile(
+            title: const Text('Automatically learn tracker rules'),
+            subtitle: const Text('GhostLeaf observes third-party requests and activates only high-confidence rules seen across multiple websites. Temporary identities are not learned.'),
+            value: s.autoLearnTrackers,
+            onChanged: s.setAutoLearnTrackers,
+          ),
+          ListTile(
+            title: const Text('Automatically learned rules'),
+            subtitle: Text('${s.learnedFilterRules(widget.identityId).length} active rule(s). Use Allow to undo a false positive.'),
+          ),
+          for (final host in s.learnedFilterRules(widget.identityId))
+            ListTile(
+              dense: true,
+              leading: Icon(Icons.auto_awesome, color: kGreen),
+              title: Text(host),
+              subtitle: const Text('Automatically learned · active'),
+              trailing: IconButton(
+                tooltip: 'Allow this domain',
+                icon: const Icon(Icons.check_circle_outline),
+                onPressed: () => _allowLearnedHost(host),
+              ),
+            ),
+          for (final entry in const <(String, String)>[
+            ('advertising', 'Advertising'),
+            ('analytics', 'Analytics'),
+            ('social', 'Social widgets'),
+            ('attribution', 'Attribution'),
+          ])
+            SwitchListTile(
+              title: Text(entry.$2),
+              subtitle: const Text('Block this category of tracker hosts'),
+              value: s.filterCategories(widget.identityId)[entry.$1] ?? true,
+              onChanged: (v) => _setFilterCategory(entry.$1, v),
+            ),
+          ListTile(
+            title: const Text('Website exceptions'),
+            subtitle: const Text('Allow exceptions override static and automatically learned rules. Block exceptions force tracker blocking for a domain and its subdomains.'),
+            trailing: IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: _addFilterException),
+          ),
+          for (final action in const ['allow', 'block'])
+            for (final host in s.filterExceptions(widget.identityId, action))
+              ListTile(
+                dense: true,
+                leading: Icon(action == 'allow' ? Icons.check_circle_outline : Icons.block,
+                    color: action == 'allow' ? kGreen : Colors.orange),
+                title: Text(host),
+                subtitle: Text(action == 'allow' ? 'Trackers allowed' : 'Trackers blocked'),
+                trailing: IconButton(
+                  tooltip: 'Remove exception',
+                  icon: const Icon(Icons.delete_outline),
+                  onPressed: () => _removeFilterException(action, host),
+                ),
+              ),
+          _header('Diagnostics'),
+          ListTile(
+            leading: const Icon(Icons.bug_report_outlined),
+            title: const Text('Copy diagnostic log'),
+            subtitle: const Text('Copies recent browser lifecycle and crash events. Does not include webpage URLs or page content.'),
+            trailing: const Icon(Icons.copy),
+            onTap: _copyDiagnostics,
+          ),
+          _header('Engine hardening (applies after restarting the app)'),
+          ListTile(
+            leading: Icon(Icons.layers_outlined, color: kGreen),
+            title: Text('Site isolation (Gecko Fission)'),
+            subtitle: Text('Enabled in the Gecko runtime configuration.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.block, color: kGreen),
+            title: Text('Network tracker blocking'),
+            subtitle: Text('GhostLeaf-owned advertising, analytics, social and attribution rules. Categories and website exceptions are configured per identity above.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.extension, color: kGreen),
+            title: Text('Third-party extensions'),
+            subtitle: Text('Not supported. Only GhostLeaf’s built-in page-tools and tracker-filter extension is installed.'),
+          ),
+          ListTile(
+            leading: Icon(Icons.warning_amber_rounded, color: kGreen),
+            title: Text('Local phishing heuristics'),
+            subtitle: Text('Checks look-alike domains and suspicious URL patterns locally. This is not a cloud AI model.'),
+          ),
+          SwitchListTile(
+            title: const Text('Maximum security'),
+            subtitle: const Text('No JavaScript JIT, WebAssembly, WebGL, web fonts or DRM. Some sites slow down or break. Applies after restarting the app.'),
+            value: s.maximumSecurity,
+            onChanged: s.setMaximumSecurity,
+          ),
+          SwitchListTile(
+            title: const Text('Block WebRTC'),
+            subtitle: const Text('Stops IP leaks around a VPN; breaks in-browser video calls'),
+            value: s.blockWebRtc,
+            onChanged: s.setBlockWebRtc,
+          ),
+          SwitchListTile(
+            title: const Text('Fingerprint protection'),
+            subtitle: const Text('Firefox resist-fingerprinting: uniform screen, timezone, fonts and timing'),
+            value: s.fingerprintProtection,
+            onChanged: s.setFingerprintProtection,
+          ),
+          SwitchListTile(
+            title: const Text('Hide cookie banners and ad slots'),
+            subtitle: const Text('Page style rules for well-known consent pop-ups and ad containers'),
+            value: s.cosmeticCleanup,
+            onChanged: s.setCosmeticCleanup,
+          ),
+          SwitchListTile(
+            title: const Text('Google Safe Browsing'),
+            subtitle: const Text('Malware warnings, but sends hashed URL prefixes to Google'),
+            value: s.safeBrowsing,
+            onChanged: s.setSafeBrowsing,
+          ),
+          SwitchListTile(
+            title: const Text('Domain Lock'),
+            subtitle: const Text('Stops automatic redirects to a different site. You can approve a single destination without disabling protection.'),
+            value: s.domainLockEnabled,
+            onChanged: s.setDomainLockEnabled,
+          ),
+          SwitchListTile(
+            title: const Text('Banking-only mode'),
+            subtitle: const Text('Restricts navigation to a built-in allowlist of banks and payment providers. This applies to the whole browser until switched off.'),
+            value: s.bankingOnlyMode,
+            onChanged: s.setBankingOnlyMode,
+          ),
+          _header('Downloads'),
+          ListTile(
+            leading: Icon(Icons.all_inclusive, color: kGreen),
+            title: Text('No fixed per-file size limit'),
+            subtitle: Text('Downloads stop automatically before critically low device storage (256 MB reserve).'),
+          ),
+          _dropdown<int>('Parallel connections per file', s.segments,
+              const {1: '1', 2: '2', 4: '4', 6: '6'}, s.setSegments),
+          _header('Panic & integrity'),
+          SwitchListTile(
+            title: const Text('Panic also erases the vault'),
+            subtitle: const Text('Irreversible: every encrypted download is destroyed'),
+            value: s.panicWipesVault,
+            onChanged: s.setPanicWipesVault,
+          ),
+          SwitchListTile(
+            title: const Text('Route through Tor (needs Orbot)'),
+            subtitle: const Text('Start Orbot first. Pages will not load without it. Restart GhostLeaf after changing. Not as anonymous as Tor Browser.'),
+            value: s.useTor,
+            onChanged: s.setUseTor,
+          ),
+          SwitchListTile(
+            title: const Text('Block risky downloads'),
+            subtitle: const Text('Refuses apps, programs and other files rated high risk'),
+            value: s.blockRiskyDownloads,
+            onChanged: s.setBlockRiskyDownloads,
+          ),
+          SwitchListTile(
+            secondary: const Icon(Icons.screenshot_monitor),
+            title: const Text('Screenshot protection'),
+            subtitle: const Text('Blocks screenshots, screen recording and app previews. Turning it off requires biometric or device authentication.'),
+            value: s.screenshotProtection,
+            onChanged: _setScreenshotProtection,
+          ),
+          SwitchListTile(
+            title: const Text('App lock'),
+            subtitle: const Text('Ask for biometrics or your screen lock when GhostLeaf opens'),
+            value: s.appLock,
+            onChanged: s.setAppLock,
+          ),
+          SwitchListTile(
+            title: const Text('Strict integrity mode'),
+            subtitle: const Text('Refuse to run if hooking, debugging or a re-signed APK is detected'),
+            value: s.strictIntegrity,
+            onChanged: s.setStrictIntegrity,
+          ),
+          const SizedBox(height: 32),
+        ]),
+      ),
+    );
+  }
+}
+class PrivacyScreen extends StatefulWidget {
+  const PrivacyScreen({
+    super.key,
+    required this.stats,
+    required this.settings,
+    required this.integrity,
+    required this.identity,
+    required this.biometric,
+  });
+  final PrivacyStats stats;
+  final AppSettings settings;
+  final IntegrityReport integrity;
+  final IdentityInfo? identity;
+  final bool biometric;
+  @override
+  State<PrivacyScreen> createState() => _PrivacyScreenState();
+}
+class _PrivacyScreenState extends State<PrivacyScreen> {
+  String _dns = '…';
+  @override
+  void initState() {
+    super.initState();
+    NativeBridge.privateDnsMode().then((m) {
+      if (mounted) setState(() => _dns = m);
+    });
+  }
+  Widget _stat(String label, int v) => ListTile(
+        dense: true,
+        title: Text(label),
+        trailing: Text('$v', style: const TextStyle(color: Color(0xFF34D399), fontWeight: FontWeight.bold, fontSize: 16)),
+      );
+  Widget _row(String label, String value, {bool good = true}) => ListTile(
+        dense: true,
+        title: Text(label),
+        trailing: Text(value, style: TextStyle(color: good ? const Color(0xFF34D399) : Colors.orange)),
+      );
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.settings;
+    final i = widget.integrity;
+    final dnsGood = _dns == 'hostname' || _dns == 'opportunistic';
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Privacy centre')),
+      body: ListenableBuilder(
+        listenable: widget.stats,
+        builder: (context, _) => ListView(children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Text('${widget.identity?.name ?? 'No identity'} — counters for this session only. Nothing here is saved or sent anywhere.',
+                style: const TextStyle(color: Colors.white70)),
+          ),
+          _stat('Trackers and unsafe navigations blocked', widget.stats.blockedNavigations),
+          _stat('Tracking links cleaned', widget.stats.linksCleaned),
+          _stat('Downloads sealed in vault', widget.stats.downloadsSecured),
+          _stat('Identities destroyed', widget.stats.wipes),
+          const Divider(),
+          _row('HTTPS-only', 'On'),
+          _row('Third-party cookies', 'Blocked'),
+          _row('Telemetry sent to GhostLeaf', '0 bytes'),
+          _row('WebRTC', s.blockWebRtc ? 'Blocked' : 'Allowed', good: s.blockWebRtc),
+          _row('Fingerprint protection', s.fingerprintProtection ? 'On' : 'Off', good: s.fingerprintProtection),
+          _row('Identity isolation', 'Separate cookie jar per identity'),
+          _row('Lock on this identity', (widget.identity?.hasLock ?? false) ? (widget.identity?.lockMethod ?? '') : 'None', good: widget.identity?.hasLock ?? false),
+          _row('Secure DNS (DoH)', s.dohMode == 0 ? 'Off' : 'On', good: s.dohMode != 0),
+          _row('Android Private DNS (DNS-over-TLS)', _dns, good: dnsGood),
+          if (!dnsGood)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: TextButton(onPressed: NativeBridge.openNetworkSettings, child: const Text('Open network settings to enable Private DNS')),
+              ),
+            ),
+          const Divider(),
+          _row('App integrity', i.clean ? 'Clean' : 'Issues found', good: i.clean),
+          if (i.certOk == null) _row('Release signature check', 'Not configured', good: false),
+          for (final f in i.findings)
+            Padding(padding: const EdgeInsets.fromLTRB(16, 0, 16, 6), child: Text('• $f', style: const TextStyle(color: Colors.orange, fontSize: 12))),
+          const SizedBox(height: 24),
+        ]),
+      ),
+    );
+  }
+}
+class SiteReport {
+  final String host;
+  final int score;
+  final String grade;
+  final int thirdParties;
+  final int trackerHits;
+  final int blockedByEngine;
+  final int cookies;
+  final List<String> notes;
+  const SiteReport({
+    required this.host,
+    required this.score,
+    required this.grade,
+    required this.thirdParties,
+    required this.trackerHits,
+    required this.blockedByEngine,
+    required this.cookies,
+    required this.notes,
+  });
+  static String gradeFor(int score) {
+    if (score >= 90) return 'A+';
+    if (score >= 80) return 'A';
+    if (score >= 65) return 'B';
+    if (score >= 50) return 'C';
+    return 'D';
+  }
+}
+class SiteReportSheet extends StatelessWidget {
+  const SiteReportSheet({super.key, required this.report});
+  final SiteReport report;
+  @override
+  Widget build(BuildContext context) {
+    final r = report;
+    return Padding(
+      padding: const EdgeInsets.all(20),
+      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(children: [
+          Container(
+            width: 56,
+            height: 56,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(color: kCard, borderRadius: BorderRadius.circular(12)),
+            child: Text(r.grade, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF34D399))),
+          ),
+          const SizedBox(width: 16),
+          Expanded(child: Text(r.host, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600))),
+        ]),
+        const SizedBox(height: 16),
+        Text('Score ${r.score}/100'),
+        Text('Third-party hosts contacted: ${r.thirdParties}'),
+        Text('Known tracker hosts that got through: ${r.trackerHits}'),
+        Text('Cookies stored: ${r.cookies}'),
+        Text('Blocked by the engine on this page: ${r.blockedByEngine}'),
+        const Text('HTTPS: enforced'),
+        for (final n in r.notes) Padding(padding: const EdgeInsets.only(top: 6), child: Text('⚠ $n', style: const TextStyle(color: Colors.orange))),
+        const SizedBox(height: 8),
+        const Text('Computed on-device from what this page loaded.', style: TextStyle(fontSize: 11, color: Colors.white38)),
+      ]),
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname lib/ui/vault_screens.dart)"
+cat > lib/ui/vault_screens.dart <<'GHOSTLEAF_EOF'
+import 'dart:async';
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import '../services/download_utils.dart';
+import '../services/gecko_api.dart';
+import '../services/native_bridge.dart';
+import '../services/secure_stores.dart';
+import 'screens.dart';
+class BookmarksScreen extends StatefulWidget {
+  const BookmarksScreen({super.key, required this.identityId, required this.title});
+  final String identityId;
+  final String title;
+  @override
+  State<BookmarksScreen> createState() => _BookmarksScreenState();
+}
+class _BookmarksScreenState extends State<BookmarksScreen> {
+  List<Map<Object?, Object?>>? _rows;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.bookmarks(widget.identityId);
+      if (mounted) setState(() => _rows = r);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text(widget.title)),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : rows == null
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? const Center(
+                      child: Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Text('No bookmarks in this identity. Bookmarks are encrypted and never shared between identities.',
+                            textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                      ),
+                    )
+                  : ListView(children: [
+                      for (final b in rows)
+                        ListTile(
+                          title: Text((b['title'] ?? '').toString().isEmpty ? (b['url'] ?? '').toString() : (b['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text((b['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, (b['url'] ?? '').toString()),
+                          trailing: IconButton(
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              try {
+                                await GeckoApi.removeBookmark(widget.identityId, (b['id'] as num?)?.toInt() ?? 0);
+                              } catch (_) {}
+                              await _load();
+                            },
+                          ),
+                        ),
+                    ]),
+    );
+  }
+}
+class ReadingListScreen extends StatefulWidget {
+  const ReadingListScreen({super.key, required this.identityId, required this.title});
+  final String identityId;
+  final String title;
+  @override
+  State<ReadingListScreen> createState() => _ReadingListScreenState();
+}
+class _ReadingListScreenState extends State<ReadingListScreen> {
+  List<Map<Object?, Object?>>? _rows;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final rows = await GeckoApi.readingList(widget.identityId);
+      if (mounted) setState(() { _rows = rows; _error = null; });
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text(widget.title)),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : rows == null
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? const Center(child: Padding(
+                      padding: EdgeInsets.all(24),
+                      child: Text('Your Reading List is empty. Save a webpage from More to read it later.',
+                        textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                    ))
+                  : ListView(children: [
+                      for (final item in rows)
+                        ListTile(
+                          leading: const Icon(Icons.article_outlined),
+                          title: Text((item['title'] ?? '').toString().isEmpty
+                            ? (item['url'] ?? '').toString()
+                            : (item['title'] ?? '').toString(),
+                            maxLines: 2, overflow: TextOverflow.ellipsis),
+                          subtitle: Text((item['url'] ?? '').toString(),
+                            maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, (item['url'] ?? '').toString()),
+                          trailing: IconButton(
+                            tooltip: 'Remove from Reading List',
+                            icon: const Icon(Icons.delete_outline),
+                            onPressed: () async {
+                              await GeckoApi.removeReadingItem(widget.identityId, (item['id'] as num?)?.toInt() ?? 0);
+                              await _load();
+                            },
+                          ),
+                        ),
+                    ]),
+    );
+  }
+}
+class HistoryScreen extends StatefulWidget {
+  const HistoryScreen({super.key, required this.identityId, required this.title});
+  final String identityId;
+  final String title;
+  @override
+  State<HistoryScreen> createState() => _HistoryScreenState();
+}
+class _HistoryScreenState extends State<HistoryScreen> {
+  List<Map<Object?, Object?>>? _rows;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+  Future<void> _load() async {
+    try {
+      final r = await GeckoApi.history(widget.identityId);
+      if (mounted) setState(() => _rows = r);
+    } catch (e) {
+      if (mounted) setState(() => _error = e.toString());
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    final rows = _rows;
+    return Scaffold(
+      appBar: AppBar(
+        backgroundColor: kBar,
+        title: Text(widget.title),
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.delete_sweep),
+            tooltip: 'Clear history',
+            onPressed: () async {
+              try {
+                await GeckoApi.clearHistory(widget.identityId);
+              } catch (_) {}
+              await _load();
+            },
+          ),
+        ],
+      ),
+      body: _error != null
+          ? Center(child: Text(_error!))
+          : rows == null
+              ? const Center(child: CircularProgressIndicator())
+              : rows.isEmpty
+                  ? const Center(child: Text('No history.', style: TextStyle(color: Colors.white54)))
+                  : ListView(children: [
+                      for (final h in rows)
+                        ListTile(
+                          dense: true,
+                          title: Text((h['title'] ?? '').toString().isEmpty ? (h['url'] ?? '').toString() : (h['title'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          subtitle: Text((h['url'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, (h['url'] ?? '').toString()),
+                        ),
+                    ]),
+    );
+  }
+}
+class PasswordsScreen extends StatefulWidget {
+  const PasswordsScreen({super.key, required this.store, required this.currentHost});
+  final PasswordStore store;
+  final String currentHost;
+  @override
+  State<PasswordsScreen> createState() => _PasswordsScreenState();
+}
+class _PasswordsScreenState extends State<PasswordsScreen> {
+  Timer? _clipTimer;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(widget.store.ensureLoaded());
+  }
+  void _toast(String m) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(m)));
+  }
+  Future<void> _copy(String value, String what) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    _clipTimer?.cancel();
+    _clipTimer = Timer(const Duration(seconds: 30), () {
+      unawaited(Clipboard.setData(const ClipboardData(text: '')));
+    });
+    _toast('$what copied. Clipboard clears in 30 seconds.');
+  }
+  Future<void> _edit(PasswordEntry? existing) async {
+    final site = TextEditingController(text: existing?.site ?? widget.currentHost);
+    final user = TextEditingController(text: existing?.user ?? '');
+    final pass = TextEditingController(text: existing?.password ?? '');
+    final note = TextEditingController(text: existing?.note ?? '');
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => AlertDialog(
+        title: Text(existing == null ? 'Add login' : 'Edit login'),
+        content: SingleChildScrollView(
+          child: Column(mainAxisSize: MainAxisSize.min, children: [
+            TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
+            TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
+            TextField(
+              controller: pass,
+              decoration: InputDecoration(
+                labelText: 'Password',
+                suffixIcon: IconButton(
+                  tooltip: 'Generate',
+                  icon: const Icon(Icons.casino_outlined),
+                  onPressed: () => pass.text = generatePassword(),
+                ),
+              ),
+            ),
+            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+          ]),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+        ],
+      ),
+    );
+    final entry = PasswordEntry(
+      id: existing?.id ?? PasswordStore.newId(),
+      site: site.text.trim(),
+      user: user.text.trim(),
+      password: pass.text,
+      note: note.text.trim(),
+    );
+    site.dispose();
+    user.dispose();
+    pass.dispose();
+    note.dispose();
+    if (ok == true && entry.site.isNotEmpty && entry.password.isNotEmpty) {
+      await widget.store.upsert(entry);
+    }
+  }
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: const Text('Passwords')),
+      floatingActionButton: FloatingActionButton(
+        backgroundColor: kGreen,
+        onPressed: () => _edit(null),
+        child: const Icon(Icons.add),
+      ),
+      body: ListenableBuilder(
+        listenable: widget.store,
+        builder: (context, _) {
+          final items = widget.store.items;
+          if (items.isEmpty) {
+            return const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                    'Logins are sealed with AES-256-GCM (key in the Android Keystore). '
+                    'There is no autofill: copy a value, paste it, and the clipboard is cleared after 30 seconds.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: Colors.white54)),
+              ),
+            );
+          }
+          return ListView(padding: const EdgeInsets.only(bottom: 88), children: [
+            for (final e in items)
+              ListTile(
+                title: Text(e.site),
+                subtitle: Text(e.user.isEmpty ? '(no username)' : e.user),
+                onTap: () => _edit(e),
+                trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+                  IconButton(
+                      tooltip: 'Copy username', icon: const Icon(Icons.person_outline), onPressed: () => _copy(e.user, 'Username')),
+                  IconButton(tooltip: 'Copy password', icon: const Icon(Icons.key), onPressed: () => _copy(e.password, 'Password')),
+                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => widget.store.remove(e)),
+                ]),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}
+enum PreviewKind { image, text }
+PreviewKind? previewKindFor(String name) {
+  switch (RiskAnalyzer.extensionOf(name)) {
+    case 'png':
+    case 'jpg':
+    case 'jpeg':
+    case 'gif':
+    case 'webp':
+    case 'bmp':
+      return PreviewKind.image;
+    case 'txt':
+    case 'md':
+    case 'csv':
+    case 'json':
+    case 'log':
+      return PreviewKind.text;
+    default:
+      return null;
+  }
+}
+class VaultPreviewScreen extends StatefulWidget {
+  const VaultPreviewScreen({super.key, required this.entry, required this.kind});
+  final VaultEntry entry;
+  final PreviewKind kind;
+  @override
+  State<VaultPreviewScreen> createState() => _VaultPreviewScreenState();
+}
+class _VaultPreviewScreenState extends State<VaultPreviewScreen> {
+  Uint8List? _bytes;
+  String? _error;
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_load());
+  }
+  Future<void> _load() async {
+    final limit = widget.kind == PreviewKind.image ? 12 * 1024 * 1024 : 512 * 1024;
+    try {
+      final b = await NativeBridge.vaultRead(widget.entry.id, limit);
+      if (mounted) setState(() => _bytes = b);
+    } catch (_) {
+      if (mounted) setState(() => _error = 'Too large to preview here. Use Export instead.');
+    }
+  }
+  @override
+  void dispose() {
+    _bytes = null;
+    super.dispose();
+  }
+  @override
+  Widget build(BuildContext context) {
+    final b = _bytes;
+    Widget body;
+    if (_error != null) {
+      body = Center(child: Text(_error!, style: const TextStyle(color: Colors.white70)));
+    } else if (b == null) {
+      body = const Center(child: CircularProgressIndicator());
+    } else if (widget.kind == PreviewKind.image) {
+      body = InteractiveViewer(
+        child: Center(
+          child: Image.memory(b, errorBuilder: (_, __, ___) => const Text('This image could not be decoded.')),
+        ),
+      );
+    } else {
+      body = SingleChildScrollView(
+        padding: const EdgeInsets.all(16),
+        child: SelectableText(utf8.decode(b, allowMalformed: true), style: const TextStyle(fontFamily: 'monospace', fontSize: 13)),
+      );
+    }
+    return Scaffold(
+      appBar: AppBar(backgroundColor: kBar, title: Text(widget.entry.name, overflow: TextOverflow.ellipsis)),
+      body: body,
+    );
+  }
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname pubspec.yaml)"
+cat > pubspec.yaml <<'GHOSTLEAF_EOF'
+name: ghostleaf
+description: Hardened, privacy-first Android browser with isolated identities (Gecko engine), tracker blocking, encrypted download vault and panic wipe.
+publish_to: 'none'
+version: 2.1.0+2
+environment:
+  sdk: '>=3.4.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  shared_preferences: ^2.3.2
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+flutter:
+  uses-material-design: true
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/identity_test.dart)"
+cat > test/identity_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/services/gecko_api.dart';
+void main() {
+  group('IdentityInfo', () {
+    test('parses a native identity map and applies safe defaults', () {
+      final i = IdentityInfo.fromMap(<Object?, Object?>{'id': 'a1', 'name': 'Work', 'temporary': false, 'color': 0x3B82F6, 'isLocked': true, 'lockMethod': 'pin'});
+      expect(i.name, 'Work');
+      expect(i.hasLock, isTrue);
+      expect(i.isLocked, isTrue);
+      expect(i.keepHistory, isTrue);
+      expect(i.tint.toARGB32(), 0xFF3B82F6);
+    });
+    test('no lock method means no lock', () {
+      final i = IdentityInfo.fromMap(<Object?, Object?>{'id': 'b', 'name': 'x'});
+      expect(i.hasLock, isFalse);
+      expect(i.closePolicy, 'manual');
+    });
+  });
+  group('TabInfo', () {
+    test('label falls back to the host, then to a placeholder', () {
+      expect(TabInfo.fromMap(<Object?, Object?>{'id': '1', 'url': 'https://example.com/a'}).label, 'example.com');
+      expect(TabInfo.fromMap(<Object?, Object?>{'id': '2', 'title': 'Hello'}).label, 'Hello');
+      expect(TabInfo.fromMap(<Object?, Object?>{'id': '3'}).label, 'New tab');
+    });
+  });
+  test('NativeFailure prints its message, or the code when there is none', () {
+    expect(const NativeFailure('LOCKED', 'This identity is locked').toString(), 'This identity is locked');
+    expect(const NativeFailure('LOCKED', '').toString(), 'LOCKED');
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/home_navigation_test.dart)"
+cat > test/home_navigation_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/services/identity_controller.dart';
+void main() {
+  test('keeps the currently selected tab when one is active', () {
+    expect(homeNavigationTabId(selectedTabId: 'tab-2', startupTabId: 'tab-1', tabIds: ['tab-1', 'tab-2']), 'tab-2');
+  });
+  test('reuses the startup tab when Home is shown with session restore disabled', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: 'tab-1', tabIds: ['tab-1']), 'tab-1');
+  });
+  test('does not reuse a stale startup tab that no longer exists', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: 'old-tab', tabIds: ['new-tab']), isNull);
+  });
+  test('returns no tab when there are no existing tabs', () {
+    expect(homeNavigationTabId(selectedTabId: null, startupTabId: null, tabIds: const []), isNull);
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/security_shield_test.dart)"
+cat > test/security_shield_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/security/security_shield.dart';
+void main() {
+  group('isPrivateOrLocalHost', () {
+    for (final h in [
+      '127.0.0.1', '127.1', '2130706433', '0x7f.0.0.1', '0177.0.0.1', '10.1.2.3', '172.20.0.1',
+      '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', 'localhost', 'localhost.', 'a.localhost',
+      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', '',
+    ]) {
+      test('blocks $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isTrue));
+    }
+    for (final h in ['duckduckgo.com', '8.8.8.8', '172.32.0.1', 'example.co.uk', '2606:4700::1111']) {
+      test('allows $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isFalse));
+    }
+  });
+  test('tracker matching is suffix-aware, not substring', () {
+    expect(SecurityShield.isTrackerOrAdHost('stats.doubleclick.net'), isTrue);
+    expect(SecurityShield.isTrackerOrAdHost('notdoubleclick.net'), isFalse);
+    expect(SecurityShield.isTrackerOrAdHost('adjust.com'), isFalse);
+    expect(SecurityShield.isTrackerOrAdHost('connect.facebook.net'), isTrue);
+  });
+  test('rule registry has stable, disjoint categories', () {
+    expect(kTrackerRuleCategories.keys.toSet(),
+        {'advertising', 'analytics', 'social', 'attribution'});
+    final all = kTrackerRuleCategories.values.expand((v) => v).toList();
+    expect(all.length, all.toSet().length);
+    expect(all.toSet(), kTrackerDomains.toSet());
+    expect(kTrackerRuleCategories['advertising'], contains('doubleclick.net'));
+    expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
+    expect(kTrackerRuleCategories['social'], contains('facebook.net'));
+    expect(kTrackerRuleCategories['attribution'], contains('appsflyer.com'));
+  });
+  test('baseDomain handles multi-label suffixes', () {
+    expect(SecurityShield.baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
+    expect(SecurityShield.baseDomain('a.b.example.com'), 'example.com');
+    expect(SecurityShield.baseDomain('evil.co.uk'), isNot(SecurityShield.baseDomain('bbc.co.uk')));
+  });
+  group('evaluateNavigation', () {
+    NavigationDecision eval(String u, {String? lock = 'example.com', bool gesture = false}) =>
+        SecurityShield.evaluateNavigation(
+            targetUri: Uri.parse(u), lockedBaseDomain: lock, domainLockEnabled: true, hasUserGesture: gesture);
+    test('blocks http, javascript, file, intent', () {
+      for (final u in ['http://example.com', 'javascript:alert(1)', 'file:///etc/passwd', 'intent://x#Intent;end']) {
+        expect(eval(u).allow, isFalse, reason: u);
+      }
+    });
+    test('blocks credentials in URL', () => expect(eval('https://example.com@evil.com/').allow, isFalse));
+    test('lock blocks automatic cross-site redirect only', () {
+      expect(eval('https://other.org/').allow, isFalse);
+      expect(eval('https://other.org/', gesture: true).allow, isTrue);
+      expect(eval('https://sub.example.com/').allow, isTrue);
+    });
+    test('QR redirect from qrfy.io to youtu.be requires explicit approval', () {
+      expect(eval('https://youtu.be/P_58qzW25Ww', lock: 'qrfy.io').allow, isFalse);
+      expect(eval('https://youtu.be/P_58qzW25Ww', lock: 'qrfy.io', gesture: true).allow, isTrue);
+    });
+  });
+  group('normalizeUserInput', () {
+    test('upgrades http, case-insensitively', () {
+      expect(SecurityShield.normalizeUserInput('http://example.com'), 'https://example.com');
+      expect(SecurityShield.normalizeUserInput('HTTP://Example.com/a'), 'https://Example.com/a');
+    });
+    test('domains vs searches', () {
+      expect(SecurityShield.normalizeUserInput('example.com/x?y=1'), 'https://example.com/x?y=1');
+      expect(SecurityShield.normalizeUserInput('node.js tutorial'), startsWith('https://duckduckgo.com/?q='));
+      expect(SecurityShield.normalizeUserInput('e.g.'), startsWith('https://duckduckgo.com/?q='));
+      expect(SecurityShield.normalizeUserInput('javascript:alert(document.domain)'), startsWith('https://duckduckgo.com/?q='));
+    });
+    test('empty goes home', () => expect(SecurityShield.normalizeUserInput('  '), SecurityShield.homeUrl));
+    test('other engines', () {
+      expect(SecurityShield.normalizeUserInput('hello world', engine: SearchEngine.brave),
+          startsWith('https://search.brave.com/search?q='));
+      expect(SecurityShield.normalizeUserInput('hi', engine: SearchEngine.startpage),
+          startsWith('https://www.startpage.com/sp/search?query='));
+      expect(SecurityShield.normalizeUserInput('hi', engine: SearchEngine.searxng, searxBase: 'searx.example.org'),
+          'https://searx.example.org/search?q=hi');
+      expect(SecurityShield.normalizeUserInput('hi', engine: SearchEngine.searxng), startsWith('https://duckduckgo.com/'));
+    });
+    test('searx base must be public https', () {
+      expect(SecurityShield.parseSearxBase('http://x.example.org'), isNull);
+      expect(SecurityShield.parseSearxBase('192.168.1.5'), isNull);
+      expect(SecurityShield.parseSearxBase(''), isNull);
+    });
+  });
+  group('stripTrackingParams', () {
+    String clean(String u) => SecurityShield.stripTrackingParams(Uri.parse(u)).toString();
+    test('removes only tracking parameters', () {
+      expect(clean('https://amazon.com/item?utm_source=facebook'), 'https://amazon.com/item');
+      expect(clean('https://a.com/x?id=3&utm_medium=x&fbclid=1#f'), 'https://a.com/x?id=3#f');
+      expect(clean('https://a.com/?GCLID=1&q=a%20b'), 'https://a.com/?q=a%20b');
+    });
+    test('leaves clean URLs untouched', () {
+      final u = Uri.parse('https://a.com/?q=1&page=2');
+      expect(identical(SecurityShield.stripTrackingParams(u), u), isTrue);
+    });
+  });
+}
+GHOSTLEAF_EOF
+mkdir -p "$(dirname test/services_test.dart)"
+cat > test/services_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/security/threat_heuristics.dart';
+import 'package:ghostleaf/services/download_utils.dart';
+void main() {
+  group('FileNamer', () {
+    test('RFC 5987 filename*', () {
+      final n = FileNamer.fromHeaders(
+          url: Uri.parse('https://x.com/d'), contentDisposition: "attachment; filename*=UTF-8''na%C3%AFve%20file.txt");
+      expect(n, 'naïve file.txt');
+    });
+    test('quoted filename', () {
+      expect(FileNamer.fromHeaders(url: Uri.parse('https://x.com/d'), contentDisposition: 'attachment; filename="a b.pdf"'),
+          'a b.pdf');
+    });
+    test('falls back to URL path and MIME', () {
+      expect(FileNamer.fromHeaders(url: Uri.parse('https://x.com/files/report%20final.pdf?x=1')), 'report final.pdf');
+      expect(FileNamer.fromHeaders(url: Uri.parse('https://x.com/download'), mime: 'application/pdf; charset=binary'),
+          'download.pdf');
+    });
+    test('sanitize blocks path tricks and bidi overrides', () {
+      final s = FileNamer.sanitize('../../etc/passwd');
+      expect(s.contains('/'), isFalse);
+      expect(s.startsWith('.'), isFalse);
+      expect(FileNamer.sanitize('photo${String.fromCharCode(0x202E)}gpj.exe'), 'photogpj.exe');
+      expect(FileNamer.sanitize('   '), 'download');
+    });
+    test('long names keep their extension', () {
+      final s = FileNamer.sanitize('${'a' * 300}.pdf');
+      expect(s.length, 120);
+      expect(s.endsWith('.pdf'), isTrue);
+    });
+  });
+  group('RiskAnalyzer', () {
+    test('by extension', () {
+      expect(RiskAnalyzer.assess('setup.apk', null).level, RiskLevel.high);
+      expect(RiskAnalyzer.assess('photo.jpg', null).level, RiskLevel.low);
+      expect(RiskAnalyzer.assess('a.zip', null).level, RiskLevel.medium);
+      expect(RiskAnalyzer.assess('invoice.pdf.exe', null).level, RiskLevel.high);
+    });
+    test('by content', () {
+      expect(RiskAnalyzer.assess('photo.jpg', null, head: [0x4D, 0x5A, 0, 0]).level, RiskLevel.high);
+      expect(RiskAnalyzer.assess('notes.txt', null, head: [0x68, 0x65, 0x6C, 0x6C]).level, RiskLevel.low);
+    });
+  });
+  test('formatBytes', () {
+    expect(formatBytes(0), '0 B');
+    expect(formatBytes(1536), '1.5 KB');
+    expect(formatBytes(5 * 1024 * 1024), '5.0 MB');
+  });
+  group('ThreatHeuristics', () {
+    for (final h in ['paypa1.com', 'secure-paypal-login.xyz', 'paypal.com.evil.xyz', 'xn--pypal-4ve.com', 'amazon.zip']) {
+      test('flags $h', () => expect(ThreatHeuristics.assess(h).suspicious, isTrue));
+    }
+    for (final h in [
+      'duckduckgo.com', 'github.com', 'accounts.google.com', 'bbc.co.uk', 'en.wikipedia.org', 'amazon.in',
+      'mail.yahoo.com', 'example.com', '8.8.8.8',
+    ]) {
+      test('allows $h', () => expect(ThreatHeuristics.assess(h).suspicious, isFalse));
+    }
+    test('banking hosts', () {
+      expect(ThreatHeuristics.isBankingHost('netbanking.hdfcbank.com'), isTrue);
+      expect(ThreatHeuristics.isBankingHost('example.com'), isFalse);
+    });
+  });
+}
+GHOSTLEAF_EOF
+cat >> android/build.gradle.kts <<'GHOSTLEAF_EOF'
+allprojects {
+    repositories {
+        maven { url = uri("https://maven.mozilla.org/maven2/") }
+    }
+}
+GHOSTLEAF_EOF
+cat >> android/app/build.gradle.kts <<'GHOSTLEAF_EOF'
+android {
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
+    defaultConfig {
+        minSdk = 26
+    }
+    packaging {
+        jniLibs { useLegacyPackaging = true }
+    }
+    buildTypes {
+        release {
+            isMinifyEnabled = false
+            isShrinkResources = false
+        }
+    }
+}
+dependencies {
+    implementation("org.mozilla.geckoview:geckoview-omni:162.+")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("androidx.biometric:biometric:1.1.0")
+    implementation("androidx.fragment:fragment:1.8.5")
+    testImplementation("junit:junit:4.13.2")
+}
+GHOSTLEAF_EOF
+mkdir -p android/app/src/test/java/com/ghostleaf/ghostleaf
+cat > android/app/src/test/java/com/ghostleaf/ghostleaf/NetworkAddressPolicyTest.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+class NetworkAddressPolicyTest {
+    @Test fun blocksPrivateAndLoopbackIpv4() {
+        listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
+            "100.64.0.1", "0.0.0.0", "224.0.0.1").forEach {
+            assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun blocksLegacyIpv4Representations() {
+        listOf("127.1", "2130706433", "0x7f000001", "0177.0.0.1").forEach {
+            assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun blocksLocalNamesAndPrivateIpv6() {
+        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1").forEach {
+            assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun permitsOrdinaryPublicHostsAndAddresses() {
+        listOf("example.com", "8.8.8.8", "1.1.1.1", "2606:4700:4700::1111").forEach {
+            assertFalse("$it should be allowed by the private-host check", GhostleafNetworkPolicy.isPrivateHost(it))
+        }
+    }
+    @Test fun detectsHighConfidenceBrandLookalikes() {
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypa1-login.xyz").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("amazon.zip").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("xn--pypal-4ve.com").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("example.com").isEmpty())
+    }
+    @Test fun detectsBrandNamesHiddenInDeceptiveSubdomainsAndBaseLabels() {
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypal.com.attacker.example").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("hdfcbank.com.evil.in").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("paypal-shop.example").isNotEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("login.paypal.com").isEmpty())
+        assertTrue(GhostleafNetworkPolicy.phishingReasons("secure.hdfcbank.com").isEmpty())
+    }
+}
+GHOSTLEAF_EOF
+).hasMatch(host);
+    if (!validHost) throw ArgumentError('Enter a valid domain name, such as example.com');
+    final config = _filterConfig(identityId);
+    final rules = List<Map<String, Object?>>.from(config['customRules'] as List);
+    final oldHost = replaceHost ?? host;
+    final index = rules.indexWhere((r) => r['host'] == oldHost);
+    final previous = index >= 0 ? rules[index] : <String, Object?>{};
+    final rule = <String, Object?>{
+      'host': host,
+      'enabled': enabled ?? previous['enabled'] != false,
+      'source': previous['source'] ?? 'manual',
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    if (index >= 0) {
+      rules[index] = rule;
+    } else if (!rules.any((r) => r['host'] == host)) {
+      rules.add(rule);
+    }
+    config['customRules'] = rules;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> setCustomFilterRuleEnabled(String identityId, String host, bool enabled) async {
+    final config = _filterConfig(identityId);
+    final rules = List<Map<String, Object?>>.from(config['customRules'] as List);
+    final index = rules.indexWhere((r) => r['host'] == host);
+    if (index < 0) return;
+    rules[index] = <String, Object?>{...rules[index], 'enabled': enabled, 'updatedAt': DateTime.now().millisecondsSinceEpoch};
+    config['customRules'] = rules;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> removeCustomFilterRule(String identityId, String host) async {
+    final config = _filterConfig(identityId);
+    final rules = List<Map<String, Object?>>.from(config['customRules'] as List)
+      ..removeWhere((r) => r['host'] == host);
+    config['customRules'] = rules;
+    config['learned'] = List<String>.from(config['learned'] as List)..remove(host);
+    await _set('filterConfig.$identityId', jsonEncode(config));
   }
   Map<String, bool> filterCategories(String identityId) =>
       Map<String, bool>.from(_filterConfig(identityId)['categories'] as Map);
