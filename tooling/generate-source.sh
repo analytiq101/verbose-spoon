@@ -2669,8 +2669,21 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     }
     private fun filterConfig(identityId: String): JSONObject {
         val prefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
-        val raw = prefs.getString("flutter.filterConfig.$identityId", null)
-        return try { JSONObject(raw ?: "{}") } catch (_: Exception) { JSONObject() }
+        val key = "flutter.filterConfig.$identityId"
+        val raw = prefs.getString(key, null)
+        val config = try { JSONObject(raw ?: "{}") } catch (_: Exception) { JSONObject() }
+        if (!config.has("customRules")) {
+            val migrated = JSONArray()
+            val legacy = config.optJSONArray("learned") ?: JSONArray()
+            for (i in 0 until legacy.length()) {
+                val host = legacy.optString(i)
+                if (host.isNotBlank()) migrated.put(JSONObject()
+                    .put("host", host).put("enabled", true).put("source", "probe"))
+            }
+            config.put("customRules", migrated)
+            prefs.edit().putString(key, config.toString()).apply()
+        }
+        return config
     }
     fun refreshFilterConfig(identityId: String) {
         ids.open(identityId)
