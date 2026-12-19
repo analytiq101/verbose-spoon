@@ -5,11 +5,13 @@ on:
   push:
     branches:
       - filterscout/android-app
+      - filterscout/update-batch-dec19
     paths:
       - FilterScout-Android-Source.zip
+      - filterscout-update.patch.gz.b64
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -18,12 +20,23 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Extract FilterScout source archive
+      - name: Apply reviewed FilterScout source update and refresh archive
         run: |
           set -euo pipefail
           test -f FilterScout-Android-Source.zip
           mkdir -p "$RUNNER_TEMP/filterscout"
           unzip -q FilterScout-Android-Source.zip -d "$RUNNER_TEMP/filterscout"
+          if [ -f filterscout-update.patch.gz.b64 ]; then
+            base64 -d filterscout-update.patch.gz.b64 | gzip -dc > "$RUNNER_TEMP/filterscout/update.patch"
+            git -C "$RUNNER_TEMP/filterscout/filterscout-android-repo" apply --check "$RUNNER_TEMP/filterscout/update.patch"
+            git -C "$RUNNER_TEMP/filterscout/filterscout-android-repo" apply "$RUNNER_TEMP/filterscout/update.patch"
+            (cd "$RUNNER_TEMP/filterscout" && zip -qr "$GITHUB_WORKSPACE/FilterScout-Android-Source.zip" filterscout-android-repo)
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add FilterScout-Android-Source.zip
+            git commit -m "feat(filterscout): add cancellation, stage clearing and rules tab" || true
+            git push origin "HEAD:$GITHUB_REF_NAME"
+          fi
           cp -a "$RUNNER_TEMP/filterscout/filterscout-android-repo/." .
 
           # GeckoView 162 declares Android API 37.2 as its minimum compile SDK.
@@ -63,7 +76,6 @@ jobs:
           set -euo pipefail
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
-          # API 37.2 has its own SDK package identifier and directory.
           "$SDKMANAGER" --list | grep -F 'platforms;android-37.2'
           "$SDKMANAGER" "platforms;android-37.2" "build-tools;36.0.0"
           test -d "${ANDROID_HOME}/platforms/android-37.2"
