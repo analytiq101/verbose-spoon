@@ -64,8 +64,9 @@ replace(bridge,
 
 screen = "lib/ui/screens.dart"
 panel = '''class ProbeStagePanel extends StatefulWidget {
-  const ProbeStagePanel({super.key, required this.identityId});
+  const ProbeStagePanel({super.key, required this.identityId, required this.settings});
   final String identityId;
+  final AppSettings settings;
   @override
   State<ProbeStagePanel> createState() => _ProbeStagePanelState();
 }
@@ -76,40 +77,118 @@ class _ProbeStagePanelState extends State<ProbeStagePanel> {
     super.initState();
     _future = NativeBridge.probeCandidates(widget.identityId);
   }
-  void _refresh() => setState(() { _future = NativeBridge.probeCandidates(widget.identityId); });
+  Future<void> _refresh() async {
+    await widget.settings.reloadFromNative();
+    if (!mounted) return;
+    setState(() { _future = NativeBridge.probeCandidates(widget.identityId); });
+  }
+  Future<void> _saveRule(String host, {String? replaceHost, bool? enabled}) async {
+    try {
+      await widget.settings.upsertCustomFilterRule(widget.identityId, host, replaceHost: replaceHost, enabled: enabled);
+      await GeckoApi.refreshFilterConfig(widget.identityId);
+      await _refresh();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+  Future<void> _editRule({String? oldHost}) async {
+    final controller = TextEditingController(text: oldHost ?? '');
+    final host = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text(oldHost == null ? 'Add custom blocking rule' : 'Edit blocking rule'),
+        content: TextField(
+          controller: controller,
+          autofocus: true,
+          keyboardType: TextInputType.url,
+          decoration: const InputDecoration(labelText: 'Domain', hintText: 'tracker.example.com'),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Cancel')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, controller.text), child: const Text('Save')),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (host != null && mounted) await _saveRule(host, replaceHost: oldHost);
+  }
+  Future<void> _toggleRule(String host, bool enabled) async {
+    await widget.settings.setCustomFilterRuleEnabled(widget.identityId, host, enabled);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+    if (mounted) setState(() {});
+  }
+  Future<void> _removeRule(String host) async {
+    await widget.settings.removeCustomFilterRule(widget.identityId, host);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+    if (mounted) setState(() {});
+  }
   @override
-  Widget build(BuildContext context) => Column(children: [
-    ListTile(
-      title: const Text('Probe · discovered domains'),
-      subtitle: const Text('Third-party script, XHR, beacon and ping evidence. Only domain names and aggregate counts are shown.'),
-      trailing: IconButton(tooltip: 'Refresh probe results', onPressed: _refresh, icon: const Icon(Icons.refresh)),
-    ),
-    FutureBuilder<List<Map<String, dynamic>>>(
-      future: _future,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState == ConnectionState.waiting) {
-          return const ListTile(dense: true, title: Text('Loading probe evidence…'));
-        }
-        if (snapshot.hasError) {
-          return const ListTile(dense: true, title: Text('Probe evidence is temporarily unavailable'));
-        }
-        final rows = snapshot.data ?? const <Map<String, dynamic>>[];
-        if (rows.isEmpty) {
-          return const ListTile(dense: true, leading: Icon(Icons.radar), title: Text('No domains discovered yet'), subtitle: Text('Browse websites to collect eligible third-party request evidence.'));
-        }
-        return Column(children: [
-          for (final row in rows)
-            ListTile(
-              dense: true,
-              leading: Icon(row['active'] == true ? Icons.verified : Icons.radar, color: row['active'] == true ? kGreen : Colors.white54),
-              title: Text((row['host'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text('${row['originCount'] ?? 0} distinct site(s) · ${row['types'] is List ? (row['types'] as List).join(', ') : ''}'),
-              trailing: row['active'] == true ? Icon(Icons.check_circle, color: kGreen) : const Text('Collecting'),
-            ),
-        ]);
-      },
-    ),
-  ]);
+  Widget build(BuildContext context) {
+    final rules = widget.settings.customFilterRules(widget.identityId);
+    final known = rules.map((r) => (r['host'] ?? '').toString()).toSet();
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      ListTile(
+        title: const Text('Probe · discovered domains'),
+        subtitle: const Text('Evidence is collected automatically from eligible third-party requests.'),
+        trailing: IconButton(tooltip: 'Refresh Probe', onPressed: _refresh, icon: const Icon(Icons.refresh)),
+      ),
+      FutureBuilder<List<Map<String, dynamic>>>(
+        future: _future,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState == ConnectionState.waiting) {
+            return const ListTile(dense: true, title: Text('Loading Probe evidence…'));
+          }
+          if (snapshot.hasError) {
+            return const ListTile(dense: true, title: Text('Probe evidence is temporarily unavailable'));
+          }
+          final rows = snapshot.data ?? const <Map<String, dynamic>>[];
+          if (rows.isEmpty) {
+            return const ListTile(dense: true, leading: Icon(Icons.radar), title: Text('No domains discovered yet'), subtitle: Text('Browse websites to collect eligible request evidence.'));
+          }
+          return Column(children: [
+            for (final row in rows)
+              ListTile(
+                dense: true,
+                leading: Icon(row['active'] == true ? Icons.verified : Icons.radar, color: row['active'] == true ? kGreen : Colors.white54),
+                title: Text((row['host'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
+                subtitle: Text('${row['originCount'] ?? 0} distinct site(s) · ${row['types'] is List ? (row['types'] as List).join(', ') : ''}'),
+                trailing: known.contains((row['host'] ?? '').toString())
+                    ? const Text('In list')
+                    : IconButton(
+                        tooltip: 'Add to Custom Filter List',
+                        icon: const Icon(Icons.playlist_add),
+                        onPressed: () => _saveRule((row['host'] ?? '').toString()),
+                      ),
+              ),
+          ]);
+        },
+      ),
+      const Divider(height: 1),
+      ListTile(
+        title: const Text('Rules · Custom Filter List'),
+        subtitle: Text('${rules.length} rule(s) · changes apply to this identity’s open tabs'),
+        trailing: IconButton(tooltip: 'Add rule', icon: const Icon(Icons.add_circle_outline), onPressed: () => _editRule()),
+      ),
+      if (rules.isEmpty)
+        const ListTile(dense: true, title: Text('Your custom list is empty'), subtitle: Text('Eligible Probe discoveries will be added automatically when they meet GhostLeaf’s confidence threshold. You can also add a domain manually.')),
+      for (final rule in rules)
+        Builder(builder: (context) {
+          final host = (rule['host'] ?? '').toString();
+          final enabled = rule['enabled'] != false;
+          return ListTile(
+            dense: true,
+            title: Text(host, maxLines: 1, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${rule['source'] == 'probe' ? 'Added automatically by Probe' : 'Manually added'} · ${enabled ? 'active' : 'disabled'}'),
+            leading: Icon(Icons.rule, color: enabled ? kGreen : Colors.white38),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              Switch(value: enabled, onChanged: (v) => _toggleRule(host, v)),
+              IconButton(tooltip: 'Edit rule', icon: const Icon(Icons.edit_outlined), onPressed: () => _editRule(oldHost: host)),
+              IconButton(tooltip: 'Remove rule', icon: const Icon(Icons.delete_outline), onPressed: () => _removeRule(host)),
+            ]),
+          );
+        }),
+    ]);
+  }
 }
 '''
 replace(screen,
@@ -120,7 +199,7 @@ replace(screen,
 '''          ListTile(
             title: const Text('Automatically learned rules'),''',
 '''          const Divider(height: 1),
-          ProbeStagePanel(identityId: widget.identityId),
+          ProbeStagePanel(identityId: widget.identityId, settings: widget.settings),
           ListTile(
             title: const Text('Rules · active blocking rules'),''',
 "Connect Rules stage UI")
