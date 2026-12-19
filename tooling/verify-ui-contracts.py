@@ -64,6 +64,22 @@ check("JavaScript dialog cancellation safely dismisses or rejects prompts",
       source.count("setOnCancelListener") >= 3 and
       "prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE)" in source and
       "result.complete(prompt.dismiss())" in source)
+check("website file uploads use Gecko FilePrompt and the Android document picker",
+      "override fun onFilePrompt(" in source and
+      "ACTION_OPEN_DOCUMENT" in source and "ACTION_OPEN_DOCUMENT_TREE" in source and
+      "EXTRA_ALLOW_MULTIPLE" in source and "resolveFilePrompt(resultCode, data)" in source and
+      "pending.prompt.confirm(ctx, uris.toTypedArray())" in source)
+check("file picker cancellation and Activity teardown dismiss pending Gecko prompts",
+      "if (resultCode != android.app.Activity.RESULT_OK)" in source and
+      "fun cancelPendingFilePrompt()" in source and
+      "tabs.cancelPendingFilePrompt()" in source and
+      "requestCode == REQ_WEB_FILE" in source)
+check("UPI and common external links require a user gesture and strict scheme validation",
+      'if (!hasUserGesture || uriString.length > 4096)' in source and
+      'scheme in setOf("upi", "tel", "mailto", "sms", "geo")' in source and
+      "uri.getQueryParameter(\"pa\")" in source and
+      "Intent.ACTION_DIAL" in source and "Intent.ACTION_SENDTO" in source and
+      "Intent.parseUri" not in source and "ACTION_CALL" not in source)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source

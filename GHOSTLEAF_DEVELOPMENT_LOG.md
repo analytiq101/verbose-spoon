@@ -371,3 +371,15 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Not yet verified on a physical device. Website dialog behaviour and keyboard/input handling still require device testing.
 - Remaining everyday-use gaps confirmed by source audit: native file upload picker, full-screen video chrome handling, safe UPI/external-app handoff, optional HTTP mode, and PiP/background-audio integration. Existing native share actions are present, but Web Share API support is not yet verified.
 - Next: commit this grouped prompt implementation, run one full CI workflow, then continue with file upload and media lifecycle integration.
+
+## 2026-12-20 — Build #144 green; file upload and external-app handoff implementation
+
+- Build #144 run `50552217591` — build job and release-signing job both completed successfully. Source generation, uBlock Origin packaging/registration/dashboard integration, Probe/Rules integration, generated request-filter runtime checks, Flutter analysis, UI contracts, Dart tests, native Kotlin security-policy tests, split-ABI APK compilation, signing and checksums passed. The optional `engine-check` job was skipped.
+- Verified starting commit: `9e632fd788b2f595317ffae4d5785e7f10a3cbbc`.
+- Implemented GeckoView `FilePrompt` handling using Android's system document picker. Single and multiple file selection use `ACTION_OPEN_DOCUMENT`; directory selection uses `ACTION_OPEN_DOCUMENT_TREE`; MIME filters are respected where provided. Picker cancellation, duplicate pending requests, launch errors and app teardown dismiss the prompt rather than leaving the page waiting.
+- Implemented restricted external handoffs for UPI payment links, telephone dialler, SMS, email and geo links. All require a user gesture; UPI links require the `upi://pay` host and a syntactically valid VPA. Only explicit Android actions are created; arbitrary `intent:` URIs and untrusted intent extras remain blocked.
+- Added static contracts for file picker completion/cancellation and external URI restrictions.
+- The working YouTube ChoicePrompt logic and webpage JavaScript dialog handling were not changed.
+- Verification pending Build #145 and physical-device tests. File-provider URI access, multiple-file selection, UPI app resolution and cancellation behaviour must be exercised on the Android 13 device.
+- Remaining gaps: full-screen video chrome handling, optional HTTP mode, PiP/background audio, and Web Share API confirmation (native page/link share actions already exist).
+- Next: run one grouped CI build, then implement full-screen and PiP/media lifecycle support.

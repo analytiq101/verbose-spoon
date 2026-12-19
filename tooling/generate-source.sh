@@ -1079,7 +1079,11 @@ class Core(private val act: FragmentActivity) {
             else -> r.notImplemented()
         }
     }
+    fun onWebFilePickerResult(resultCode: Int, data: android.content.Intent?) {
+        tabs.resolveFilePrompt(resultCode, data)
+    }
     fun onDestroy(finishing: Boolean) {
+        tabs.cancelPendingFilePrompt()
         tabs.persistAll()
         if (finishing) {
             ids.destroyTemporary(null, "app exit")
@@ -2432,6 +2436,10 @@ class MainActivity : FlutterFragmentActivity() {
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "ghostleaf/native")
             .setMethodCallHandler { call, result -> handle(call, result) }
     }
+    @Suppress("DEPRECATION")
+    fun launchWebFilePicker(intent: Intent) {
+        startActivityForResult(intent, REQ_WEB_FILE)
+    }
     private fun tempDir(): File = File(cacheDir, "gl_dl").apply { mkdirs() }
     /** Runs [block] off the UI thread and reports back on it. */
     private fun async(result: MethodChannel.Result, block: () -> Any?) {
@@ -2531,6 +2539,10 @@ class MainActivity : FlutterFragmentActivity() {
     }
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_WEB_FILE) {
+            core?.onWebFilePickerResult(resultCode, data)
+            return
+        }
         if (requestCode != REQ_EXPORT) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -2562,6 +2574,7 @@ class MainActivity : FlutterFragmentActivity() {
     }
     companion object {
         private const val REQ_EXPORT = 7101
+        const val REQ_WEB_FILE = 7102
     }
 }
 GHOSTLEAF_EOF
@@ -2647,8 +2660,14 @@ class TabRecord(val id: String, val identityId: String) {
  * belongs to it and that the identity is unlocked: the Flutter side cannot reach another identity's tab by guessing an id.
  */
 class TabManager(private val ctx: Context, private val ids: IdentityManager, private val downloads: GeckoDownloads) {
-    /** Set by Core. Needed to draw native dialogs for HTML <select> dropdowns. */
+    /** Set by Core. Needed to draw native dialogs and launch browser-owned pickers. */
     var activity: android.app.Activity? = null
+    private data class PendingFilePrompt(
+        val prompt: GeckoSession.PromptDelegate.FilePrompt,
+        val result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>,
+    )
+    private val filePromptLock = Any()
+    private var pendingFilePrompt: PendingFilePrompt? = null
     private val tabs = LinkedHashMap<String, TabRecord>()
     private val selected = HashMap<String, String>()
     private val learningPrefs = ctx.getSharedPreferences("ghostleaf_learning", Context.MODE_PRIVATE)
@@ -2659,6 +2678,98 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     var cosmetic = true
     val maxLive = 5
     val maxTabsPerIdentity = 40
+
+    /** Opens Android's system document picker for a Gecko file input. Only one picker can be pending. */
+    fun requestFilePrompt(prompt: GeckoSession.PromptDelegate.FilePrompt): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+        val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+        val act = activity
+        if (act == null || act.isFinishing || act.isDestroyed) {
+            result.complete(prompt.dismiss())
+            return result
+        }
+        val accepted = synchronized(filePromptLock) {
+            if (pendingFilePrompt != null) false
+            else {
+                pendingFilePrompt = PendingFilePrompt(prompt, result)
+                true
+            }
+        }
+        if (!accepted) {
+            result.complete(prompt.dismiss())
+            return result
+        }
+        val intent = if (prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.FOLDER) {
+            android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE)
+        } else {
+            val mimeTypes = prompt.mimeTypes?.filter {
+                it.length <= 127 && it.contains('/') && !it.contains(';') && !it.contains(' ')
+            }?.distinct().orEmpty()
+            android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                type = if (mimeTypes.size == 1) mimeTypes.first() else "*/*"
+                if (mimeTypes.size > 1) putExtra(android.content.Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
+                putExtra(
+                    android.content.Intent.EXTRA_ALLOW_MULTIPLE,
+                    prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE,
+                )
+            }
+        }.apply { addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+        try {
+            val host = act as? MainActivity ?: throw IllegalStateException("Browser activity is unavailable")
+            host.launchWebFilePicker(intent)
+        } catch (_: Exception) {
+            synchronized(filePromptLock) {
+                if (pendingFilePrompt?.result === result) pendingFilePrompt = null
+            }
+            result.complete(prompt.dismiss())
+        }
+        return result
+    }
+
+    /** Completes the pending Gecko prompt with only the URI(s) explicitly selected by the user. */
+    fun resolveFilePrompt(resultCode: Int, data: android.content.Intent?) {
+        val pending = synchronized(filePromptLock) {
+            val current = pendingFilePrompt
+            pendingFilePrompt = null
+            current
+        } ?: return
+        if (resultCode != android.app.Activity.RESULT_OK) {
+            pending.result.complete(pending.prompt.dismiss())
+            return
+        }
+        val selected = ArrayList<android.net.Uri>()
+        val clip = data?.clipData
+        if (clip != null) {
+            for (index in 0 until clip.itemCount) clip.getItemAt(index).uri?.let { selected.add(it) }
+        } else {
+            data?.data?.let { selected.add(it) }
+        }
+        val uris = selected.distinct()
+        if (uris.isEmpty()) {
+            pending.result.complete(pending.prompt.dismiss())
+            return
+        }
+        try {
+            val response = if (pending.prompt.type == GeckoSession.PromptDelegate.FilePrompt.Type.MULTIPLE) {
+                pending.prompt.confirm(ctx, uris.toTypedArray())
+            } else {
+                pending.prompt.confirm(ctx, uris.first())
+            }
+            pending.result.complete(response)
+        } catch (_: Exception) {
+            pending.result.complete(pending.prompt.dismiss())
+        }
+    }
+
+    fun cancelPendingFilePrompt() {
+        val pending = synchronized(filePromptLock) {
+            val current = pendingFilePrompt
+            pendingFilePrompt = null
+            current
+        } ?: return
+        pending.result.complete(pending.prompt.dismiss())
+    }
+
     init {
         ids.closeSessions = { id -> Io.ui { closeAllOf(id) } }
         ids.onLocked = { id -> Io.ui { onIdentityLocked(id) } }
@@ -2979,6 +3090,53 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             extra--
         }
     }
+    /**
+     * External handoffs are limited to well-known schemes and require a real user gesture.
+     * Never parse intent: URIs or forward arbitrary extras supplied by web content.
+     */
+    private fun openExternalLink(uriString: String, hasUserGesture: Boolean): Boolean {
+        if (!hasUserGesture || uriString.length > 4096) return false
+        val uri = try { android.net.Uri.parse(uriString) } catch (_: Exception) { return false }
+        if (!uri.userInfo.isNullOrEmpty() || uri.port != -1) return false
+        val scheme = uri.scheme?.lowercase() ?: return false
+        val intent = when (scheme) {
+            "upi" -> {
+                if (uri.host?.lowercase() != "pay" || !uri.path.isNullOrEmpty()) return false
+                val vpa = uri.getQueryParameter("pa") ?: return false
+                if (!vpa.matches(Regex("[A-Za-z0-9._-]{2,256}@[A-Za-z0-9.-]{2,64}"))) return false
+                android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+            }
+            "tel" -> {
+                val number = uri.schemeSpecificPart ?: return false
+                if (number.length !in 1..40 || !number.matches(Regex("[0-9+(). -]+"))) return false
+                android.content.Intent(android.content.Intent.ACTION_DIAL, uri)
+            }
+            "sms" -> {
+                val number = uri.schemeSpecificPart ?: return false
+                if (number.length !in 1..40 || !number.matches(Regex("[0-9+(). -]+"))) return false
+                android.content.Intent(android.content.Intent.ACTION_SENDTO, uri)
+            }
+            "mailto" -> {
+                val address = uri.schemeSpecificPart ?: return false
+                if (address.length !in 1..512 || address.any { it == '\\r' || it == '\\n' || it.code < 32 }) return false
+                android.content.Intent(android.content.Intent.ACTION_SENDTO, uri)
+            }
+            "geo" -> {
+                if ((uri.schemeSpecificPart ?: "").length > 512) return false
+                android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+            }
+            else -> return false
+        }
+        val act = activity ?: return false
+        return try {
+            val title = if (scheme == "upi") "Choose payment app" else "Open link with"
+            act.startActivity(android.content.Intent.createChooser(intent, title))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     private fun wire(tab: TabRecord, s: GeckoSession, i: Identity) {
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
@@ -3004,6 +3162,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 var blockReason = if (scheme == "http") "HTTPS-only mode blocked an insecure HTTP navigation" else "Blocked unsupported navigation scheme"
                 val targetHost = p?.host?.lowercase()?.trimEnd('.') ?: ""
                 val sourceHost = try { Uri.parse(request.triggerUri ?: tab.url).host?.lowercase()?.trimEnd('.') ?: "" } catch (_: Exception) { "" }
+                if (scheme in setOf("upi", "tel", "mailto", "sms", "geo")) {
+                    val opened = openExternalLink(request.uri, request.hasUserGesture)
+                    if (!opened) {
+                        EventHub.emit("blockedNavigation", mapOf(
+                            "identityId" to tab.identityId, "tabId" to tab.id, "scheme" to scheme,
+                            "reason" to if (request.hasUserGesture) "No safe external handler was available" else "External handoff requires a user gesture",
+                            "from" to sourceHost, "to" to targetHost, "redirect" to false,
+                        ))
+                    }
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
                 val approvedOnce = tab.approvedOnceUrl == request.uri
                 if (approvedOnce) tab.approvedOnceUrl = null
                 if (ok && !p?.userInfo.isNullOrEmpty()) {
@@ -3124,6 +3293,11 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                     .setOnCancelListener { result.complete(prompt.dismiss()) }
                     .show()
                 return result
+            }
+            override fun onFilePrompt(
+                session: GeckoSession, prompt: GeckoSession.PromptDelegate.FilePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+                return requestFilePrompt(prompt)
             }
             override fun onChoicePrompt(
                 session: GeckoSession, prompt: GeckoSession.PromptDelegate.ChoicePrompt,
