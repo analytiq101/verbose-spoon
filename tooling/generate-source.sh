@@ -5950,7 +5950,48 @@ class AppSettings extends ChangeNotifier {
   List<Map<String, Object?>> customFilterRules(String identityId) =>
       List<Map<String, Object?>>.from(_filterConfig(identityId)['customRules'] as List);
   Future<void> upsertCustomFilterRule(String identityId, String rawHost, {String? replaceHost, bool? enabled}) async {
-    final host = rawHost.trim().toLowerCase().replaceFirst(RegExp(r'\\.
+    var host = rawHost.trim().toLowerCase();
+    if (host.endsWith('.')) host = host.substring(0, host.length - 1);
+    final labels = host.split('.');
+    final validHost = host.length <= 253 && labels.length >= 2 && labels.every((label) =>
+        label.isNotEmpty && label.length <= 63 && !label.startsWith('-') && !label.endsWith('-') &&
+        RegExp('^[a-z0-9-]+$').hasMatch(label));
+    if (!validHost) throw ArgumentError('Enter a valid domain name, such as example.com');
+    final config = _filterConfig(identityId);
+    final rules = List<Map<String, Object?>>.from(config['customRules'] as List);
+    final oldHost = replaceHost ?? host;
+    final index = rules.indexWhere((r) => r['host'] == oldHost);
+    final previous = index >= 0 ? rules[index] : <String, Object?>{};
+    final rule = <String, Object?>{
+      'host': host,
+      'enabled': enabled ?? previous['enabled'] != false,
+      'source': previous['source'] ?? 'manual',
+      'updatedAt': DateTime.now().millisecondsSinceEpoch,
+    };
+    if (index >= 0) {
+      rules[index] = rule;
+    } else if (!rules.any((r) => r['host'] == host)) {
+      rules.add(rule);
+    }
+    config['customRules'] = rules;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> setCustomFilterRuleEnabled(String identityId, String host, bool enabled) async {
+    final config = _filterConfig(identityId);
+    final rules = List<Map<String, Object?>>.from(config['customRules'] as List);
+    final index = rules.indexWhere((r) => r['host'] == host);
+    if (index < 0) return;
+    rules[index] = <String, Object?>{...rules[index], 'enabled': enabled, 'updatedAt': DateTime.now().millisecondsSinceEpoch};
+    config['customRules'] = rules;
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
+  Future<void> removeCustomFilterRule(String identityId, String host) async {
+    final config = _filterConfig(identityId);
+    final rules = List<Map<String, Object?>>.from(config['customRules'] as List)..removeWhere((r) => r['host'] == host);
+    config['customRules'] = rules;
+    config['learned'] = List<String>.from(config['learned'] as List)..remove(host);
+    await _set('filterConfig.$identityId', jsonEncode(config));
+  }
   List<String> filterExceptions(String identityId, String action) =>
       List<String>.from(_filterConfig(identityId)[action] as List);
   Future<void> setFilterCategory(String identityId, String category, bool enabled) async {
