@@ -60,7 +60,10 @@ jobs:
         run: |
           set -euo pipefail
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
+          SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          # Android 17 SDK is published on the preview channel; channel 3 includes all channels.
+          "$SDKMANAGER" --list --channel=3 | grep -E 'platforms;android-37([[:space:]]|$)'
+          "$SDKMANAGER" --channel=3 "platforms;android-37" "build-tools;36.0.0"
           test -d "${ANDROID_HOME}/platforms/android-37"
 
       - name: Verify resolved build toolchain
