@@ -117,3 +117,16 @@ The Gradle-wrapper cleanup accidentally removed the leading curl command from th
 ## Build #135 source-contract correction
 
 Build #135 passed source generation, DNS runtime tests and Dart analysis, but the added socket-pinning source contract searched for assignment syntax that did not match the actual Dart cascade syntax. The implementation uses cascade sections (..connectionFactory and ..findProxy); the contract now checks those exact expressions. This is a test expectation correction, not an application-code change.
+
+
+## GL-SEC-011 — IPv6 transition and special-use address classification (medium, remediation added)
+
+- Finding: the native, Dart download and WebExtension policies were not fully aligned for deprecated IPv4-compatible IPv6 addresses (::/96), 6to4 (2002::/16), Teredo (2001:0000::/32), local-use NAT64 (64:ff9b:1::/48), and deprecated IPv6 site-local ranges. The Dart IPv4 helper also omitted the three documentation-only IPv4 ranges already rejected by native/WebExtension checks.
+- Remediation: all three policy layers now reject IPv4-compatible ::/96, 6to4, Teredo, local-use NAT64 and site-local IPv6; native policy rejects scoped IPv6 literals; Dart IPv4 classification now matches the reserved documentation ranges. Added Kotlin, Dart and WebExtension runtime cases.
+- Verification: pending Build #137. This is address classification hardening, not a replacement for DNS rebinding tests.
+
+## GL-SEC-012 — Identity teardown did not stop standard downloads (medium, remediation added)
+
+- Finding: identity teardown only canceled Gecko-session downloads. Standard Dart HttpClient downloads could continue after identity lock/removal, and their partial plaintext staging file could remain in the cache because the cancellation path closed the client but did not wait for the write lock and delete the partial file.
+- Remediation: identity teardown now routes all non-finished tasks through the common cancellation method. The method sets the stop flag, closes the client, serializes partial-file cleanup through the task I/O lock, and marks the task canceled. The run method checks the stop flag before starting work and after staging-file setup, preventing queued work from starting after cancellation.
+- Verification: pending Build #137. Device tests must confirm active downloads stop immediately on identity lock and no partial plaintext file remains.

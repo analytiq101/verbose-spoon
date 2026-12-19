@@ -394,7 +394,9 @@ function isLocalRequest(rawUrl) {
     if (nat64LocalUse) return true;
     if (nat64WellKnown) return isPrivateIpv4(ipv4FromGroups(ip));
     if (ip.every((v) => v === 0) || (ip.slice(0, 7).every((v) => v === 0) && ip[7] === 1)) return true;
-    if (ip.slice(0, 6).every((v) => v === 0)) return isPrivateIpv4(ipv4FromGroups(ip)); // deprecated ::/96 compatibility form
+    if (ip.slice(0, 6).every((v) => v === 0)) return true; // deprecated IPv4-compatible ::/96
+    if (ip[0] === 0x2002) return true; // 6to4 transition addresses
+    if (ip[0] === 0x2001 && ip[1] === 0) return true; // Teredo transition addresses
     if ((ip[0] & 0xfe00) === 0xfc00) return true; // fc00::/7
     if ((ip[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
     if ((ip[0] & 0xffc0) === 0xfec0) return true; // deprecated site-local fec0::/10
@@ -2211,6 +2213,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executors
 /**
  * Native URL safety policy. Keep this in Kotlin so GeckoView navigation is protected
@@ -2265,6 +2268,7 @@ internal object GhostleafNetworkPolicy {
     }
     fun isPrivateHost(rawHost: String): Boolean {
         val h = rawHost.lowercase().trim().trim('[', ']').trimEnd('.')
+        if (h.contains('%')) return true
         if (h.isEmpty() || h == "localhost" || h.endsWith(".localhost") || h.endsWith(".local") ||
             h.endsWith(".internal") || h.endsWith(".lan") || h.endsWith(".home.arpa") ||
             h.endsWith(".intranet")) return true
@@ -2283,6 +2287,7 @@ internal object GhostleafNetworkPolicy {
             val v4 = bytes.takeLast(4).fold(0L) { acc, byte -> (acc shl 8) or (byte.toInt() and 255).toLong() }
             return privateV4(v4)
         }
+        if (bytes.take(12).all { it == 0.toByte() }) return true // deprecated IPv4-compatible ::/96
         val nat64WellKnown = bytes[0] == 0x00.toByte() && bytes[1] == 0x64.toByte() &&
             bytes[2] == 0xff.toByte() && bytes[3] == 0x9b.toByte()
         val nat64Local = bytes[0] == 0x00.toByte() && bytes[1] == 0x64.toByte() &&
@@ -2293,6 +2298,9 @@ internal object GhostleafNetworkPolicy {
             return privateV4(v4) || nat64Local
         }
         val first = bytes[0].toInt() and 255
+        val second = bytes[1].toInt() and 255
+        if (first == 0x20 && second == 0x02) return true // 6to4 transition addresses
+        if (first == 0x20 && second == 0x01 && bytes[2] == 0.toByte() && bytes[3] == 0.toByte()) return true // Teredo
         return (first and 0xfe) == 0xfc || first == 0xff
     }
     fun phishingReasons(rawHost: String): List<String> {
@@ -4133,14 +4141,23 @@ class SecurityShield {
       (b[0] == 172 && b[1] >= 16 && b[1] <= 31) ||
       (b[0] == 192 && b[1] == 168) ||
       (b[0] == 192 && b[1] == 0 && b[2] == 0) ||
-      (b[0] == 198 && (b[1] == 18 || b[1] == 19));
+      (b[0] == 198 && (b[1] == 18 || b[1] == 19)) ||
+      (b[0] == 192 && b[1] == 0 && b[2] == 2) ||
+      (b[0] == 198 && b[1] == 51 && b[2] == 100) ||
+      (b[0] == 203 && b[1] == 0 && b[2] == 113);
   static bool _privateV6(List<int> b) {
     if (b.length != 16) return true;
     final allZeroPrefix10 = b.sublist(0, 10).every((x) => x == 0);
     if (allZeroPrefix10 && b[10] == 0xff && b[11] == 0xff) return _privateV4(b.sublist(12)); // ::ffff:a.b.c.d
     if (b.sublist(0, 12).every((x) => x == 0)) return true; // ::, ::1, IPv4-compatible
-    if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b) return _privateV4(b.sublist(12)); // NAT64
-    return (b[0] & 0xfe) == 0xfc || (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) || b[0] == 0xff;
+    if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b && b[4] == 0 && b[5] == 1) return true; // local-use NAT64 64:ff9b:1::/48
+    if (b[0] == 0x00 && b[1] == 0x64 && b[2] == 0xff && b[3] == 0x9b) return _privateV4(b.sublist(12)); // well-known NAT64
+    return (b[0] & 0xfe) == 0xfc ||
+        (b[0] == 0xfe && (b[1] & 0xc0) == 0x80) ||
+        (b[0] == 0xfe && (b[1] & 0xc0) == 0xc0) ||
+        b[0] == 0xff ||
+        (b[0] == 0x20 && b[1] == 0x02) ||
+        (b[0] == 0x20 && b[1] == 0x01 && b[2] == 0 && b[3] == 0);
   }
   static bool isPrivateOrLocalHost(String rawHost) {
     final h = _clean(rawHost);
@@ -4669,30 +4686,38 @@ class DownloadManager extends ChangeNotifier {
   }
   void dropIdentity(String identityId) {
     for (final t in List<DownloadTask>.of(tasks)) {
-      if (t.identityId == identityId && t.sessionToken != null && t.state == DownloadState.running) {
-        final cancelSession = onSessionCancel;
-        if (cancelSession != null) unawaited(cancelSession(t.sessionToken!));
-        t.state = DownloadState.canceled;
+      if (t.identityId == identityId &&
+          t.state != DownloadState.done &&
+          t.state != DownloadState.canceled &&
+          t.state != DownloadState.finishing) {
+        unawaited(cancel(t));
       }
     }
     _changed();
   }
   Future<void> cancel(DownloadTask t) async {
     if (t.sessionToken != null) {
-      if (t.state == DownloadState.running) {
+      if (t.state != DownloadState.done &&
+          t.state != DownloadState.canceled &&
+          t.state != DownloadState.finishing) {
         await onSessionCancel?.call(t.sessionToken!);
         t.state = DownloadState.canceled;
         _changed();
+        _pump();
       }
       return;
     }
-    if (t.state == DownloadState.running) {
-      t._stop = true;
-      t._client?.close(force: true);
-    } else if (t.state != DownloadState.done &&
-        t.state != DownloadState.canceled &&
-        t.state != DownloadState.finishing) {
-      await _discard(t);
+    if (t.state == DownloadState.done ||
+        t.state == DownloadState.canceled ||
+        t.state == DownloadState.finishing) return;
+    t._stop = true;
+    t._client?.close(force: true);
+    await t._io.synchronized(() async {
+      if (t.state != DownloadState.finishing && t.state != DownloadState.done) {
+        await _discard(t);
+      }
+    });
+    if (t.state != DownloadState.finishing && t.state != DownloadState.done) {
       t.state = DownloadState.canceled;
       _changed();
       _pump();
@@ -4711,6 +4736,12 @@ class DownloadManager extends ChangeNotifier {
     await NativeBridge.purgeTemp();
   }
   Future<void> _run(DownloadTask t) async {
+    if (t._stop) {
+      await t._io.synchronized(() async { await _discard(t); });
+      t.state = DownloadState.canceled;
+      _changed();
+      return;
+    }
     t.state = DownloadState.running;
     t.error = null;
     t._pause = false;
@@ -4923,6 +4954,7 @@ class DownloadManager extends ChangeNotifier {
   }
   Future<void> _transfer(DownloadTask t) async {
     _tmpDir ??= await NativeBridge.tempDir();
+    if (t._stop) return;
     final client = HttpClient()
       ..connectionFactory = _pinnedConnectionFactory
       ..findProxy = ((_) => 'DIRECT')
@@ -4933,10 +4965,12 @@ class DownloadManager extends ChangeNotifier {
     if (ua != null && ua.isNotEmpty) client.userAgent = ua;
     t._client = client;
     final cookie = await _cookieFor(t.url);
+    if (t._stop) return;
     final maxBytes = settings.maxDownloadMiB * 1024 * 1024;
     if (await NativeBridge.availableSpace() < 256 * 1024 * 1024) {
       throw const _Fatal('Not enough free storage. GhostLeaf preserves a 256 MB safety reserve.');
     }
+    if (t._stop) return;
     if (t._raf != null && t._ranged) {
       final open = t._segs.where((s) => s.pos <= s.end).toList();
       t.connections = open.length;
@@ -4944,9 +4978,18 @@ class DownloadManager extends ChangeNotifier {
       return;
     }
     if (t._raf != null) await _discard(t);
+    if (t._stop) return;
     final resp = await _request(t, client, t.url, cookie: cookie);
+    if (t._stop) {
+      await _drain(resp);
+      return;
+    }
     final len = resp.contentLength;
     final available = await NativeBridge.availableSpace();
+    if (t._stop) {
+      await _drain(resp);
+      return;
+    }
     if (len > 0 && len > available - 256 * 1024 * 1024) {
       await _drain(resp);
       throw _Fatal('Not enough free storage for ${formatBytes(len)} while preserving the 256 MB safety reserve.');
@@ -9440,7 +9483,9 @@ void main() {
     for (final h in [
       '127.0.0.1', '127.1', '2130706433', '0x7f.0.0.1', '0177.0.0.1', '10.1.2.3', '172.20.0.1',
       '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', 'localhost', 'localhost.', 'a.localhost',
-      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', '',
+      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', 'fec0::1',
+      '::8.8.8.8', '2002:c0a8:101::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '64:ff9b:1::1', '192.0.2.1', '198.51.100.1', '203.0.113.1', 'fe80::1%wlan0', '',
     ]) {
       test('blocks $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isTrue));
     }
@@ -9641,7 +9686,7 @@ import org.junit.Test
 class NetworkAddressPolicyTest {
     @Test fun blocksPrivateAndLoopbackIpv4() {
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
-            "100.64.0.1", "0.0.0.0", "224.0.0.1").forEach {
+            "100.64.0.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1").forEach {
             assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
         }
     }
@@ -9651,7 +9696,9 @@ class NetworkAddressPolicyTest {
         }
     }
     @Test fun blocksLocalNamesAndPrivateIpv6() {
-        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1").forEach {
+        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1",
+            "::8.8.8.8", "2002:c0a8:101::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "64:ff9b:1::1", "fec0::1", "fe80::1%wlan0").forEach {
             assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
         }
     }
@@ -12827,7 +12874,9 @@ void main() {
     for (final h in [
       '127.0.0.1', '127.1', '2130706433', '0x7f.0.0.1', '0177.0.0.1', '10.1.2.3', '172.20.0.1',
       '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', 'localhost', 'localhost.', 'a.localhost',
-      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', '',
+      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', 'fec0::1',
+      '::8.8.8.8', '2002:c0a8:101::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '64:ff9b:1::1', '192.0.2.1', '198.51.100.1', '203.0.113.1', 'fe80::1%wlan0', '',
     ]) {
       test('blocks $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isTrue));
     }
@@ -13028,7 +13077,7 @@ import org.junit.Test
 class NetworkAddressPolicyTest {
     @Test fun blocksPrivateAndLoopbackIpv4() {
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
-            "100.64.0.1", "0.0.0.0", "224.0.0.1").forEach {
+            "100.64.0.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1").forEach {
             assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
         }
     }
@@ -13038,7 +13087,9 @@ class NetworkAddressPolicyTest {
         }
     }
     @Test fun blocksLocalNamesAndPrivateIpv6() {
-        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1").forEach {
+        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1",
+            "::8.8.8.8", "2002:c0a8:101::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "64:ff9b:1::1", "fec0::1", "fe80::1%wlan0").forEach {
             assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
         }
     }
@@ -16215,7 +16266,9 @@ void main() {
     for (final h in [
       '127.0.0.1', '127.1', '2130706433', '0x7f.0.0.1', '0177.0.0.1', '10.1.2.3', '172.20.0.1',
       '192.168.1.1', '169.254.169.254', '100.64.0.1', '0.0.0.0', 'localhost', 'localhost.', 'a.localhost',
-      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', '',
+      'printer.local', 'router', '::1', '::ffff:127.0.0.1', 'fc00::1', 'fe80::1', 'fec0::1',
+      '::8.8.8.8', '2002:c0a8:101::1', '2001:0:4136:e378:8000:63bf:3fff:fdd2',
+      '64:ff9b:1::1', '192.0.2.1', '198.51.100.1', '203.0.113.1', 'fe80::1%wlan0', '',
     ]) {
       test('blocks $h', () => expect(SecurityShield.isPrivateOrLocalHost(h), isTrue));
     }
@@ -16416,7 +16469,7 @@ import org.junit.Test
 class NetworkAddressPolicyTest {
     @Test fun blocksPrivateAndLoopbackIpv4() {
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
-            "100.64.0.1", "0.0.0.0", "224.0.0.1").forEach {
+            "100.64.0.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1").forEach {
             assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
         }
     }
@@ -16426,7 +16479,9 @@ class NetworkAddressPolicyTest {
         }
     }
     @Test fun blocksLocalNamesAndPrivateIpv6() {
-        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1").forEach {
+        listOf("localhost", "printer.local", "router.lan", "::1", "fc00::1", "fe80::1",
+            "::8.8.8.8", "2002:c0a8:101::1", "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+            "64:ff9b:1::1", "fec0::1", "fe80::1%wlan0").forEach {
             assertTrue("$it must be blocked", GhostleafNetworkPolicy.isPrivateHost(it))
         }
     }

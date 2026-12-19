@@ -307,3 +307,13 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Build #135 run 50511803170 — failed at Verify GhostLeaf UI integration contracts after generated request-filter runtime tests and Dart analysis passed.
 - Only failing check: direct download sockets pin the checked DNS address. The source contract expected client.connectionFactory/client.findProxy assignments, while the implementation correctly uses HttpClient cascade sections.
 - Corrected the contract to inspect the actual cascade expressions. No application code change required; Build #136 is the next verification attempt.
+
+
+## 2026-12-19 — Build #136 failure and follow-up hardening
+
+- Build #136 run: 50512070740 — passed Gradle distribution checksum download, source generation, DNS runtime tests, Flutter analysis, UI contracts and Dart tests, then failed compiling generated MainActivity.kt.
+- Exact failure: unresolved reference IOException in the new purgeStaleTemp method-channel handler. The generated MainActivity import block had java.io.File but not java.io.IOException.
+- Correction: add the missing java.io.IOException import.
+- Additional audit findings: IPv6 transition/special-use address policy mismatch across native, Dart and WebExtension layers; identity teardown only canceled Gecko-session downloads and did not reliably delete partial plaintext files for standard HttpClient downloads.
+- Remediation: align IPv4/IPv6 classifications and tests; make identity teardown cancel all unfinished downloads and delete partial staging under the I/O lock.
+- Next verification: Build #137 must pass Kotlin compilation/tests, all Dart checks, APK build and signing.

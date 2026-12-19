@@ -148,6 +148,18 @@ check("DNS guard handles websocket requests and remote SOCKS DNS",
 
 check("download proxy callback is explicitly parenthesized in HttpClient cascade",
       "..findProxy = ((_) => 'DIRECT')" in source)
+check("native, Dart and WebExtension reject IPv4-compatible and transition IPv6",
+      "deprecated IPv4-compatible ::/96" in source
+      and "6to4 transition addresses" in source
+      and "Teredo transition addresses" in source
+      and "64:ff9b:1::/48" in source
+      and "2002:c0a8:101::1" in source)
+check("identity teardown cancels active downloads and removes partial plaintext",
+      "unawaited(cancel(t))" in source
+      and "await t._io.synchronized(() async {" in source
+      and "await _discard(t);" in source
+      and "if (t._stop)" in source
+      and "downloads.dropIdentity(lockedId)" in source)
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",
