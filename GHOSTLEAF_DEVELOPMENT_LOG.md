@@ -413,3 +413,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Verification pending Build #148 and physical-device tests. Test video PiP entry, expansion, dismissal, tab switching, identity switching/locking, source-tab closure and screenshot protection.
 - Remaining everyday-use gaps: optional HTTP mode, robust background audio when the app itself is backgrounded, and Web Share API confirmation. Native page/link share actions already exist.
 - Next: run the grouped build and then implement a properly scoped HTTP opt-in; do not weaken HTTPS defaults or private-network protections.
+
+## 2026-12-20 — Build #148 PiP contract false negative corrected
+
+- Build #148 run `50555387978` — source generation, uBlock Origin, Probe/Rules, request-filter runtime, nested-scroll guard, Flutter analysis and Dart analysis passed. UI contracts reported 65/66 because the PiP keep-active assertion expected a literal method chain without Kotlin safe-call syntax; the implementation uses `sourceSession?.getSessionPictureInPicture()?.setKeepActive(true)`.
+- This was a verifier false negative, not a Kotlin compile failure; native compilation and APK build were skipped after the contract gate.
+- Corrected the assertion to check the actual `setKeepActive(true)` and `setKeepActive(false)` calls while retaining checks for the Gecko PiP exit and tab/identity teardown paths.
+- Next: rerun the full grouped build and verify Kotlin compilation, PiP Activity manifest, release APK, signing and checksums.

@@ -98,8 +98,8 @@ check("Gecko PiP clones video into a dedicated Android PiP Activity",
       "android:supportsPictureInPicture=\"true\"" in source and
       "android:excludeFromRecents=\"true\"" in source)
 check("PiP keeps the source session active and releases it on close",
-      "getSessionPictureInPicture().setKeepActive(true)" in source and
-      "getSessionPictureInPicture().setKeepActive(false)" in source and
+      "setKeepActive(true)" in source and
+      "setKeepActive(false)" in source and
       "getSessionPictureInPicture().exit()" in source and
       "PipSessionHolder.closeWindowFor(it)" in source)
 check("PiP window preserves screenshot protection and is not externally launchable",
