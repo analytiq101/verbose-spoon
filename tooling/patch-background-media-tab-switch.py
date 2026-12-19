@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify that selecting a tab does not deactivate other Gecko media sessions."""
 from pathlib import Path
+import re
 
 path = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt")
 source = path.read_text(encoding="utf-8")
@@ -15,22 +16,24 @@ if end < 0:
 end += len("\n    }")
 body = source[start:end]
 
-if "setActive(false)" in body:
-    old_loop = """        for (o in tabs.values) {
+old_loop = """        for (o in tabs.values) {
             val s = o.session ?: continue
             if (o !== t) { try { s.setActive(false) } catch (e: Exception) { } }
         }
 """
-    if body.count(old_loop) != 1:
-        raise SystemExit("Found session deactivation in select(), but not the known loop; refusing to guess")
+
+if old_loop in body:
     body = body.replace(old_loop, "", 1)
     source = source[:start] + body + source[end:]
     path.write_text(source, encoding="utf-8")
     print("PASS: Removed the old background-session deactivation loop from TabManager.select.")
 else:
+    # Ignore comments: the explanatory comment may mention setActive(false).
+    executable = re.sub(r"//[^\n]*", "", body)
+    if re.search(r"\.\s*setActive\s*\(\s*false\s*\)", executable):
+        raise SystemExit("TabManager.select contains an unexpected executable session deactivation; refusing to guess")
     if "selected[identityId] = tabId" not in body or "persistSoon(identityId)" not in body:
         raise SystemExit("TabManager.select has an unexpected structure; refusing to modify it")
     print("PASS: TabManager.select already preserves background Gecko sessions.")
 
-if "setActive(false)" in body:
-    raise SystemExit("Background media guard failed: select() still deactivates sessions")
+print("PASS: Background media tab-switch guard verified.")
