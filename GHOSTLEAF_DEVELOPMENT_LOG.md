@@ -276,3 +276,9 @@ Next work:
 
 - Commit 89d6386259fe5bddb0b0c9f024cc7b579278c9a4 added Gradle checksum pins and exact direct Pub dependency versions, but review found the generated workflow contained over-escaped newline and shell continuation characters.
 - Corrected those workflow literals in the next commit before treating the checksum step as verified. Build #130 was superseded; it is not a valid test checkpoint.
+
+
+## 2026-12-19 — Wrapper newline literal correction
+
+- The previous workflow correction still represented the Python newline separator with two literal backslashes. Replaced it with chr(10) to make the properties file formatting unambiguous.
+- The workflow run for the superseded commit is not a verification checkpoint; wait for the new run.

@@ -96,3 +96,6 @@ The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking r
 ## Build #130 workflow-script correction
 
 The first Gradle-checksum workflow edit had over-escaped newline and shell line-continuation characters. The build was superseded before any artifact was produced. The next commit corrects the workflow literals; checksum values remain the official Gradle 9.6.0 values.
+
+
+The wrapper-properties line separator is now written using chr(10) in the workflow's Python step, avoiding shell/YAML/Python escape ambiguity.
