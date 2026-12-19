@@ -16240,8 +16240,7 @@ class NetworkAddressPolicyTest {
         assertTrue(GhostleafNetworkPolicy.phishingReasons("secure.hdfcbank.com").isEmpty())
     }
 }
-GHOSTLEAF_EOF
-).hasMatch(label));
+GHOSTLEAF_EOF).hasMatch(label));
     if (!validHost) throw ArgumentError('Enter a valid domain name, such as example.com');
     final config = _filterConfig(identityId);
     final rules = List<Map<String, Object?>>.from(config['customRules'] as List);
