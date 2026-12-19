@@ -154,3 +154,22 @@ The task I/O guard is the project's custom _Mutex with a run() method, not a syn
 - Signed artifact GhostLeaf-Test-138: archive SHA-256 b72059649d69e3c0a4c0fa8d510fcf52498fc524dfe96e42fa4c8297ece47450; artifact ID 17319973270; expires 2027-01-18.
 - The pre-sign APK artifact is not the install candidate; use GhostLeaf-Test-138 from the sign-release job.
 - Automated verification is green, but DNS rebinding, Tor, download cancellation and identity isolation still require device testing.
+
+
+## Verified Build #139 — cancellation and Tor DNS follow-up
+
+- Branch: `ghostleaf/security-hardening-audit`
+- Commit: `0b6620c115b70bcd29da433b8872ce6b5ed0c790`
+- Run: `50514186694` — completed successfully. Build and sign-release jobs passed; engine-check was skipped by the workflow condition.
+- Verified workflow stages: source generation; pinned uBlock Origin 1.77.4 package checksum and manifest preparation; Probe/Rules integration; background-tab media handling; generated request-filter runtime tests; Flutter analysis; UI contracts; Dart tests; Kotlin security-policy tests; split-ABI release APK build; signing and checksums.
+- Artifact: `GhostLeaf-Test-139`, artifact ID `17319949982`; signed test artifact, expires 2026-12-26.
+- GL-SEC-012 follow-up: retry and stream-write paths now check cancellation state; session cancellation preserves completed/finishing state and releases token ownership. Automated source contract passed.
+- GL-SEC-006 follow-up: Tor remote-DNS marker detection now checks error message, name and code; automated runtime cases cover message and name. Actual GeckoView/Tor resolver behaviour remains unverified on-device.
+- Important limitation: Build #139 is an automated build/test checkpoint, not a device security certification. It does not close DNS rebinding, identity-lock race, vault crash-recovery, download cancellation, or uBlock private-session/dashboard runtime checks.
+
+## Next security work after Build #139
+
+1. Complete a version/provenance review before pinning GeckoView: current generated Gradle source still declares `org.mozilla.geckoview:geckoview-omni:162.+`. Do not replace this with an assumed version; first establish the exact artifact resolved by a successful build and verify its published checksum/release provenance.
+2. Add a reproducible dependency lock/verification path for Flutter and Gradle transitive dependencies. Current workflow pins Gradle distribution checksum and two direct Dart dependencies, but does not yet establish full dependency reproducibility.
+3. Perform on-device checks for DNS rebinding and Tor remote DNS, identity isolation/lock recovery, vault corruption and interrupted writes, download cancellation and plaintext cleanup, uBlock filter updates/private browsing/dashboard access, and YouTube filter-menu interaction.
+4. Keep the security status as partially verified until these checks have evidence. Do not label GhostLeaf fully secure based only on CI.
