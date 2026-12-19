@@ -285,7 +285,6 @@ function isBlockedRequest(rawUrl, tabId) {
     const cfg = tabConfigs.get(tabId) || normalizeTabConfig(null);
     if (cfg.block.some((domain) => hostMatches(host, domain))) return true;
     if (cfg.allow.some((domain) => hostMatches(host, domain))) return false;
-    if (cfg.learned.some((domain) => hostMatches(host, domain))) return true;
     if (cfg.customRules.some((rule) => rule.enabled && hostMatches(host, rule.host))) return true;
     const labels = host.split('.');
     for (let k = 0; k < labels.length - 1; k++) {
@@ -5943,8 +5942,10 @@ class AppSettings extends ChangeNotifier {
       'block': saved['block'] is List ? List<String>.from((saved['block'] as List).whereType<String>()) : <String>[],
       'learned': saved['learned'] is List ? List<String>.from((saved['learned'] as List).whereType<String>()) : <String>[],
       'customRules': saved['customRules'] is List
-          ? (saved['customRules'] as List).whereType<Map>().map((e) => Map<String, Object?>.from(e)).toList()
-          : <Map<String, Object?>>[],
+          ? (saved['customRules'] as List).whereType<Map<String, dynamic>>().map((e) => Map<String, Object?>.from(e)).toList()
+          : (saved['learned'] is List
+              ? (saved['learned'] as List).whereType<String>().map((host) => <String, Object?>{'host': host, 'enabled': true, 'source': 'probe'}).toList()
+              : <Map<String, Object?>>[]),
     };
   }
   List<Map<String, Object?>> customFilterRules(String identityId) =>
