@@ -57,7 +57,7 @@ replace(bridge,
     final raw = await _ch.invokeMethod<String>('probeCandidates', <String, Object>{'identityId': identityId}) ?? '[]';
     final decoded = jsonDecode(raw);
     if (decoded is! List) return <Map<String, dynamic>>[];
-    return decoded.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    return decoded.whereType<Map<String, dynamic>>().map((e) => Map<String, dynamic>.from(e)).toList();
   }
   static Future<void> purgeTemp() async {''',
 "Add Dart Probe client")
