@@ -94,6 +94,8 @@ jobs:
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh
+      - name: Patch generated settings-store compatibility issues
+        run: python3 tooling/patch-generated-settings.py
       - name: Apply Probe and Rules stage integration
         run: |
           set -euo pipefail
