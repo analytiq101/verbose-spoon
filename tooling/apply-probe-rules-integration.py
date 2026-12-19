@@ -104,7 +104,7 @@ class _ProbeStagePanelState extends State<ProbeStagePanel> {
               leading: Icon(row['active'] == true ? Icons.verified : Icons.radar, color: row['active'] == true ? kGreen : Colors.white54),
               title: Text((row['host'] ?? '').toString(), maxLines: 1, overflow: TextOverflow.ellipsis),
               subtitle: Text('${row['originCount'] ?? 0} distinct site(s) · ${row['types'] is List ? (row['types'] as List).join(', ') : ''}'),
-              trailing: row['active'] == true ? const Icon(Icons.check_circle, color: kGreen) : const Text('Collecting'),
+              trailing: row['active'] == true ? Icon(Icons.check_circle, color: kGreen) : const Text('Collecting'),
             ),
         ]);
       },
