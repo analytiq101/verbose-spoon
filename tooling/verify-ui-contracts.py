@@ -91,6 +91,22 @@ check("Flutter hides browser chrome in fullscreen and Back exits page fullscreen
       "if (!_c.fullScreen) _bottomBar(a, t)" in source and
       "GeckoApi.exitFullScreen(a.id, t.id)" in source and
       '"exitFullScreen" -> Reply.ui' in source)
+check("Gecko PiP clones video into a dedicated Android PiP Activity",
+      "onEnterPictureInPicture(session: GeckoSession, placementToken: String)" in source and
+      "pictureInPictureToken(placementToken)" in source and
+      "PictureInPictureActivity" in source and
+      "android:supportsPictureInPicture=\"true\"" in source and
+      "android:excludeFromRecents=\"true\"" in source)
+check("PiP keeps the source session active and releases it on close",
+      "getSessionPictureInPicture().setKeepActive(true)" in source and
+      "getSessionPictureInPicture().setKeepActive(false)" in source and
+      "getSessionPictureInPicture().exit()" in source and
+      "PipSessionHolder.closeWindowFor(it)" in source)
+check("PiP window preserves screenshot protection and is not externally launchable",
+      'GeckoHost.flag(this, "screenshotProtection", true)' in source and
+      "FLAG_SECURE" in source and
+      "android:exported=\"false\"" in source and
+      "android:taskAffinity=\".pip\"" in source)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source

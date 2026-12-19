@@ -401,3 +401,15 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Not yet verified on a physical device. Test YouTube/video fullscreen entry/exit, orientation, swipe-to-reveal system bars, Back handling and returning to browser controls.
 - Remaining everyday-use gaps: PiP, robust background audio when the app itself is backgrounded, optional HTTP mode, and Web Share API confirmation. Native page/link share actions already exist.
 - Next: run one grouped build, then implement GeckoView PiP with a separate protected Activity and keep-active lifecycle; follow with device tests.
+
+## 2026-12-20 — Build #147 green; GeckoView picture-in-picture implementation
+
+- Build #147 run `50554518654` — build job and release-signing job both completed successfully. Fullscreen callback wiring, immersive system-bar handling, Flutter chrome visibility and Back exit contracts passed, along with Flutter analysis/tests, Kotlin security-policy tests, release APK compilation, signing and checksums. The optional `engine-check` job was skipped.
+- Verified starting commit: `94f2550d772314036dff74a7a2210993c814833f`.
+- Implemented GeckoView's session PiP delegate using the Gecko-generated placement token and a dedicated Android PiP Activity in its own task. The Activity hosts the cloned GeckoSession, enters native Android PiP mode, and returns to the browser when expanded or dismissed.
+- The source session is kept active while its video is shown in PiP and released/deactivated correctly when the PiP window closes. Closing a tab or hiding/locking an identity closes its PiP window.
+- PiP Activity is non-exported, excluded from Recents, declared PiP-capable, and inherits screenshot protection by setting FLAG_SECURE when the browser setting is enabled.
+- Added static contracts for token-based session cloning, keep-active cleanup, manifest isolation and screenshot protection.
+- Verification pending Build #148 and physical-device tests. Test video PiP entry, expansion, dismissal, tab switching, identity switching/locking, source-tab closure and screenshot protection.
+- Remaining everyday-use gaps: optional HTTP mode, robust background audio when the app itself is backgrounded, and Web Share API confirmation. Native page/link share actions already exist.
+- Next: run the grouped build and then implement a properly scoped HTTP opt-in; do not weaken HTTPS defaults or private-network protections.

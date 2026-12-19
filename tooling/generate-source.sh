@@ -46,6 +46,16 @@ cat > android/app/src/main/AndroidManifest.xml <<'GHOSTLEAF_EOF'
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".PictureInPictureActivity"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:taskAffinity=".pip"
+            android:excludeFromRecents="true"
+            android:supportsPictureInPicture="true"
+            android:resizeableActivity="true"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:theme="@style/NormalTheme" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>
     <queries>
@@ -2601,6 +2611,170 @@ class MainActivity : FlutterFragmentActivity() {
     }
 }
 GHOSTLEAF_EOF
+mkdir -p "$(dirname android/app/src/main/kotlin/com/ghostleaf/ghostleaf/PipSessionHolder.kt)"
+cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/PipSessionHolder.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+import java.lang.ref.WeakReference
+import org.mozilla.geckoview.GeckoSession
+/** Owns the source/clone relationship for the single GeckoView PiP window. UI-thread only. */
+object PipSessionHolder {
+    var session: GeckoSession? = null
+    var sourceSession: GeckoSession? = null
+    var activeActivity: WeakReference<PictureInPictureActivity>? = null
+    fun getActiveActivity(): PictureInPictureActivity? = activeActivity?.get()
+    fun take(): GeckoSession? {
+        val value = session
+        session = null
+        return value
+    }
+    fun clearSource(source: GeckoSession) {
+        if (sourceSession === source) sourceSession = null
+    }
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
+    fun releaseSource(source: GeckoSession) {
+        clearSource(source)
+        try {
+            val shouldDeactivate = source.getSessionPictureInPicture().setKeepActive(false)
+            if (shouldDeactivate) source.setActive(false)
+        } catch (_: Exception) {
+        }
+    }
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
+    fun closeWindowFor(source: GeckoSession) {
+        if (sourceSession !== source) return
+        clearSource(source)
+        val window = getActiveActivity()
+        if (window != null && window.isShowingSource(source)) window.closeForGecko()
+        val pending = session
+        session = null
+        try { pending?.close() } catch (_: Exception) { }
+        releaseSource(source)
+    }
+}
+GHOSTLEAF_EOF
+cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/PictureInPictureActivity.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+import android.app.Activity
+import android.app.PictureInPictureParams
+import android.content.Intent
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.view.ViewGroup
+import android.view.WindowManager
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
+/** Dedicated protected Android PiP window for a cloned Gecko video session. */
+@androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
+class PictureInPictureActivity : Activity() {
+    private lateinit var geckoView: GeckoView
+    private var pipSession: GeckoSession? = null
+    private var sourceSession: GeckoSession? = null
+    private var hasEnteredPip = false
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (GeckoHost.flag(this, "screenshotProtection", true)) {
+            window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        geckoView = GeckoView(this).apply {
+            layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        }
+        setContentView(geckoView)
+        PipSessionHolder.activeActivity = java.lang.ref.WeakReference(this)
+        val session = PipSessionHolder.take()
+        if (session == null) {
+            finish()
+            return
+        }
+        attachSession(session)
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        PipSessionHolder.take()?.let { adoptSession(it) }
+    }
+
+    fun isShowingSource(source: GeckoSession): Boolean = sourceSession === source
+
+    /** Gecko requested closure; do not send a second exit notification from onDestroy. */
+    fun closeForGecko() {
+        sourceSession = null
+        finish()
+    }
+
+    fun adoptSession(session: GeckoSession) {
+        if (isFinishing) {
+            try { session.close() } catch (_: Exception) { }
+            return
+        }
+        val previous = sourceSession
+        val next = PipSessionHolder.sourceSession
+        sourceSession = null
+        if (previous != null && previous !== next) {
+            try { previous.getSessionPictureInPicture().exit() } catch (_: Exception) { }
+            PipSessionHolder.releaseSource(previous)
+        }
+        releaseClone()
+        attachSession(session)
+    }
+
+    private fun attachSession(session: GeckoSession) {
+        pipSession = session
+        sourceSession = PipSessionHolder.sourceSession
+        sourceSession?.getSessionPictureInPicture()?.setKeepActive(true)
+        geckoView.setSession(session)
+        session.loadUri("about:blank")
+    }
+
+    private fun releaseClone() {
+        val current = pipSession ?: return
+        try { geckoView.releaseSession() } catch (_: Exception) { }
+        try { current.close() } catch (_: Exception) { }
+        pipSession = null
+    }
+
+    private fun releaseSession() {
+        val source = sourceSession
+        sourceSession = null
+        if (source != null) {
+            PipSessionHolder.clearSource(source)
+            try { source.getSessionPictureInPicture().exit() } catch (_: Exception) { }
+            PipSessionHolder.releaseSource(source)
+        }
+        releaseClone()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        if (!hasEnteredPip) {
+            hasEnteredPip = true
+            if (Build.VERSION.SDK_INT >= 26 &&
+                packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) {
+                val params = PictureInPictureParams.Builder()
+                    .setAspectRatio(Rational(16, 9))
+                    .build()
+                if (!enterPictureInPictureMode(params)) finish()
+            } else {
+                finish()
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        if (!isInPictureInPictureMode && hasEnteredPip) finish()
+    }
+
+    override fun onDestroy() {
+        releaseSession()
+        if (PipSessionHolder.getActiveActivity() === this) PipSessionHolder.activeActivity = null
+        PipSessionHolder.session = null
+        super.onDestroy()
+    }
+}
+GHOSTLEAF_EOF
 mkdir -p "$(dirname android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Security.kt)"
 cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Security.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
@@ -3163,7 +3337,45 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         }
     }
 
+    @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
     private fun wire(tab: TabRecord, s: GeckoSession, i: Identity) {
+        s.setPictureInPictureDelegate(object : org.mozilla.geckoview.PictureInPictureController.SessionPictureInPicture.Delegate {
+            override fun onEnterPictureInPicture(session: GeckoSession, placementToken: String) {
+                if (placementToken.isBlank()) return
+                val host = activity as? MainActivity ?: return
+                try {
+                    val pipSession = GeckoSession(
+                        org.mozilla.geckoview.GeckoSessionSettings.Builder()
+                            .pictureInPictureToken(placementToken)
+                            .build()
+                    )
+                    pipSession.open(GeckoHost.get(ctx))
+                    PipSessionHolder.sourceSession = session
+                    val window = PipSessionHolder.getActiveActivity()
+                    if (window != null && !window.isFinishing) {
+                        window.adoptSession(pipSession)
+                    } else {
+                        PipSessionHolder.session = pipSession
+                        host.startActivity(
+                            android.content.Intent(host, PictureInPictureActivity::class.java)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                } catch (_: Exception) {
+                    PipSessionHolder.closeWindowFor(session)
+                }
+            }
+            override fun onExitPictureInPicture(session: GeckoSession) {
+                val window = PipSessionHolder.getActiveActivity()
+                if (window != null && window.isShowingSource(session)) {
+                    PipSessionHolder.clearSource(session)
+                    window.closeForGecko()
+                    PipSessionHolder.releaseSource(session)
+                } else if (PipSessionHolder.sourceSession === session) {
+                    PipSessionHolder.closeWindowFor(session)
+                }
+            }
+        })
         s.navigationDelegate = object : GeckoSession.NavigationDelegate {
             override fun onLocationChange(
                 session: GeckoSession, url: String?,
@@ -3648,7 +3860,10 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         return s
     }
     fun deactivateIdentity(identityId: String) {
-        for (t in tabsOf(identityId)) t.session?.let { try { it.setActive(false) } catch (e: Exception) { } }
+        for (t in tabsOf(identityId)) t.session?.let {
+            PipSessionHolder.closeWindowFor(it)
+            try { it.setActive(false) } catch (e: Exception) { }
+        }
     }
     fun navigate(identityId: String, tabId: String, url: String) {
         val t = owned(identityId, tabId)
@@ -3678,6 +3893,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         val t = tabs[tabId] ?: return
         if (t.identityId != identityId) return
         tabs.remove(tabId)
+        t.session?.let { PipSessionHolder.closeWindowFor(it) }
         try { t.session?.close() } catch (e: Exception) { }
         t.session = null
         if (selected[identityId] == tabId) {
@@ -3694,6 +3910,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     fun closeAllOf(identityId: String) {
         for (t in tabsOf(identityId)) {
             tabs.remove(t.id)
+            t.session?.let { PipSessionHolder.closeWindowFor(it) }
             try { t.session?.close() } catch (e: Exception) { }
             t.session = null
         }
