@@ -5,6 +5,8 @@ on:
   push:
     branches:
       - filterscout/android-app
+    paths:
+      - FilterScout-Android-Source.zip
 
 permissions:
   contents: read
@@ -24,7 +26,7 @@ jobs:
           unzip -q FilterScout-Android-Source.zip -d "$RUNNER_TEMP/filterscout"
           cp -a "$RUNNER_TEMP/filterscout/filterscout-android-repo/." .
 
-          # GeckoView 159 declares Android API 37.2 as its minimum compile SDK.
+          # GeckoView 162 declares Android API 37.2 as its minimum compile SDK.
           # Keep the app target SDK at 36; compileSdk and targetSdk are independent.
           sed -i 's/agp = "9.3.1"/agp = "9.4.1"/' gradle/libs.versions.toml
           python3 - <<'PY'
@@ -71,7 +73,7 @@ jobs:
           gradle --version
           java -version
           test "$(grep -c 'agp = "9.4.1"' gradle/libs.versions.toml)" -eq 1
-          test "$(grep -c 'geckoview = "159.0.20261022150525"' gradle/libs.versions.toml)" -eq 1
+          test "$(grep -c 'geckoview = "162.0.20261214154921"' gradle/libs.versions.toml)" -eq 1
 
       - name: Run JVM unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
