@@ -113,7 +113,7 @@ class _ProbeStagePanelState extends State<ProbeStagePanel> {
 }
 '''
 replace(screen,
-'''class SettingsScreen extends StatefulWidget {''',
+'''class _SettingsScreenState extends State<SettingsScreen> {''',
 panel + '''class SettingsScreen extends StatefulWidget {''',
 "Add Probe stage UI")
 replace(screen,
