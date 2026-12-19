@@ -1,4 +1,5 @@
-name: FilterScout Source Inspection
+name: FilterScout Security Source Audit
+
 on:
   push:
     branches:
@@ -6,30 +7,44 @@ on:
     paths:
       - .github/workflows/filterscout-source-inspection.yml
   workflow_dispatch:
+
 permissions:
   contents: read
-  actions: write
+
 jobs:
   inspect:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - name: Extract and inventory source
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Extract and inspect source
         shell: bash
         run: |
           set -euo pipefail
           test -s FilterScout-Android-Source.zip
-          mkdir -p /tmp/filterscout-source
-          unzip -q FilterScout-Android-Source.zip -d /tmp/filterscout-source
-          echo "=== SOURCE FILE INVENTORY ==="
-          find /tmp/filterscout-source -type f -printf '%P (%s bytes)\n' | sort
-          echo "=== PROJECT CONFIGURATION ==="
-          find /tmp/filterscout-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'AndroidManifest.xml' \) -print
-          cd /tmp/filterscout-source
+          mkdir -p "$RUNNER_TEMP/filterscout-source"
+          unzip -q FilterScout-Android-Source.zip -d "$RUNNER_TEMP/filterscout-source"
+          SRC="$RUNNER_TEMP/filterscout-source/filterscout-android-repo"
+          test -d "$SRC"
+          echo "=== SOURCE INVENTORY ==="
+          find "$SRC" -type f -printf '%P (%s bytes)\n' | sort
+          echo "=== MANIFESTS ==="
+          find "$SRC" -name AndroidManifest.xml -print -exec sed -n '1,260p' {} \;
+          echo "=== GRADLE CONFIGURATION ==="
+          find "$SRC" -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'libs.versions.toml' \) -print -exec sed -n '1,260p' {} \;
+          echo "=== SECURITY-SENSITIVE SOURCE MATCHES (REVIEW REQUIRED) ==="
+          grep -RInE 'usesCleartextTraffic|android:exported|allowBackup|fullBackupContent|dataExtractionRules|addJavascriptInterface|onReceivedSslError|proceed\(\)|hostnameVerifier|X509TrustManager|TrustManager|setWebContentsDebuggingEnabled|MODE_WORLD_READABLE|MODE_WORLD_WRITEABLE|http://|Log\.(v|d|i)\(' "$SRC" --include='*.kt' --include='*.java' --include='*.xml' --include='*.gradle' --include='*.gradle.kts' --include='*.toml' || true
+          echo "=== DEPENDENCY DECLARATIONS ==="
+          grep -RInE 'implementation|api\(|runtimeOnly|classpath|version\s*=|repositories|maven\(' "$SRC" --include='*.gradle' --include='*.gradle.kts' --include='*.toml' || true
+          echo "=== TEST FILES ==="
+          find "$SRC" -type f \( -path '*/src/test/*' -o -path '*/src/androidTest/*' \) -printf '%P\n' | sort
+          cd "$RUNNER_TEMP/filterscout-source"
           zip -qr "$GITHUB_WORKSPACE/FilterScout-Extracted-Source.zip" .
-      - uses: actions/upload-artifact@v4
+      - name: Upload audited source snapshot
+        uses: actions/upload-artifact@v4
         with:
-          name: FilterScout-Extracted-Source
+          name: FilterScout-Security-Audit-Source
           path: FilterScout-Extracted-Source.zip
           if-no-files-found: error
           retention-days: 2
