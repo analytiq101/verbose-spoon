@@ -358,3 +358,16 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Root cause: two verifier assertions searched the Python patcher's escaped Kotlin string literals as though they were unescaped generated Kotlin. The dashboard patch itself contained the expected onReady callback, exact extension ID, scheme, authority and dashboard path.
 - Correction: normalize escaped quote characters in the patch source before evaluating those two static contracts. No runtime navigation policy is weakened.
 - Next: run the grouped build and proceed with everyday-use browser feature work only after this baseline is green.
+
+
+## 2026-12-20 — Build #143 green; native webpage dialogs implementation
+
+- Build #143 run `50550899676` — build job and release-signing job both completed successfully. Source generation, uBlock Origin packaging/registration/dashboard integration, Probe/Rules integration, request-filter runtime checks, Flutter analysis, UI contracts, Dart tests, Kotlin security-policy tests, split-ABI APK compilation, signing and checksums passed. The optional `engine-check` job was skipped.
+- Verified starting commit: `17e1f61e41fc021523999a2ee733da3c05bd64a3`.
+- Source audit confirmed that the native GeckoSession PromptDelegate previously handled only ChoicePrompt. JavaScript `alert()`, `confirm()` and `prompt()` did not have app-provided UI.
+- Implemented native Android dialogs for alert, confirm and text prompts in the generated GeckoSession PromptDelegate. Dialog text/default input is length-limited; cancellation dismisses or returns the negative response; if the Activity is unavailable, prompts fail closed safely.
+- Preserved the existing ChoicePrompt implementation unchanged to protect the working YouTube MENU/MULTIPLE filter-menu behaviour.
+- Added static UI contracts for prompt response and cancellation handling.
+- Not yet verified on a physical device. Website dialog behaviour and keyboard/input handling still require device testing.
+- Remaining everyday-use gaps confirmed by source audit: native file upload picker, full-screen video chrome handling, safe UPI/external-app handoff, optional HTTP mode, and PiP/background-audio integration. Existing native share actions are present, but Web Share API support is not yet verified.
+- Next: commit this grouped prompt implementation, run one full CI workflow, then continue with file upload and media lifecycle integration.

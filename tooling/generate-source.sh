@@ -3058,6 +3058,73 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             }
         }
         s.promptDelegate = object : GeckoSession.PromptDelegate {
+            // JavaScript alert(), confirm() and prompt() must be answered natively.
+            // Keep this delegate's existing ChoicePrompt implementation intact: YouTube's
+            // MENU and MULTIPLE filter menus depend on its exact response handling.
+            override fun onAlertPrompt(
+                session: GeckoSession, prompt: GeckoSession.PromptDelegate.AlertPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val act = activity
+                if (act == null || act.isFinishing || act.isDestroyed) {
+                    result.complete(prompt.dismiss())
+                    return result
+                }
+                android.app.AlertDialog.Builder(act)
+                    .setTitle(prompt.title?.take(120) ?: "Website message")
+                    .setMessage(prompt.message?.take(4000) ?: "")
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.complete(prompt.dismiss()) }
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                    .show()
+                return result
+            }
+            override fun onButtonPrompt(
+                session: GeckoSession, prompt: GeckoSession.PromptDelegate.ButtonPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val act = activity
+                if (act == null || act.isFinishing || act.isDestroyed) {
+                    result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE))
+                    return result
+                }
+                android.app.AlertDialog.Builder(act)
+                    .setTitle(prompt.title?.take(120) ?: "Website confirmation")
+                    .setMessage(prompt.message?.take(4000) ?: "")
+                    .setNegativeButton(android.R.string.cancel) { _, _ ->
+                        result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE))
+                    }
+                    .setPositiveButton(android.R.string.ok) { _, _ ->
+                        result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE))
+                    }
+                    .setOnCancelListener {
+                        result.complete(prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE))
+                    }
+                    .show()
+                return result
+            }
+            override fun onTextPrompt(
+                session: GeckoSession, prompt: GeckoSession.PromptDelegate.TextPrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val act = activity
+                if (act == null || act.isFinishing || act.isDestroyed) {
+                    result.complete(prompt.dismiss())
+                    return result
+                }
+                val input = android.widget.EditText(act).apply {
+                    setSingleLine(true)
+                    setText(prompt.defaultValue?.take(4096) ?: "")
+                }
+                android.app.AlertDialog.Builder(act)
+                    .setTitle(prompt.title?.take(120) ?: "Website input")
+                    .setMessage(prompt.message?.take(4000) ?: "")
+                    .setView(input)
+                    .setNegativeButton(android.R.string.cancel) { _, _ -> result.complete(prompt.dismiss()) }
+                    .setPositiveButton(android.R.string.ok) { _, _ -> result.complete(prompt.confirm(input.text.toString())) }
+                    .setOnCancelListener { result.complete(prompt.dismiss()) }
+                    .show()
+                return result
+            }
             override fun onChoicePrompt(
                 session: GeckoSession, prompt: GeckoSession.PromptDelegate.ChoicePrompt,
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {

@@ -55,6 +55,15 @@ for action in ("Copy page address", "Share page", "Reload page"):
 check("YouTube choice prompt supports MENU and MULTIPLE",
       "ChoicePrompt.Type.MENU" in source and "ChoicePrompt.Type.MULTIPLE" in source
       and "override fun onChoicePrompt(" in source)
+check("JavaScript alert, confirm and text prompts have native responses",
+      "override fun onAlertPrompt(" in source and
+      "override fun onButtonPrompt(" in source and
+      "override fun onTextPrompt(" in source and
+      "prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.POSITIVE)" in source)
+check("JavaScript dialog cancellation safely dismisses or rejects prompts",
+      source.count("setOnCancelListener") >= 3 and
+      "prompt.confirm(GeckoSession.PromptDelegate.ButtonPrompt.Type.NEGATIVE)" in source and
+      "result.complete(prompt.dismiss())" in source)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source
