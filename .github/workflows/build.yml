@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '30 3 * * 1'
   push:
-    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217, ghostleaf-reading-list-20261217, ghostleaf-two-file-proof-20261218, ghostleaf-pull-refresh-guard-20261218, ghostleaf-build52-side-by-side-test, ghostleaf/automatic-probe-rules-integration, ghostleaf/probe-rules-stages]
+    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217, ghostleaf-reading-list-20261217, ghostleaf-two-file-proof-20261218, ghostleaf-pull-refresh-guard-20261218, ghostleaf-build52-side-by-side-test, ghostleaf/automatic-probe-rules-integration, ghostleaf/probe-rules-stages, ghostleaf/next-ublock-origin]
     tags: ['v*']
   workflow_dispatch:
     inputs:
