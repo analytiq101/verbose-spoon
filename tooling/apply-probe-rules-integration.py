@@ -62,7 +62,7 @@ replace(bridge,
   static Future<void> purgeTemp() async {''',
 "Add Dart Probe client")
 
-screen = "lib/ui/browser_screen.dart"
+screen = "lib/ui/screens.dart"
 panel = '''class ProbeStagePanel extends StatefulWidget {
   const ProbeStagePanel({super.key, required this.identityId});
   final String identityId;
