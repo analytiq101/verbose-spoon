@@ -1157,6 +1157,27 @@ object GeckoHost {
         "https://dns.quad9.net/dns-query",
         "https://dns.mullvad.net/dns-query",
     )
+    internal data class DnsResolution(val uri: String?, val usedStrictFallback: Boolean)
+    /** Strict DoH must never silently become system DNS because a saved custom URL is invalid. */
+    internal fun resolveDns(mode: Int, provider: Int, custom: String): DnsResolution {
+        if (mode <= 0) return DnsResolution(null, false)
+        val selected = when (provider) {
+            0, 1, 2 -> dohProviders[provider]
+            3 -> try {
+                val value = custom.trim()
+                val parsed = java.net.URI(value)
+                value.takeIf {
+                    value.length <= 200 && it.none(Char::isWhitespace) &&
+                        parsed.scheme.equals("https", ignoreCase = true) &&
+                        !parsed.host.isNullOrBlank() && parsed.rawUserInfo == null &&
+                        parsed.rawFragment == null
+                }
+            } catch (_: Exception) { null }
+            else -> null
+        }
+        if (selected != null) return DnsResolution(selected, false)
+        return if (mode >= 2) DnsResolution(dohProviders[0], true) else DnsResolution(null, false)
+    }
     /** Reads a boolean the Flutter settings screen stored (shared_preferences keeps a "flutter." prefix). */
     fun flag(ctx: Context, key: String, default: Boolean): Boolean =
         (ctx.applicationContext.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE).all["flutter.$key"] as? Boolean) ?: default
@@ -1252,18 +1273,17 @@ val maximum = bool("maximumSecurity", true)
             .configFilePath(cfg.absolutePath)
         val mode = int("dohMode", 2)
         val idx = int("dohProvider", 0)
-        var uri: String? = null
-        if (idx in dohProviders.indices) {
-            uri = dohProviders[idx]
-        } else {
-            val custom = str("dohCustom", "").trim()
-            if (custom.startsWith("https://") && custom.length <= 200 && custom.none { it.isWhitespace() }) uri = custom
-        }
-        if (!tor && mode > 0 && uri != null) {
-            b.trustedRecursiveResolverUri(uri)
+        val dns = resolveDns(mode, idx, str("dohCustom", ""))
+        if (!tor && dns.uri != null) {
+            b.trustedRecursiveResolverUri(dns.uri)
             b.trustedRecursiveResolverMode(
                 if (mode >= 2) GeckoRuntimeSettings.TRR_MODE_ONLY else GeckoRuntimeSettings.TRR_MODE_FIRST
             )
+            if (dns.usedStrictFallback) {
+                EventHub.emit("securityDegraded", mapOf(
+                    "message" to "The saved custom DNS-over-HTTPS address is invalid or unavailable. Strict DNS protection remains ON using Cloudflare until you correct the custom address."
+                ))
+            }
         }
         val rt = GeckoRuntime.create(app, b.build())
         runtime = rt
@@ -9691,10 +9711,30 @@ GHOSTLEAF_EOF
 mkdir -p android/app/src/test/java/com/ghostleaf/ghostleaf
 cat > android/app/src/test/java/com/ghostleaf/ghostleaf/NetworkAddressPolicyTest.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class NetworkAddressPolicyTest {
+    @Test fun strictDohUsesKnownResolverWhenCustomUrlIsInvalid() {
+        val result = GeckoHost.resolveDns(2, 3, "not-a-resolver")
+        assertEquals("https://mozilla.cloudflare-dns.com/dns-query", result.uri)
+        assertTrue(result.usedStrictFallback)
+    }
+    @Test fun opportunisticDohMayFallBackToSystemWhenCustomUrlIsInvalid() {
+        val result = GeckoHost.resolveDns(1, 3, "not-a-resolver")
+        assertNull(result.uri)
+        assertFalse(result.usedStrictFallback)
+    }
+    @Test fun strictDohAcceptsValidCustomHttpsResolver() {
+        val result = GeckoHost.resolveDns(2, 3, "https://resolver.example/dns-query")
+        assertEquals("https://resolver.example/dns-query", result.uri)
+        assertFalse(result.usedStrictFallback)
+    }
+    @Test fun dohOffDoesNotConfigureResolver() {
+        assertNull(GeckoHost.resolveDns(0, 0, "").uri)
+    }
     @Test fun blocksPrivateAndLoopbackIpv4() {
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
             "100.64.0.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1").forEach {
@@ -13082,10 +13122,30 @@ GHOSTLEAF_EOF
 mkdir -p android/app/src/test/java/com/ghostleaf/ghostleaf
 cat > android/app/src/test/java/com/ghostleaf/ghostleaf/NetworkAddressPolicyTest.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class NetworkAddressPolicyTest {
+    @Test fun strictDohUsesKnownResolverWhenCustomUrlIsInvalid() {
+        val result = GeckoHost.resolveDns(2, 3, "not-a-resolver")
+        assertEquals("https://mozilla.cloudflare-dns.com/dns-query", result.uri)
+        assertTrue(result.usedStrictFallback)
+    }
+    @Test fun opportunisticDohMayFallBackToSystemWhenCustomUrlIsInvalid() {
+        val result = GeckoHost.resolveDns(1, 3, "not-a-resolver")
+        assertNull(result.uri)
+        assertFalse(result.usedStrictFallback)
+    }
+    @Test fun strictDohAcceptsValidCustomHttpsResolver() {
+        val result = GeckoHost.resolveDns(2, 3, "https://resolver.example/dns-query")
+        assertEquals("https://resolver.example/dns-query", result.uri)
+        assertFalse(result.usedStrictFallback)
+    }
+    @Test fun dohOffDoesNotConfigureResolver() {
+        assertNull(GeckoHost.resolveDns(0, 0, "").uri)
+    }
     @Test fun blocksPrivateAndLoopbackIpv4() {
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
             "100.64.0.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1").forEach {
@@ -16474,10 +16534,30 @@ GHOSTLEAF_EOF
 mkdir -p android/app/src/test/java/com/ghostleaf/ghostleaf
 cat > android/app/src/test/java/com/ghostleaf/ghostleaf/NetworkAddressPolicyTest.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 class NetworkAddressPolicyTest {
+    @Test fun strictDohUsesKnownResolverWhenCustomUrlIsInvalid() {
+        val result = GeckoHost.resolveDns(2, 3, "not-a-resolver")
+        assertEquals("https://mozilla.cloudflare-dns.com/dns-query", result.uri)
+        assertTrue(result.usedStrictFallback)
+    }
+    @Test fun opportunisticDohMayFallBackToSystemWhenCustomUrlIsInvalid() {
+        val result = GeckoHost.resolveDns(1, 3, "not-a-resolver")
+        assertNull(result.uri)
+        assertFalse(result.usedStrictFallback)
+    }
+    @Test fun strictDohAcceptsValidCustomHttpsResolver() {
+        val result = GeckoHost.resolveDns(2, 3, "https://resolver.example/dns-query")
+        assertEquals("https://resolver.example/dns-query", result.uri)
+        assertFalse(result.usedStrictFallback)
+    }
+    @Test fun dohOffDoesNotConfigureResolver() {
+        assertNull(GeckoHost.resolveDns(0, 0, "").uri)
+    }
     @Test fun blocksPrivateAndLoopbackIpv4() {
         listOf("127.0.0.1", "10.1.2.3", "192.168.1.1", "172.16.0.1", "169.254.1.2",
             "100.64.0.1", "0.0.0.0", "224.0.0.1", "192.0.2.1", "198.51.100.1", "203.0.113.1").forEach {
