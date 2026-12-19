@@ -14,7 +14,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Extract FilterScout source archive
         run: |
@@ -46,15 +46,15 @@ jobs:
           grep -A5 -n 'compileSdk' app/build.gradle.kts
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle 9.6.0
+      - name: Set up Gradle 9.9.4
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.6.0"
+          gradle-version: "9.9.4"
 
       - name: Install Android SDK API 37 and build tools
         run: |
@@ -90,7 +90,7 @@ jobs:
           (cd "$APK_DIR" && sha256sum *.apk > sha256sums.txt && cat sha256sums.txt)
 
       - name: Upload APK artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: FilterScout-arm64-v8a
           path: |
