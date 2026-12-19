@@ -89,7 +89,7 @@ The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking r
 ## GL-SEC-010 — Build supply-chain reproducibility (open, partially remediated)
 
 - Finding: the generated Android scaffold used Gradle 9.6.0 without distributionSha256Sum, and the Gradle wrapper JAR was inherited from the Flutter scaffold without a separate integrity check. Pub dependencies were resolved from semver ranges without a committed pubspec.lock, and GeckoView uses the dynamic 162.+ selector.
-- Remediation in this branch: the workflow now pins the official Gradle 9.6.0 binary distribution SHA-256 and downloads/verifies the official Gradle 9.6.0 wrapper JAR SHA-256. Direct Dart dependencies shared_preferences 2.5.6 and flutter_lints 4.0.0 are exact-version pins.
+- Remediation in this branch: the workflow now pins the official Gradle 9.6.0 binary distribution SHA-256. The wrapper JAR remains supplied by the pinned Flutter 3.50.0 scaffold; a separate Gradle wrapper JAR download endpoint returned 404, so its checksum is not claimed as verified. Direct Dart dependencies shared_preferences 2.5.6 and flutter_lints 4.0.0 are exact-version pins.
 - Remaining open: generate and commit a complete pubspec.lock; pin GeckoView to the exact tested 162.x release; add Gradle dependency verification metadata for all transitive artifacts; verify Android Gradle Plugin and Maven plugin artifacts. Until then, dependency resolution is not fully reproducible.
 
 
@@ -102,3 +102,8 @@ The wrapper-properties line separator is now written using chr(10) in the workfl
 
 
 Workflow correction: wrapper.properties line endings are now emitted with chr(10), avoiding escape ambiguity.
+
+
+## Gradle wrapper JAR verification limitation
+
+The official Gradle release-checksums page publishes a wrapper JAR checksum, but the attempted direct wrapper JAR download URL returned 404. The build therefore retains the wrapper JAR from the pinned Flutter 3.50.0 scaffold and verifies the Gradle distribution ZIP with distributionSha256Sum. Wrapper JAR checksum verification remains open; do not claim it is independently verified.

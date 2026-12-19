@@ -285,3 +285,11 @@ Next work:
 
 
 Workflow correction: wrapper.properties line endings now use chr(10); previous superseded workflow commits are not verification checkpoints.
+
+
+## 2026-12-19 — Gradle wrapper JAR endpoint correction
+
+- Build #133 run 50511397347 failed in Generate Android scaffold because services.gradle.org returned HTTP 404 for the assumed gradle-9.6.0-wrapper.jar URL.
+- Removed the unsupported wrapper JAR download/checksum command. Kept the official Gradle 9.6.0 binary distribution SHA-256 in distributionSha256Sum, which the Gradle Wrapper itself verifies.
+- The wrapper JAR remains inherited from the Flutter 3.50.0 scaffold. Its independent checksum is explicitly open rather than falsely reported as verified.
+- Next build must verify the corrected scaffold step, Dart analysis, tests and APK signing.

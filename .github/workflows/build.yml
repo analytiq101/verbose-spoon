@@ -98,10 +98,6 @@ jobs:
                   text += ('\n' if text and not text.endswith('\n') else '') + flag + '\n'
           props.write_text(text)
           PYTOOL
-          curl --fail --location --retry 3 --retry-delay 2 \
-            https://services.gradle.org/distributions/gradle-9.6.0-wrapper.jar \
-            --output android/gradle/wrapper/gradle-wrapper.jar
-          printf '%s  %s\n' '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7' 'android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
           grep -Fx 'distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01' android/gradle/wrapper/gradle-wrapper.properties
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
@@ -110,7 +106,6 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          curl --fail --location --retry 3 --retry-delay 2 \
             https://github.com/gorhill/uBlock/releases/download/1.77.4/uBlock0_1.77.4.firefox.signed.xpi \
             --output /tmp/uBlock0_1.77.4.firefox.signed.xpi
           echo "5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a  /tmp/uBlock0_1.77.4.firefox.signed.xpi" | sha256sum --check
