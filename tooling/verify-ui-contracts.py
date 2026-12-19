@@ -239,14 +239,17 @@ screens_dart = Path("lib/ui/screens.dart").read_text(encoding="utf-8")
 check("uBO package manifest pins dashboard.html as its in-tab options page",
       'options_ui.get("page") != "dashboard.html"' in preparer and
       'options_ui.get("open_in_tab") is not True' in preparer)
+# The patch script stores generated Kotlin inside Python string literals, so
+# normalize escaped quotes before checking the generated Kotlin contract.
+dashboard_patch_contract = dashboard_patch.replace(chr(92) + '"', '"')
 check("uBO dashboard waits for GeckoView onReady and exact extension ID",
-      "onReady(extension: WebExtension)" in dashboard_patch and
-      'extension.id != "uBlock0@raymondhill.net"' in dashboard_patch)
+      "onReady(extension: WebExtension)" in dashboard_patch_contract and
+      'extension.id != "uBlock0@raymondhill.net"' in dashboard_patch_contract)
 check("uBO dashboard validates moz-extension scheme, exact authority and dashboard path",
-      'base.scheme == "moz-extension"' in dashboard_patch and
-      'options.encodedAuthority == authority' in dashboard_patch and
-      'options.path == "/dashboard.html"' in dashboard_patch and
-      "uri.encodedAuthority == expectedAuthority" in dashboard_patch)
+      'base.scheme == "moz-extension"' in dashboard_patch_contract and
+      'options.encodedAuthority == authority' in dashboard_patch_contract and
+      'options.path == "/dashboard.html"' in dashboard_patch_contract and
+      "uri.encodedAuthority == expectedAuthority" in dashboard_patch_contract)
 check("only the trusted uBO origin is allowed by native navigation",
       "isTrustedUblockUrl(request.uri)" in tabs_native and
       'scheme == "moz-extension"' in tabs_native and

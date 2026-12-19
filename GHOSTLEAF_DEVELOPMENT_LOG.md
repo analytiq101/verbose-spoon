@@ -350,3 +350,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Verification: workflow static contracts will check manifest options_ui, extension ID, readiness callback, trusted origin, native bridge, Flutter API and Settings action. Full CI/APK build is intentionally deferred until the grouped patch is committed.
 - Current status: implementation batch prepared; not yet committed or device-tested.
 - Next task: run grouped static validation, commit atomically, then execute one full workflow.
+
+
+## 2026-12-20 — uBlock Origin dashboard contract-check correction
+
+- Build #142 (run 50541387481) executed the dashboard patch step, then failed 54/56 UI contracts.
+- Root cause: two verifier assertions searched the Python patcher's escaped Kotlin string literals as though they were unescaped generated Kotlin. The dashboard patch itself contained the expected onReady callback, exact extension ID, scheme, authority and dashboard path.
+- Correction: normalize escaped quote characters in the patch source before evaluating those two static contracts. No runtime navigation policy is weakened.
+- Next: run the grouped build and proceed with everyday-use browser feature work only after this baseline is green.
