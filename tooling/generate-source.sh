@@ -12851,7 +12851,6 @@ class NetworkAddressPolicyTest {
     }
 }
 GHOSTLEAF_EOF
-GHOSTLEAF_EOF
 mkdir -p "$(dirname lib/ui/browser_screen.dart)"
 cat > lib/ui/browser_screen.dart <<'GHOSTLEAF_EOF'
 import 'dart:async';
