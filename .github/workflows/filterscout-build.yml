@@ -18,37 +18,32 @@ jobs:
 
       - name: Extract FilterScout source archive
         run: |
+          set -euo pipefail
           test -f FilterScout-Android-Source.zip
           mkdir -p "$RUNNER_TEMP/filterscout"
           unzip -q FilterScout-Android-Source.zip -d "$RUNNER_TEMP/filterscout"
           cp -a "$RUNNER_TEMP/filterscout/filterscout-android-repo/." .
-          # API 37 is not published on the hosted runner SDK channel yet; build against stable API 36.
-          sed -i 's/compileSdk = 37/compileSdk = 36/' app/build.gradle.kts
-          # Pin dependencies to releases that support compileSdk 36.
-          sed -i 's/composeBom = "2026.12.00"/composeBom = "2025.12.00"/' gradle/libs.versions.toml
-          sed -i 's/coreKtx = "1.18.0"/coreKtx = "1.17.0"/' gradle/libs.versions.toml
-          sed -i 's/lifecycle = "2.10.0"/lifecycle = "2.10.0"/' gradle/libs.versions.toml
-          sed -i 's/activityCompose = "1.13.0"/activityCompose = "1.12.2"/' gradle/libs.versions.toml
-          sed -i 's/okhttp = "5.5.1"/okhttp = "4.12.0"/' gradle/libs.versions.toml
-          # GeckoView 159 requires Android API 37.2; pin the API-36-compatible 158 release.
-          sed -i 's/geckoview = "159.0.20261022150525"/geckoview = "158.0.20261021001945"/' gradle/libs.versions.toml
-          # Prevent transitive AndroidX upgrades from silently selecting API-37-only artifacts.
-          cat >> app/build.gradle.kts <<'EOF'
 
-          configurations.configureEach {
-              resolutionStrategy.force(
-                  "androidx.core:core:1.17.0",
-                  "androidx.core:core-ktx:1.17.0",
-                  "androidx.lifecycle:lifecycle-runtime:2.10.0",
-                  "androidx.lifecycle:lifecycle-runtime-ktx:2.10.0",
-                  "androidx.lifecycle:lifecycle-runtime-compose:2.10.0",
-                  "androidx.lifecycle:lifecycle-viewmodel:2.10.0",
-                  "androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0",
-                  "androidx.lifecycle:lifecycle-viewmodel-compose:2.10.0",
-                  "androidx.lifecycle:lifecycle-common:2.10.0"
-              )
-          }
-          EOF
+          # GeckoView 159 declares Android API 37.2 as its minimum compile SDK.
+          # Keep the app target SDK at 36; compileSdk and targetSdk are independent.
+          sed -i 's/agp = "9.3.1"/agp = "9.4.1"/' gradle/libs.versions.toml
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("app/build.gradle.kts")
+          s = p.read_text()
+          old = "    compileSdk = 37"
+          new = """    compileSdk {
+                version = release(37) {
+                    minorApiLevel = 2
+                }
+            }"""
+          if old not in s:
+              raise SystemExit("Expected compileSdk = 37 line not found; refusing unsafe edit")
+          p.write_text(s.replace(old, new, 1))
+          PY
+
+          grep -n 'agp\|geckoview' gradle/libs.versions.toml
+          grep -A5 -n 'compileSdk' app/build.gradle.kts
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -56,15 +51,24 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Set up Gradle
+      - name: Set up Gradle 9.6.0
         uses: gradle/actions/setup-gradle@v6
         with:
-          gradle-version: "9.5.0"
+          gradle-version: "9.6.0"
 
-      - name: Install Android SDK platform and build tools
+      - name: Install Android SDK API 37 and build tools
         run: |
+          set -euo pipefail
           yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+          "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37" "build-tools;36.0.0"
+          test -d "${ANDROID_HOME}/platforms/android-37"
+
+      - name: Verify resolved build toolchain
+        run: |
+          gradle --version
+          java -version
+          test "$(grep -c 'agp = "9.4.1"' gradle/libs.versions.toml)" -eq 1
+          test "$(grep -c 'geckoview = "159.0.20261022150525"' gradle/libs.versions.toml)" -eq 1
 
       - name: Run JVM unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
@@ -72,12 +76,15 @@ jobs:
       - name: Build release APK
         run: gradle assembleRelease --no-daemon --stacktrace
 
-      - name: Calculate APK checksum
+      - name: Verify APK ABI and calculate checksum
         run: |
-          cd app/build/outputs/apk/release
-          ls -lh *.apk
-          sha256sum *.apk > sha256sums.txt
-          cat sha256sums.txt
+          set -euo pipefail
+          APK_DIR="app/build/outputs/apk/release"
+          ls -lh "$APK_DIR"/*.apk
+          APK="$(find "$APK_DIR" -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK"
+          unzip -l "$APK" | grep -q 'lib/arm64-v8a/'
+          (cd "$APK_DIR" && sha256sum *.apk > sha256sums.txt && cat sha256sums.txt)
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
