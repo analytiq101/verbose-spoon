@@ -94,6 +94,14 @@ jobs:
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh
+      - name: Apply Probe and Rules stage integration
+        run: |
+          set -euo pipefail
+          python3 tooling/apply-probe-rules-integration.py
+          grep -q 'fun probeCandidates' android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt
+          grep -q "probeCandidates" android/app/src/main/kotlin/com/ghostleaf/ghostleaf/MainActivity.kt
+          grep -q 'ProbeStagePanel' lib/ui/browser_screen.dart
+          echo "Probe evidence API and Rules UI integration verified."
       - name: Make a side-by-side test package without replacing installed GhostLeaf
         shell: bash
         run: |
