@@ -1592,7 +1592,10 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     @Synchronized
     fun load() {
         map.clear()
-        for (i in db.loadPermanent()) map[i.id] = i
+        for (i in db.loadPermanent()) {
+            map[i.id] = i
+            if (i.locked) keys.lock(i.id) else keys.unlock(i.id)
+        }
         if (map.isEmpty()) {
             val d = build("Personal", false, 0x10B981, "person", "manual", 0)
             db.insert(d)
@@ -1765,6 +1768,7 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
             i.lockSeconds = lockSeconds.coerceIn(0, 24 * 3600)
             i.reauthOnSwitch = reauth
             if (i.locked) unlocked.add(id) else unlocked.remove(id)
+            keys.unlock(id)
         }
         if (!i.temporary) {
             db.update(i)
@@ -1832,6 +1836,7 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     @Synchronized
     fun markUnlocked(id: String) {
         unlocked.add(id)
+        keys.unlock(id)
         touch(id)
         EventHub.emit("identityUnlocked", mapOf("identityId" to id))
         db.logEvent("unlocked", id, "")
@@ -1990,7 +1995,8 @@ class KeyVault {
         private const val TAG_BITS = 128
     }
     private val rng = SecureRandom()
-    private val cache = HashMap<String, SecretKeySpec>()
+    private val cache = HashMap<String, ByteArray>()
+    private val lockedIds = HashSet<String>()
     private fun master(): SecretKey {
         val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (ks.getKey(ALIAS, null) as? SecretKey)?.let { return it }
@@ -2028,24 +2034,38 @@ class KeyVault {
     }
     @Synchronized
     fun key(identityId: String, wrapped: ByteArray): SecretKeySpec {
-        cache[identityId]?.let { return it }
+        if (lockedIds.contains(identityId)) throw IOException("identity is locked")
+        cache[identityId]?.let { return SecretKeySpec(it.copyOf(), "AES") }
         if (wrapped.size < 12 + 16) throw IOException("corrupt key")
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, master(), GCMParameterSpec(TAG_BITS, wrapped.copyOfRange(0, 12)))
         c.updateAAD("idkey:$identityId".toByteArray(Charsets.UTF_8))
         val raw = c.doFinal(wrapped.copyOfRange(12, wrapped.size))
-        val k = SecretKeySpec(raw, "AES")
-        raw.fill(0)
-        cache[identityId] = k
-        return k
+        try {
+            cache[identityId] = raw.copyOf()
+            return SecretKeySpec(raw, "AES")
+        } finally {
+            raw.fill(0)
+        }
+    }
+    @Synchronized
+    fun lock(identityId: String) {
+        lockedIds.add(identityId)
+        forget(identityId)
+    }
+    @Synchronized
+    fun unlock(identityId: String) {
+        lockedIds.remove(identityId)
     }
     @Synchronized
     fun forget(identityId: String) {
-        cache.remove(identityId)
+        cache.remove(identityId)?.fill(0)
     }
     @Synchronized
     fun forgetAll() {
+        cache.values.forEach { it.fill(0) }
         cache.clear()
+        lockedIds.clear()
     }
     fun seal(key: SecretKeySpec, aad: String, plain: ByteArray): ByteArray {
         val c = Cipher.getInstance("AES/GCM/NoPadding")
@@ -3168,7 +3188,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     }
     fun persistNow(identityId: String) {
         val i = ids.find(identityId) ?: return
-        if (i.temporary || !loaded.contains(identityId)) return
+        if (ids.isLocked(identityId) || i.temporary || !loaded.contains(identityId)) return
         val rows = tabsOf(identityId).map { TabRow(it.id, it.url, it.title, it.pinned, selected[identityId] == it.id, it.state) }
         Io.run { if (ids.find(identityId) != null) ids.db.replaceTabs(i, rows) }
     }
@@ -3277,8 +3297,21 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         loaded.remove(identityId)
     }
     private fun onIdentityLocked(identityId: String) {
-        persistNow(identityId)
+        val identity = ids.find(identityId)
+        val rows = if (identity != null && !identity.temporary && loaded.contains(identityId)) {
+            tabsOf(identityId).map { TabRow(it.id, it.url, it.title, it.pinned, selected[identityId] == it.id, it.state) }
+        } else emptyList()
+        persistPending.remove(identityId)
         deactivateIdentity(identityId)
+        Io.run {
+            try {
+                if (identity != null && !identity.temporary && loaded.contains(identityId)) {
+                    ids.db.replaceTabs(identity, rows)
+                }
+            } finally {
+                ids.keys.lock(identityId)
+            }
+        }
     }
     /** Panic / lock-all: persists, then frees every session of permanent identities (state stays encrypted on disk). */
     fun releaseAllPermanent() {

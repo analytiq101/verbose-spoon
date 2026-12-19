@@ -27,6 +27,7 @@ Review the complete generated-source pipeline and the source it emits: Android m
 |---|---|---|---|
 | GL-SEC-001 | Medium | Blocked-navigation event included the complete URL, potentially exposing authentication or tracking query values to event consumers. | Removed full URL from the event payload; retain scheme, source/destination host and reason only. |
 | GL-SEC-002 | Medium | uBlock Origin's install-success callback did not handle a null extension result. | Reset install state and emit a degraded-security event so the condition is visible and retryable. |
+| GL-SEC-003 | High | Identity lock closed/deactivated sessions but left the decrypted per-identity key in a reusable in-memory cache; cached bytes were not zeroed and key retrieval had no lock gate. | Cache now stores zeroable byte arrays, clears them on lock/forget, and refuses retrieval while locked. Lock persistence is ordered before key eviction; deferred tab persistence skips locked identities. Automated source contracts added. Runtime and crash-recovery tests remain required. |
 
 ## Open review items
 
@@ -40,6 +41,7 @@ These are not declared vulnerabilities or fixes yet; they require deeper code re
 6. uBlock Origin runtime installation, private-session behaviour, filter-list updates and user-facing dashboard access.
 7. Android release signing, dependency provenance, generated-source reproducibility and supply-chain checks.
 8. Real-device tests for certificate errors, malicious redirects, local-network access, file downloads, identity isolation and YouTube compatibility.
+9. Stress tests for simultaneous tab persistence and identity lock, plus process death during the persist-then-key-evict sequence.
 
 ## Verification policy
 

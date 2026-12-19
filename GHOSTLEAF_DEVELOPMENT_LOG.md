@@ -211,3 +211,15 @@ Next work:
 - Finding GL-SEC-002 (resilience, medium): the uBlock Origin install success callback did not handle a null extension result. **Fixed in this audit branch:** null now clears the in-progress flag and emits a degraded-security event rather than silently leaving installation marked as started.
 - Automated source-contract checks added for the above fixes and the existing Android/Gecko security baseline.
 - Not yet verified: this audit branch has not completed CI or device testing. Further review is still required for DNS rebinding / hostname-to-private-IP resolution, download resource limits and cancellation, encrypted-vault crash consistency and tamper handling, identity lock lifecycle, and WebExtension native-message input validation. Do not claim these areas are closed until code-level review and tests are complete.
+
+
+## 2026-12-19 — Identity key cache hardening
+
+- Finding GL-SEC-003 (high): identity lock deactivated sessions but left the decrypted identity data key in a reusable cache. The cache stored immutable `SecretKeySpec` objects and had no lock gate.
+- Remediation in progress on `ghostleaf/security-hardening-audit`:
+  - Cache now stores mutable key-byte arrays and returns independent `SecretKeySpec` instances.
+  - `forget` and `forgetAll` overwrite cached bytes before removing them.
+  - Added locked-identity gating so database key retrieval is rejected while locked.
+  - On lock, tab state is captured and persisted before the key is locked/evicted; delayed persistence is skipped for locked identities.
+  - Startup marks previously locked identities as key-locked; successful unlock clears the gate.
+- Verification pending: CI, Kotlin compilation, regression tests, and device-level lock/unlock and crash-recovery testing.

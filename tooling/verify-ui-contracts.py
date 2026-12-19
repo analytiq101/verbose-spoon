@@ -86,6 +86,17 @@ check("uBlock Origin remains allowed in private browsing",
       "setAllowedInPrivateBrowsing(e, true)" in
       Path("tooling/install-ublock-origin.py").read_text(encoding="utf-8"))
 
+# Identity key cache must be explicitly zeroed and gated while an identity is locked.
+check("identity data keys are zeroed and inaccessible while locked",
+      "private val lockedIds = HashSet<String>()" in source and
+      'if (lockedIds.contains(identityId)) throw IOException("identity is locked")' in source and
+      "cache.remove(identityId)?.fill(0)" in source and
+      "cache.values.forEach { it.fill(0) }" in source)
+check("identity lock persists tab state before evicting its key",
+      "ids.db.replaceTabs(identity, rows)" in source and
+      "ids.keys.lock(identityId)" in source and
+      "keys.unlock(id)" in source)
+
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",
