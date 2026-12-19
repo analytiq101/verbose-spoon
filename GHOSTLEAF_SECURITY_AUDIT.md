@@ -84,3 +84,10 @@ The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking r
 - Mozilla documents NS_ERROR_UNKNOWN_PROXY_HOST when browser.dns.resolve is used while DNS is delegated through a SOCKS proxy. The guard treats only that specific error as remote SOCKS DNS mode; other DNS errors still fail closed. GhostLeaf Tor mode configures SOCKS remote DNS and disables direct fallback, so the browser does not fall back to local DNS.
 - Residual privacy limitation: uBlock Origin is a separate extension. The order in which independent extensions' blocking listeners run must be verified on-device; a DNS lookup could still occur for a request that uBlock Origin independently blocks. Do not claim this is fully resolved until tested.
 - Residual rebinding limitation: the Gecko DNS guard does not pin Gecko's actual browser socket to the checked address. The normal Dart download path is pinned separately; the main Gecko browsing path still requires real-device rebinding and proxy tests.
+
+
+## GL-SEC-010 — Build supply-chain reproducibility (open, partially remediated)
+
+- Finding: the generated Android scaffold used Gradle 9.6.0 without distributionSha256Sum, and the Gradle wrapper JAR was inherited from the Flutter scaffold without a separate integrity check. Pub dependencies were resolved from semver ranges without a committed pubspec.lock, and GeckoView uses the dynamic 162.+ selector.
+- Remediation in this branch: the workflow now pins the official Gradle 9.6.0 binary distribution SHA-256 and downloads/verifies the official Gradle 9.6.0 wrapper JAR SHA-256. Direct Dart dependencies shared_preferences 2.5.6 and flutter_lints 4.0.0 are exact-version pins.
+- Remaining open: generate and commit a complete pubspec.lock; pin GeckoView to the exact tested 162.x release; add Gradle dependency verification metadata for all transitive artifacts; verify Android Gradle Plugin and Maven plugin artifacts. Until then, dependency resolution is not fully reproducible.

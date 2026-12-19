@@ -260,3 +260,13 @@ Next work:
 - DNS follow-up: handle Tor's documented remote-SOCKS-DNS error, cover WS/WSS, and evaluate GhostLeaf's own block rules before DNS resolution. Cross-extension uBO ordering and main Gecko socket rebinding remain open device-test items.
 - Verified checkpoint: Build #128 green. Build #127 was automatically cancelled when Build #128 superseded it; no artifact from #127 is a candidate.
 - Next task: run one grouped CI build for the follow-up fixes, then device-test Tor browsing, public websites, YouTube filters, session downloads/cancellation, identity lock, vault import failure and DNS rebinding.
+
+
+## 2026-12-19 — Build #129 failure and correction
+
+- Commit: 6c91737706bb467b70d8fa941febd6b85b537ec5
+- Build #129 run: 50510818279 — failed at Analyze Dart source; no APK was produced.
+- Exact failure: the Dart cascade expression using an unparenthesized arrow callback for HttpClient.findProxy caused subsequent cascade setters to be parsed against the callback's String return value (connectionTimeout, idleTimeout and autoUncompress undefined for String).
+- Correction: parenthesized the direct-proxy callback before continuing the HttpClient cascade. No unrelated source changes were made for this failure.
+- Supply-chain review: Gradle 9.6.0 distribution and wrapper JAR were not checksum-pinned; Pub direct dependencies used ranges and no lockfile was committed; GeckoView uses 162.+. This change pins Gradle distribution and wrapper JAR checksums from the official Gradle release-checksums page and pins direct Pub dependency versions. The full Pub lockfile, exact GeckoView patch version and Gradle transitive dependency verification remain open.
+- Next verification: Build #130 must pass Dart analysis, source contracts, tests, Kotlin security tests, APK build and signing.

@@ -83,7 +83,14 @@ jobs:
           text, n = re.subn(r'gradle-[0-9.]+-(?:all|bin)\.zip', 'gradle-9.6.0-bin.zip', text)
           if n != 1:
               raise SystemExit(f'Expected one Gradle distribution URL; found {n}')
-          wrapper.write_text(text)
+          lines = [line for line in text.splitlines() if not line.startswith('distributionSha256Sum=')]
+          for index, line in enumerate(lines):
+              if line.startswith('distributionUrl='):
+                  lines.insert(index + 1, 'distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01')
+                  break
+          else:
+              raise SystemExit('Gradle distributionUrl was not found for checksum pinning')
+          wrapper.write_text('\\n'.join(lines) + '\\n')
           props = Path('android/gradle.properties')
           text = props.read_text() if props.exists() else ''
           for flag in ('android.builtInKotlin=false', 'android.newDsl=false'):
@@ -91,6 +98,11 @@ jobs:
                   text += ('\n' if text and not text.endswith('\n') else '') + flag + '\n'
           props.write_text(text)
           PYTOOL
+          curl --fail --location --retry 3 --retry-delay 2 \\
+            https://services.gradle.org/distributions/gradle-9.6.0-wrapper.jar \\
+            --output android/gradle/wrapper/gradle-wrapper.jar
+          printf '%s  %s\\n' '497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7' 'android/gradle/wrapper/gradle-wrapper.jar' | sha256sum --check
+          grep -Fx 'distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01' android/gradle/wrapper/gradle-wrapper.properties
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh

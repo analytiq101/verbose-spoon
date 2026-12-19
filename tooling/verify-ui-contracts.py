@@ -146,6 +146,8 @@ check("DNS guard handles websocket requests and remote SOCKS DNS",
       and "NS_ERROR_UNKNOWN_PROXY_HOST" in source
       and "const blocked = isBlockedRequest(details.url, details.tabId)" in source)
 
+check("download proxy callback is explicitly parenthesized in HttpClient cascade",
+      "..findProxy = ((_) => 'DIRECT')" in source)
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",

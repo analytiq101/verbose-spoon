@@ -4925,7 +4925,7 @@ class DownloadManager extends ChangeNotifier {
     _tmpDir ??= await NativeBridge.tempDir();
     final client = HttpClient()
       ..connectionFactory = _pinnedConnectionFactory
-      ..findProxy = (_) => 'DIRECT'
+      ..findProxy = ((_) => 'DIRECT')
       ..connectionTimeout = const Duration(seconds: 20)
       ..idleTimeout = const Duration(seconds: 15)
       ..autoUncompress = false;
@@ -9371,11 +9371,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  shared_preferences: ^2.3.2
+  shared_preferences: 2.5.6
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: 4.0.0
 flutter:
   uses-material-design: true
 GHOSTLEAF_EOF
@@ -12758,11 +12758,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  shared_preferences: ^2.3.2
+  shared_preferences: 2.5.6
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: 4.0.0
 flutter:
   uses-material-design: true
 GHOSTLEAF_EOF
@@ -16146,11 +16146,11 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
-  shared_preferences: ^2.3.2
+  shared_preferences: 2.5.6
 dev_dependencies:
   flutter_test:
     sdk: flutter
-  flutter_lints: ^4.0.0
+  flutter_lints: 4.0.0
 flutter:
   uses-material-design: true
 GHOSTLEAF_EOF
