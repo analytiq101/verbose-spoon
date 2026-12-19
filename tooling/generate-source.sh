@@ -2453,6 +2453,7 @@ cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt <<'GHOSTLEAF_E
 package com.ghostleaf.ghostleaf
 import android.content.Context
 import android.net.Uri
+import org.json.JSONArray
 import org.json.JSONObject
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.ContentBlocking
