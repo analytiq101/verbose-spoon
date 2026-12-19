@@ -243,7 +243,11 @@ jobs:
           configure(7, {
             categories: { advertising: true, analytics: true, social: true, attribution: true },
             allow: ['doubleclick.net'],
-            block: ['example.org']
+            block: ['example.org'],
+            customRules: [
+              { host: 'manual.example', enabled: true },
+              { host: 'disabled.example', enabled: false }
+            ]
           });
           configure(9, {
             categories: { advertising: false, analytics: true, social: true, attribution: true },
@@ -256,6 +260,9 @@ jobs:
           assert.equal(blocked('https://example.org/page', 7), true, 'block exception forces blocking');
           assert.equal(blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
           assert.equal(blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
+          assert.equal(blocked('https://manual.example/path', 7), true, 'enabled custom-list rule blocks');
+          assert.equal(blocked('https://sub.manual.example/path', 7), true, 'custom-list rule covers subdomains');
+          assert.equal(blocked('https://disabled.example/path', 7), false, 'disabled custom-list rule does not block');
           assert.equal(blocked('https://googlesyndication.com/ad.js', 9), false, 'disabled advertising category is not blocked');
           assert.equal(blocked('https://googlesyndication.com/ad.js', 8), true, 'another tab retains its independent default policy');
           assert.equal(blocked('http://127.0.0.1/', 7), true, 'local-network protection cannot be bypassed by allow');
