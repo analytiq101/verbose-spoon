@@ -168,3 +168,34 @@ Next work:
 1. Add focused Flutter widget tests for browser UI flows that can be tested without mocking the GeckoView platform surface.
 2. Review a secure GhostLeaf-owned threat-update design (signature verification, rollback protection, expiry, atomic install and fail-closed behavior) before implementation; do not use third-party filter lists.
 3. Keep the branch and working source isolated from LeafShield/main until an explicit, tested reconciliation plan exists.
+
+## 2026-12-19 — Automatic Probe → Rules integration (first implementation)
+
+- Repository: `analytiq101/verbose-spoon`
+- Branch: `ghostleaf/automatic-probe-rules-integration`
+- Base: known-good `ghostleaf-build52-side-by-side-test` at `e0376e2e2cfd486b98ebe23b3002396a62360a1b`
+- Commits:
+  - `3bf5e7f` — automatic third-party request observation, native learning bridge, confidence-based rule storage/enforcement, and Settings controls.
+  - `836bd26` — include the isolated integration branch in the GhostLeaf build workflow.
+- Files changed:
+  - `tooling/generate-source.sh`
+  - `.github/workflows/build.yml`
+- Design:
+  - Observe only third-party script, XHR, beacon and ping requests from normal tabs; never store page paths, query strings, cookies or headers.
+  - Ignore same-site requests, private/local/IP hosts, protected government/education/banking domains, and common CDN/platform infrastructure.
+  - Candidate evidence is separated by identity. Temporary identities are not persisted.
+  - Automatic activation requires repeated cross-site evidence: at least five distinct sites including beacon/ping, or at least eight sites plus a tracking-like hostname and script/XHR evidence.
+  - Learned rules are added to the existing identity-specific filter configuration. Existing allow exceptions take precedence, providing a one-tap false-positive escape.
+  - Learning is enabled by default and can be paused in Settings.
+- Verification:
+  - Branch created from the known-good Build 70 commit; baseline branch was not changed.
+  - GhostLeaf CI run `50439945083` was automatically queued after the integration commit. Build result and APK testing are pending.
+  - No claim of runtime verification yet. The classifier thresholds and false-positive behavior require device testing.
+- Known limitations / next checks:
+  - Verify WebExtension background-to-content messaging on GeckoView Android.
+  - Verify native port delivery, identity isolation, persistence after app restart, allow-exception precedence and live-tab refresh.
+  - Exercise a synthetic multi-origin test fixture before relying on automatically learned rules.
+  - Public-suffix handling is deliberately conservative but uses a small built-in compound-suffix set rather than a complete PSL; review before expanding deployment.
+  - Settings shows learned rules and an Allow action; an allow exception overrides the learned rule.
+- Verified checkpoint: source changes committed to isolated branch; build queued, not yet passed.
+- Next task: inspect CI logs, fix compile/static issues, then test runtime discovery and blocking without touching the known-good branch.
