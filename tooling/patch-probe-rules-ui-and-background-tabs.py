@@ -150,11 +150,13 @@ class _ProbeStagePanelState extends State<ProbeStagePanel> {
                         final row = rows[index];
                         final host = (row['host'] ?? '').toString();
                         final typeText = row['types'] is List ? (row['types'] as List).join(', ') : '';
+                        final qualified = row['active'] == true;
+                        final evidence = (row['originCount'] ?? 0).toString() + ' distinct site(s) · ' + typeText;
                         return ListTile(
                           dense: true,
-                          leading: const Icon(Icons.radar),
+                          leading: Icon(qualified ? Icons.verified : Icons.radar, color: qualified ? kGreen : Colors.white54),
                           title: Text(host, maxLines: 1, overflow: TextOverflow.ellipsis),
-                          subtitle: Text((row['originCount'] ?? 0).toString() + ' distinct site(s) · ' + typeText),
+                          subtitle: Text(evidence + (qualified ? ' · High-confidence candidate' : ' · Observed only — review before blocking')),
                           trailing: known.contains(host)
                               ? const Text('In Rules')
                               : IconButton(
