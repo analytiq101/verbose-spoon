@@ -94,6 +94,19 @@ jobs:
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh
+      - name: Prepare pinned uBlock Origin for GeckoView
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl --fail --location --retry 3 --retry-delay 2 \
+            https://github.com/gorhill/uBlock/releases/download/1.77.4/uBlock0_1.77.4.firefox.signed.xpi \
+            --output /tmp/uBlock0_1.77.4.firefox.signed.xpi
+          echo "5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a  /tmp/uBlock0_1.77.4.firefox.signed.xpi" | sha256sum --check
+          python3 tooling/prepare-ublock-origin.py /tmp/uBlock0_1.77.4.firefox.signed.xpi
+          curl --fail --location --retry 3 \
+            https://raw.githubusercontent.com/gorhill/uBlock/1.77.4/LICENSE.txt \
+            --output android/app/src/main/assets/ublock/LICENSE.txt
+          test -s android/app/src/main/assets/ublock/LICENSE.txt
       - name: Patch generated settings-store compatibility issues
         run: python3 tooling/patch-generated-settings.py
       - name: Apply Probe and Rules stage integration
