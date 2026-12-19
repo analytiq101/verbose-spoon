@@ -125,8 +125,8 @@ check("download cancellation is identity-scoped and closes active streams",
 
 # Download, staging-file, and DNS lifecycle hardening contracts.
 check("direct download sockets pin the checked DNS address",
-      "client.connectionFactory = _pinnedConnectionFactory" in source
-      and "client.findProxy = (_) => 'DIRECT'" in source
+      "..connectionFactory = _pinnedConnectionFactory" in source
+      and "..findProxy = ((_) => 'DIRECT')" in source
       and "addresses.any((address) => SecurityShield.isPrivateOrLocalHost(address.address))" in source
       and "Socket.startConnect(addresses.first, port)" in source
       and "SecureSocket.secure(raw, host: uri.host)" in source)

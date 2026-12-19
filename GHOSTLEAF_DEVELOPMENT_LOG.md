@@ -300,3 +300,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Build #134 run 50511612209 — failed in Prepare pinned uBlock Origin before source analysis. The previous workflow cleanup removed the leading curl command from the uBO XPI download line; the following URL was interpreted as a shell command (exit 127).
 - Restored the explicit curl invocation. Gradle distribution checksum insertion and verification had already passed in this run.
 - No APK was produced; Build #135 is the next valid verification attempt.
+
+
+## 2026-12-19 — Build #135 source-contract mismatch
+
+- Build #135 run 50511803170 — failed at Verify GhostLeaf UI integration contracts after generated request-filter runtime tests and Dart analysis passed.
+- Only failing check: direct download sockets pin the checked DNS address. The source contract expected client.connectionFactory/client.findProxy assignments, while the implementation correctly uses HttpClient cascade sections.
+- Corrected the contract to inspect the actual cascade expressions. No application code change required; Build #136 is the next verification attempt.

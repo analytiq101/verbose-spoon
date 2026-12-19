@@ -112,3 +112,8 @@ The official Gradle release-checksums page publishes a wrapper JAR checksum, but
 ## Build #134 workflow regression
 
 The Gradle-wrapper cleanup accidentally removed the leading curl command from the uBlock Origin download step while filtering the obsolete wrapper-JAR download lines. The checksum and Gradle distribution pin were intact. Restored the uBlock download command; no application source changes are needed for this workflow-only failure.
+
+
+## Build #135 source-contract correction
+
+Build #135 passed source generation, DNS runtime tests and Dart analysis, but the added socket-pinning source contract searched for assignment syntax that did not match the actual Dart cascade syntax. The implementation uses cascade sections (..connectionFactory and ..findProxy); the contract now checks those exact expressions. This is a test expectation correction, not an application-code change.
