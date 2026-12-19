@@ -104,6 +104,8 @@ jobs:
           grep -q "probeCandidates" android/app/src/main/kotlin/com/ghostleaf/ghostleaf/MainActivity.kt
           grep -q 'ProbeStagePanel' lib/ui/screens.dart
           echo "Probe evidence API and Rules UI integration verified."
+      - name: Polish Probe and Rules managers and background tabs
+        run: python3 tooling/patch-probe-rules-ui-and-background-tabs.py
       - name: Make a side-by-side test package without replacing installed GhostLeaf
         shell: bash
         run: |
