@@ -108,6 +108,8 @@ jobs:
         run: python3 tooling/patch-probe-rules-ui-and-background-tabs.py
       - name: Add privacy-safe request-pattern evidence to Probe
         run: python3 tooling/patch-probe-request-evidence.py
+      - name: Keep background Gecko media sessions active on tab switches
+        run: python3 tooling/patch-background-media-tab-switch.py
       - name: Remove obsolete learned-host helper
         run: python3 tooling/fix-unused-learned-host-helper.py
       - name: Make a side-by-side test package without replacing installed GhostLeaf
