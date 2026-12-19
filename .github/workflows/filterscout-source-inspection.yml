@@ -1,0 +1,35 @@
+name: FilterScout Source Inspection
+on:
+  push:
+    branches:
+      - filterscout/update-batch-dec19
+    paths:
+      - .github/workflows/filterscout-source-inspection.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: write
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and inventory source
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s FilterScout-Android-Source.zip
+          mkdir -p /tmp/filterscout-source
+          unzip -q FilterScout-Android-Source.zip -d /tmp/filterscout-source
+          echo "=== SOURCE FILE INVENTORY ==="
+          find /tmp/filterscout-source -type f -printf '%P (%s bytes)\n' | sort
+          echo "=== PROJECT CONFIGURATION ==="
+          find /tmp/filterscout-source -type f \( -name 'build.gradle' -o -name 'build.gradle.kts' -o -name 'settings.gradle' -o -name 'settings.gradle.kts' -o -name 'AndroidManifest.xml' \) -print
+          cd /tmp/filterscout-source
+          zip -qr "$GITHUB_WORKSPACE/FilterScout-Extracted-Source.zip" .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FilterScout-Extracted-Source
+          path: FilterScout-Extracted-Source.zip
+          if-no-files-found: error
+          retention-days: 2
