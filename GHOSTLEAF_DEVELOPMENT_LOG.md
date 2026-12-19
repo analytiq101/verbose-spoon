@@ -325,3 +325,16 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Exact errors: _Mutex has no synchronized() method at the new cancellation/cleanup call sites.
 - Correction: use the existing _Mutex.run() API consistently in the download cancellation path and source contract.
 - No APK was produced; Build #138 is the next verification attempt.
+
+
+## 2026-12-19 — Build #138 green checkpoint
+
+- Branch: ghostleaf/security-hardening-audit
+- Commit: 672c515993bc2f941794fadfbf8cce3b792809ee
+- Run: 50513367042 — completed success, including build and sign-release jobs.
+- Tests: generated DNS runtime tests; Flutter analyze; UI/source contracts; Dart tests; native Kotlin security-policy tests all passed.
+- Build: split-ABI release APKs compiled; apksigner signing and checksum generation passed.
+- Artifact: GhostLeaf-Test-138, ID 17319973270, archive SHA-256 b72059649d69e3c0a4c0fa8d510fcf52498fc524dfe96e42fa4c8297ece47450, expires 2027-01-18.
+- Artifact location: https://github.com/analytiq101/verbose-spoon/actions/runs/50513367042
+- Verified checkpoint: Build #138 green.
+- Next task: Build #139 verifies cancellation retry-stop and Tor DNS error-name handling, then perform target-device testing.

@@ -160,6 +160,17 @@ check("identity teardown cancels active downloads and removes partial plaintext"
       and "await _discard(t);" in source
       and "if (t._stop)" in source
       and "downloads.dropIdentity(lockedId)" in source)
+check("download cancellation stops stream writes and retry attempts",
+      source.count("if (t._halt || t._stop) return;") >= 3
+      and "unawaited(cancel(t))" in source
+      and "await t._io.run(() async {" in source)
+check("session cancellation preserves completed state and releases token ownership",
+      "if (t.state != DownloadState.finishing && t.state != DownloadState.done)" in source
+      and "_tokenOwner.remove(t)" in source)
+check("Tor remote DNS marker is detected from message, name and code",
+      "error && error.message" in source
+      and "error && error.name" in source
+      and "error && error.code" in source)
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",

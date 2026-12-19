@@ -135,3 +135,22 @@ Build #135 passed source generation, DNS runtime tests and Dart analysis, but th
 ## GL-SEC-012 implementation correction
 
 The task I/O guard is the project's custom _Mutex with a run() method, not a synchronized() method. The cancellation implementation and source contract now use the existing run() API; the previous Build #137 analyzer failure was a compile-time API mismatch, not a change to the cancellation design.
+
+
+## GL-SEC-012 follow-up — cancellation retry race
+
+- Review found that the standard download retry loop and stream pump checked the pause/halt flag but not the separate cancellation stop flag. A closed connection could therefore enter a retry delay and attempt another range request after identity cancellation.
+- Remediation: both retry-loop checks and the stream write loop now stop on either pause/halt or cancellation. Session cancellation also preserves a concurrently completed/finishing download state, and the session-token ownership map is cleared after cancellation.
+- Verification: pending Build #139; device cancellation tests remain required.
+
+## GL-SEC-006 follow-up — Tor DNS error classification
+
+- The remote-SOCKS-DNS exception check now examines the error message, name, and code instead of selecting only the first available field. Added a runtime test where NS_ERROR_UNKNOWN_PROXY_HOST appears only in the error name.
+- Verification: pending Build #139. Real GeckoView Tor-mode behavior remains a device-test requirement.
+
+## Verified Build #138
+
+- Build #138 passed the Gradle distribution checksum path, source generation, uBO packaging/registration, request-filter runtime tests, Flutter analysis, UI contracts, Dart tests, native Kotlin security-policy tests, split-ABI release APK build, signing, checksum generation and artifact upload.
+- Signed artifact GhostLeaf-Test-138: archive SHA-256 b72059649d69e3c0a4c0fa8d510fcf52498fc524dfe96e42fa4c8297ece47450; artifact ID 17319973270; expires 2027-01-18.
+- The pre-sign APK artifact is not the install candidate; use GhostLeaf-Test-138 from the sign-release job.
+- Automated verification is green, but DNS rebinding, Tor, download cancellation and identity isolation still require device testing.

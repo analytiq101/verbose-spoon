@@ -360,7 +360,12 @@ async function isLocalRequestAsync(rawUrl) {
     try {
       record = await browser.dns.resolve(host);
     } catch (error) {
-      const reason = String(error && (error.message || error.name || error));
+      const reason = String([
+        error && error.message,
+        error && error.name,
+        error && error.code,
+        error
+      ].filter(Boolean).join(' '));
       // Gecko documents this error when DNS is intentionally delegated to a remote SOCKS proxy.
       // Tor mode has SOCKS remote DNS enabled and direct fallback disabled.
       if (reason.indexOf('NS_ERROR_UNKNOWN_PROXY_HOST') !== -1) return false;
@@ -4701,9 +4706,11 @@ class DownloadManager extends ChangeNotifier {
           t.state != DownloadState.canceled &&
           t.state != DownloadState.finishing) {
         await onSessionCancel?.call(t.sessionToken!);
-        t.state = DownloadState.canceled;
-        _changed();
-        _pump();
+        if (t.state != DownloadState.finishing && t.state != DownloadState.done) {
+          t.state = DownloadState.canceled;
+          _changed();
+          _pump();
+        }
       }
       return;
     }
@@ -5054,14 +5061,14 @@ class DownloadManager extends ChangeNotifier {
     var resp = first;
     var attempt = 0;
     while (true) {
-      if (t._halt) return;
+      if (t._halt || t._stop) return;
       try {
         resp ??= await _rangeRequest(t, client, s, cookie);
         await _pipe(t, s, resp, maxBytes);
         return;
       } catch (e) {
         resp = null;
-        if (t._halt) return;
+        if (t._halt || t._stop) return;
         if (e is _Fatal) rethrow;
         attempt++;
         if (attempt > 4) rethrow;
@@ -5071,7 +5078,7 @@ class DownloadManager extends ChangeNotifier {
   }
   Future<void> _pipe(DownloadTask t, _Seg s, HttpClientResponse resp, int maxBytes) async {
     await for (final chunk in resp.timeout(const Duration(seconds: 30))) {
-      if (t._halt) return;
+      if (t._halt || t._stop) return;
       var data = chunk;
       if (s.end >= 0) {
         final remain = s.end - s.pos + 1;
@@ -5568,7 +5575,11 @@ class IdentityController extends ChangeNotifier {
     _sub = GeckoApi.events.listen(_onEvent, onError: (Object _) {});
     downloads.onSessionCancel = (t) async {
       final id = _tokenOwner[t];
-      if (id != null) await _safe(() => GeckoApi.downloadCancel(id, t));
+      try {
+        if (id != null) await _safe(() => GeckoApi.downloadCancel(id, t));
+      } finally {
+        _tokenOwner.remove(t);
+      }
     };
   }
   final AppSettings settings;

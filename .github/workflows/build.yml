@@ -254,6 +254,11 @@ jobs:
                 if (host === 'private-rebind.example') return { addresses: ['127.0.0.1', '93.184.216.34'] };
                 if (host === 'dns-failure.example') throw new Error('DNS lookup failed');
                 if (host === 'dns-proxy.example') throw new Error('NS_ERROR_UNKNOWN_PROXY_HOST');
+                if (host === 'dns-proxy-name.example') {
+                  const error = new Error('Remote DNS is delegated');
+                  error.name = 'NS_ERROR_UNKNOWN_PROXY_HOST';
+                  throw error;
+                }
                 return { addresses: ['93.184.216.34'] };
               }
             },
@@ -284,7 +289,8 @@ jobs:
               ['wss://private-rebind.example/socket', true, 'WebSocket DNS answer containing a private address'],
               ['wss://example.com/socket', false, 'public WebSocket hostname'],
               ['https://dns-failure.example/', true, 'DNS failure is blocked closed'],
-              ['https://dns-proxy.example/', false, 'remote SOCKS DNS does not trigger local DNS resolution'],
+              ['https://dns-proxy.example/', false, 'remote SOCKS DNS error message'],
+              ['https://dns-proxy-name.example/', false, 'remote SOCKS DNS error name'],
               ['http://127.0.0.1/admin', true, 'IPv4 loopback'],
               ['http://10.0.0.8/private', true, 'private IPv4 network'],
               ['http://192.0.2.1/', true, 'reserved documentation IPv4'],
