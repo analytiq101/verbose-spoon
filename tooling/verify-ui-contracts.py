@@ -126,6 +126,11 @@ check("HTTP opt-in requires a warning confirmation and Android cleartext remains
       "Keep HTTPS-only" in source and
       'android:usesCleartextTraffic="false"' in source and
       'cleartextTrafficPermitted="false"' in source)
+check("Enabling Tor or Banking-only mode immediately restores HTTPS-only runtime policy",
+      "setUseTor(bool v) async" in source and
+      "setBankingOnlyMode(bool v) async" in source and
+      "GeckoApi.setHttpMode(allowHttpBrowsing && !v && !bankingOnlyMode)" in source and
+      "GeckoApi.setHttpMode(allowHttpBrowsing && !useTor && !v)" in source)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source

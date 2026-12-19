@@ -1030,7 +1030,8 @@ class Core(private val act: FragmentActivity) {
                     throw NativeError("HTTP_MODE_RESTRICTED", "HTTP cannot be enabled while Tor or Banking-only mode is active")
                 }
                 GeckoHost.peek()?.settings?.allowInsecureConnections =
-                    if (enabled) GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE else GeckoRuntimeSettings.HTTPS_ONLY
+                    if (enabled) org.mozilla.geckoview.GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE
+                    else org.mozilla.geckoview.GeckoRuntimeSettings.HTTPS_ONLY
                 if (!enabled) tabs.enforceHttpsOnly()
                 null
             }
@@ -6713,7 +6714,10 @@ class AppSettings extends ChangeNotifier {
   bool get maximumSecurity => _p.getBool('maximumSecurity') ?? true;
   Future<void> setMaximumSecurity(bool v) => _set('maximumSecurity', v);
   bool get useTor => _p.getBool('useTor') ?? false;
-  Future<void> setUseTor(bool v) => _set('useTor', v);
+  Future<void> setUseTor(bool v) async {
+    await _set('useTor', v);
+    await GeckoApi.setHttpMode(allowHttpBrowsing && !v && !bankingOnlyMode);
+  }
   bool get blockRiskyDownloads => _p.getBool('blockRiskyDownloads') ?? true;
   Future<void> setBlockRiskyDownloads(bool v) => _set('blockRiskyDownloads', v);
   bool get safeBrowsing => _p.getBool('safeBrowsing') ?? true;
@@ -6721,7 +6725,10 @@ class AppSettings extends ChangeNotifier {
   bool get domainLockEnabled => _p.getBool('domainLockEnabled') ?? true;
   Future<void> setDomainLockEnabled(bool v) => _set('domainLockEnabled', v);
   bool get bankingOnlyMode => _p.getBool('bankingOnlyMode') ?? false;
-  Future<void> setBankingOnlyMode(bool v) => _set('bankingOnlyMode', v);
+  Future<void> setBankingOnlyMode(bool v) async {
+    await _set('bankingOnlyMode', v);
+    await GeckoApi.setHttpMode(allowHttpBrowsing && !useTor && !v);
+  }
   bool get appLock => _p.getBool('appLock') ?? true;
   Future<void> setAppLock(bool v) => _set('appLock', v);
   bool get restoreSession => _p.getBool('restoreSession') ?? false;
@@ -9371,6 +9378,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
             subtitle: const Text('Optional unencrypted browsing. Private identities remain HTTPS-only; local/private network addresses stay blocked. Turning this off closes open HTTP tabs. Disabled while Tor or Banking-only mode is active.'),
             value: s.allowHttpBrowsing,
             onChanged: (enabled) async {
+              if (enabled && (s.useTor || s.bankingOnlyMode)) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('HTTP is unavailable while Tor or Banking-only mode is active.')),
+                );
+                return;
+              }
               if (enabled) {
                 final approved = await showDialog<bool>(
                   context: context,

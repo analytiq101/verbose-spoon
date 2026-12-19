@@ -433,3 +433,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Verification pending Build #150 and physical-device tests. Specifically verify a public HTTP site loads only in a normal identity after opt-in; it remains blocked in private identities, Tor and Banking-only modes; local/private IPs and DNS-rebinding targets remain blocked; disabling HTTP blanks open HTTP tabs.
 - Remaining everyday-use gaps: robust background audio when the app itself is backgrounded and Web Share API confirmation. Native page/link share actions already exist.
 - Next: run one grouped CI build; then audit Android background media lifecycle and Web Share API support.
+
+## 2026-12-20 — HTTP mode follow-up hardening
+
+- Follow-up source audit found that turning Tor or Banking-only mode on after enabling HTTP needed to update the already-running GeckoRuntime, not merely block new top-level HTTP navigations.
+- Updated both settings setters to switch the live runtime back to HTTPS-only immediately when either stricter mode is enabled, and restore the saved HTTP preference only when both modes are off.
+- Added an explicit UI guard and message when HTTP is unavailable under Tor or Banking-only mode.
+- Fully qualified GeckoRuntimeSettings in Core to avoid a cross-file import/compile error.
+- This is part of the same HTTP opt-in feature batch; the next CI run will validate the combined implementation.
