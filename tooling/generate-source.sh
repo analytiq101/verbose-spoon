@@ -962,6 +962,7 @@ class Core(private val act: FragmentActivity) {
             "forward" -> Reply.ui(r) { tabs.forward(id, c.s("tabId")); null }
             "reload" -> Reply.ui(r) { tabs.reload(id, c.s("tabId")); null }
             "stop" -> Reply.ui(r) { tabs.stop(id, c.s("tabId")); null }
+            "exitFullScreen" -> Reply.ui(r) { tabs.exitFullScreen(id, c.s("tabId")); null }
             "pin" -> Reply.ui(r) { tabs.pin(id, c.s("tabId"), c.b("pinned", true)); null }
             "hide" -> Reply.ui(r) { tabs.deactivateIdentity(id); null }
             else -> r.notImplemented()
@@ -2440,6 +2441,28 @@ class MainActivity : FlutterFragmentActivity() {
     fun launchWebFilePicker(intent: Intent) {
         startActivityForResult(intent, REQ_WEB_FILE)
     }
+    fun setBrowserFullscreen(enabled: Boolean) {
+        if (android.os.Build.VERSION.SDK_INT >= 30) {
+            val bars = android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars()
+            val controller = window.insetsController ?: return
+            if (enabled) {
+                controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                controller.hide(bars)
+            } else {
+                controller.show(bars)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            window.decorView.systemUiVisibility = if (enabled) (
+                android.view.View.SYSTEM_UI_FLAG_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION or
+                android.view.View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            ) else android.view.View.SYSTEM_UI_FLAG_VISIBLE
+        }
+    }
     private fun tempDir(): File = File(cacheDir, "gl_dl").apply { mkdirs() }
     /** Runs [block] off the UI thread and reports back on it. */
     private fun async(result: MethodChannel.Result, block: () -> Any?) {
@@ -2994,6 +3017,9 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         return tabsOf(identityId).map { toMap(it) }
     }
     fun selectedId(identityId: String): String? = selected[identityId]
+    fun exitFullScreen(identityId: String, tabId: String) {
+        owned(identityId, tabId).session?.exitFullScreen()
+    }
     private val multiLabelSuffixes = setOf(
         "co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.nz", "co.in", "net.in",
         "org.in", "gov.in", "ac.in", "co.jp", "co.kr", "co.za", "com.br", "com.cn", "com.mx", "com.tr",
@@ -3382,6 +3408,12 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 element: GeckoSession.ContentDelegate.ContextElement,
             ) {
                 showWebContextMenu(tab.identityId, tab.id, element)
+            }
+            override fun onFullScreen(session: GeckoSession, fullScreen: Boolean) {
+                (activity as? MainActivity)?.setBrowserFullscreen(fullScreen)
+                EventHub.emit("fullScreen", mapOf(
+                    "identityId" to tab.identityId, "tabId" to tab.id, "active" to fullScreen,
+                ))
             }
             override fun onTitleChange(session: GeckoSession, title: String?) {
                 tab.title = title ?: ""
@@ -5766,6 +5798,7 @@ class GeckoApi {
   static Future<void> forward(String identityId, String tabId) => _call(_tabs, 'forward', {'identityId': identityId, 'tabId': tabId});
   static Future<void> reload(String identityId, String tabId) => _call(_tabs, 'reload', {'identityId': identityId, 'tabId': tabId});
   static Future<void> stop(String identityId, String tabId) => _call(_tabs, 'stop', {'identityId': identityId, 'tabId': tabId});
+  static Future<void> exitFullScreen(String identityId, String tabId) => _call(_tabs, 'exitFullScreen', {'identityId': identityId, 'tabId': tabId});
   static Future<void> pinTab(String identityId, String tabId, bool pinned) =>
       _call(_tabs, 'pin', {'identityId': identityId, 'tabId': tabId, 'pinned': pinned});
   static Future<void> hideIdentity(String identityId) => _call(_tabs, 'hide', {'identityId': identityId});
@@ -5855,6 +5888,7 @@ class IdentityController extends ChangeNotifier {
   String? homeTabId;
   bool ready = false;
   String? fatal;
+  bool fullScreen = false;
   bool biometric = false;
   bool credential = false;
   final ValueNotifier<Map<Object?, Object?>?> downloadOffer = ValueNotifier<Map<Object?, Object?>?>(null);
@@ -6074,6 +6108,12 @@ class IdentityController extends ChangeNotifier {
           if (!tabs.any((t) => t.id == selectedTabId)) selectedTabId = tabs.isEmpty ? null : tabs.first.id;
           notifyListeners();
         }
+        break;
+      case 'fullScreen':
+        if ((e['identityId'] ?? '').toString() != activeId ||
+            (e['tabId'] ?? '').toString() != selectedTabId) return;
+        fullScreen = e['active'] == true;
+        notifyListeners();
         break;
       case 'blocked':
         stats.bump(blocked: 1);
@@ -7516,6 +7556,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           canPop: false,
           onPopInvokedWithResult: (didPop, _) {
             if (didPop) return;
+            if (_c.fullScreen && a != null && t != null) {
+              unawaited(GeckoApi.exitFullScreen(a.id, t.id));
+              return;
+            }
             final homeUrl = SecurityShield.homeFor(_s.searchEngine, searxBase: _s.searxBase);
             // The Home screen is a browser UI state, not a navigation entry in Gecko history.
             // Pressing Back from Home must exit even when the selected tab still holds a prior page.
@@ -7532,9 +7576,11 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
           child: Scaffold(
             resizeToAvoidBottomInset: true,
             body: SafeArea(
+              top: !_c.fullScreen,
+              bottom: !_c.fullScreen,
               child: Column(children: [
-                _topBar(a, t),
-                if (_c.securityWarning.value != null)
+                if (!_c.fullScreen) _topBar(a, t),
+                if (!_c.fullScreen && _c.securityWarning.value != null)
                   Container(
                     width: double.infinity,
                     color: const Color(0xFF7F1D1D),
@@ -7546,7 +7592,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       IconButton(tooltip: 'Dismiss warning', visualDensity: VisualDensity.compact, onPressed: () => _c.securityWarning.value = null, icon: const Icon(Icons.close, color: Colors.white70, size: 18)),
                     ]),
                   ),
-                if (_s.bankingOnlyMode)
+                if (!_c.fullScreen && _s.bankingOnlyMode)
                   Container(
                     width: double.infinity,
                     color: const Color(0xFF064E3B),
@@ -7557,8 +7603,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                       Expanded(child: Text('BANKING-ONLY MODE ACTIVE · Only approved financial sites can open', style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w700))),
                     ]),
                   ),
-                if (t != null && t.loading) LinearProgressIndicator(value: t.progress > 0 ? t.progress / 100 : null, minHeight: 2, color: kGreen),
-                if (verdict.suspicious)
+                if (!_c.fullScreen && t != null && t.loading) LinearProgressIndicator(value: t.progress > 0 ? t.progress / 100 : null, minHeight: 2, color: kGreen),
+                if (!_c.fullScreen && verdict.suspicious)
                   Container(
                     width: double.infinity,
                     color: const Color(0xFF451A03),
@@ -7571,7 +7617,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
                     ]),
                   ),
                 Expanded(child: _body(a, t)),
-                _bottomBar(a, t),
+                if (!_c.fullScreen) _bottomBar(a, t),
               ]),
             ),
           ),

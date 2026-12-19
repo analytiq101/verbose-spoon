@@ -390,3 +390,14 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Exact compiler error: unsupported escape sequences in the generated `Tabs.kt` email-address control-character check (`'\\r'` and `'\\n'` were emitted with an extra backslash).
 - Corrected the validation to reject CR/LF and other control characters using numeric character codes, avoiding nested shell/Kotlin escape ambiguity. No external-scheme allowlist or URI validation was weakened.
 - Next: run the grouped build again; verify native Kotlin tests and release APK compilation before continuing.
+
+## 2026-12-20 — Build #146 green; webpage fullscreen integration
+
+- Build #146 run `50553609112` — build job and release-signing job both completed successfully after the Build #145 Kotlin escape correction. File picker and external handoff source contracts, Flutter analysis, Dart tests, native Kotlin tests, APK compilation, signing and checksums passed. The optional `engine-check` job was skipped.
+- Verified starting commit: `f08917ed2c72ec3d2f588fd13b571053a3e04074`.
+- Added GeckoSession ContentDelegate fullscreen handling. Android status/navigation bars enter immersive mode with transient swipe reveal; Flutter hides its browser top bar, warning banners, progress bar and bottom navigation while page fullscreen is active.
+- Added a Back action that asks Gecko to exit page fullscreen before normal browser Back/Exit behaviour. Fullscreen state is scoped to the active identity and selected tab.
+- Added static contracts for the native callback, system bars, Flutter chrome visibility and Back exit route.
+- Not yet verified on a physical device. Test YouTube/video fullscreen entry/exit, orientation, swipe-to-reveal system bars, Back handling and returning to browser controls.
+- Remaining everyday-use gaps: PiP, robust background audio when the app itself is backgrounded, optional HTTP mode, and Web Share API confirmation. Native page/link share actions already exist.
+- Next: run one grouped build, then implement GeckoView PiP with a separate protected Activity and keep-active lifecycle; follow with device tests.

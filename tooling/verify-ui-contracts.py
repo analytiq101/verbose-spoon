@@ -80,6 +80,17 @@ check("UPI and common external links require a user gesture and strict scheme va
       "uri.getQueryParameter(\"pa\")" in source and
       "Intent.ACTION_DIAL" in source and "Intent.ACTION_SENDTO" in source and
       "Intent.parseUri" not in source and "ACTION_CALL" not in source)
+check("Gecko fullscreen callback controls Android system bars and reports the active tab",
+      "override fun onFullScreen(session: GeckoSession, fullScreen: Boolean)" in source and
+      "setBrowserFullscreen(fullScreen)" in source and
+      'EventHub.emit("fullScreen"' in source and
+      "WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE" in source)
+check("Flutter hides browser chrome in fullscreen and Back exits page fullscreen first",
+      "bool fullScreen = false;" in source and
+      "if (!_c.fullScreen) _topBar(a, t)" in source and
+      "if (!_c.fullScreen) _bottomBar(a, t)" in source and
+      "GeckoApi.exitFullScreen(a.id, t.id)" in source and
+      '"exitFullScreen" -> Reply.ui' in source)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source
