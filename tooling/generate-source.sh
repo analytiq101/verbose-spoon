@@ -232,7 +232,7 @@ cat > android/app/src/main/assets/ghostleaf/manifest.json <<'GHOSTLEAF_EOF'
   "version": "2.0",
   "description": "Built-in privacy and page tools. No third-party add-ons or remote code.",
   "browser_specific_settings": { "gecko": { "id": "ghostleaf@ghostleaf.app" } },
-  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons", "webRequest", "webRequestBlocking", "<all_urls>"],
+  "permissions": ["nativeMessaging", "nativeMessagingFromContent", "geckoViewAddons", "webRequest", "webRequestBlocking", "dns", "<all_urls>"],
   "background": {"scripts": ["blocked_hosts.js", "background.js"]},
   "content_scripts": [
     {
@@ -346,6 +346,27 @@ function parseIpv6(host) {
 function ipv4FromGroups(groups) {
   return [groups[6] >>> 8, groups[6] & 255, groups[7] >>> 8, groups[7] & 255];
 }
+async function isLocalRequestAsync(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (isLocalRequest(rawUrl)) return true;
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
+    const host = u.hostname.toLowerCase().replace(/^\\[|\\]$/g, '').replace(/\\.$/, '');
+    if (!host || host.indexOf(':') !== -1 || parseIpv4(host)) return isLocalRequest(rawUrl);
+    if (!normalizeHost(host)) return true;
+    if (!browser.dns || typeof browser.dns.resolve !== 'function') return true;
+    const record = await browser.dns.resolve(host);
+    if (!record || !Array.isArray(record.addresses) || record.addresses.length === 0) return true;
+    return record.addresses.some((address) => {
+      const value = String(address || '').trim();
+      if (!value) return true;
+      const addressUrl = value.indexOf(':') !== -1 ? 'https://[' + value + ']/' : 'https://' + value + '/';
+      return isLocalRequest(addressUrl);
+    });
+  } catch (_) {
+    return true;
+  }
+}
 function isLocalRequest(rawUrl) {
   try {
     const h = new URL(rawUrl).hostname.toLowerCase().replace(/\.$/, '');
@@ -408,8 +429,8 @@ function observeThirdParty(details) {
   } catch (_) { /* the page bridge may not be ready yet */ }
 }
 browser.webRequest.onBeforeRequest.addListener(
-  (details) => {
-    if (isLocalRequest(details.url)) return { cancel: true };
+  async (details) => {
+    if (await isLocalRequestAsync(details.url)) return { cancel: true };
     const blocked = isBlockedRequest(details.url, details.tabId);
     if (!blocked) observeThirdParty(details);
     return blocked ? { cancel: true } : {};
@@ -484,11 +505,11 @@ class GeckoDownloads(private val ctx: Context) {
         h?.entries?.firstOrNull { it.key.equals(name, true) }?.value
     private fun fileName(r: WebResponse): String {
         val cd = header(r.headers, "content-disposition") ?: ""
-        val star = Regex("filename\\\\*\\\\s*=\\\\s*[^']*''([^;]+)", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
-        val plain = Regex("filename\\\\s*=\\\\s*\\\\"?([^\\\\";]+)\\\\"?", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
+        val star = Regex("""filename\*\s*=\s*[^']*''([^;]+)""", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
+        val plain = Regex("""filename\s*=\s*"?([^";]+)"?""", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
         var n = try { star?.let { java.net.URLDecoder.decode(it, "UTF-8") } } catch (e: Exception) { null } ?: plain
         if (n.isNullOrBlank()) n = r.uri.substringBefore('?').substringBefore('#').substringAfterLast('/')
-        n = n.replace(Regex("[\\\\\\\\/:*?\\\\"<>|\\\\p{Cntrl}]"), "_").trim().trim('.')
+        n = n.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim().trim('.')
         return if (n.isEmpty()) "download" else n.take(120)
     }
     fun offer(identityId: String, tabId: String, r: WebResponse) {
@@ -513,13 +534,13 @@ class GeckoDownloads(private val ctx: Context) {
             try { o.response.body?.close() } catch (e: Exception) { }
             throw NativeError("OWNERSHIP", "This download belongs to another identity")
         }
-        if (maxBytes <= 0L) {
+        if (maxBytes < 0L) {
             try { o.response.body?.close() } catch (e: Exception) { }
-            throw NativeError("LIMIT", "A positive download size limit is required")
+            throw NativeError("LIMIT", "Download size limit cannot be negative")
         }
         val name = fileName(o.response)
         val total = header(o.response.headers, "content-length")?.toLongOrNull() ?: -1L
-        if (total > maxBytes) {
+        if (maxBytes > 0L && total > maxBytes) {
             try { o.response.body?.close() } catch (e: Exception) { }
             throw NativeError("LIMIT", "Download exceeds the configured size limit")
         }
@@ -557,7 +578,7 @@ class GeckoDownloads(private val ctx: Context) {
                             val n = ins.read(buf)
                             if (n < 0) break
                             if (n == 0) continue
-                            if (done > maxBytes - n) throw java.io.IOException("download exceeded the configured size limit")
+                            if (maxBytes > 0L && done > maxBytes - n) throw java.io.IOException("download exceeded the configured size limit")
                             os.write(buf, 0, n)
                             done += n
                             if (done / (8L * 1024L * 1024L) != (done - n) / (8L * 1024L * 1024L) && dir.usableSpace < 256L * 1024L * 1024L) {

@@ -107,10 +107,16 @@ check("vault index and blobs preserve originals when replacement fails",
 check("vault delete stages encrypted data before committing index removal",
       "Could not stage vault entry for deletion" in source
       and "Vault index update failed and the encrypted entry could not be restored" in source)
-check("downloads enforce positive size caps before and during streaming",
-      "A positive download size limit is required" in source
-      and "if (total > maxBytes)" in source
-      and "if (done > maxBytes - n)" in source)
+check("downloads enforce configured size caps and preserve the unlimited setting",
+      "Download size limit cannot be negative" in source
+      and "if (maxBytes > 0L && total > maxBytes)" in source
+      and "if (maxBytes > 0L && done > maxBytes - n)" in source)
+check("private-network checks resolve DNS names asynchronously before allowing requests",
+      '"dns", "<all_urls>"' in source
+      and "async function isLocalRequestAsync(rawUrl)" in source
+      and "await browser.dns.resolve(host)" in source
+      and "async (details) =>" in source
+      and "if (!record || !Array.isArray(record.addresses) || record.addresses.length === 0) return true" in source)
 check("download cancellation is identity-scoped and closes active streams",
       "fun cancel(identityId: String, token: String)" in source
       and "downloads.cancel(id, c.s(\"token\"))" in source

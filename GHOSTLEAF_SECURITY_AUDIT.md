@@ -60,4 +60,9 @@ A static source check or successful APK build is not proof of runtime security. 
 ## 2026-12-19 — DNS/private-network review
 
 - Finding GL-SEC-006 (high, open): native isPrivateHost and the WebExtension isLocalRequest reject local suffixes and literal private IP representations, but ordinary DNS hostnames return as non-local without resolving their A/AAAA records. A hostname that resolves to a private/local address can therefore pass these checks. DNS rebinding also creates a time-of-check/time-of-use gap if a separate preflight lookup is added.
-- Status: not fixed. Do not claim private-network protection covers DNS hostnames. A safe remediation needs enforcement at the actual connection/resolution boundary, including subresource requests; a simple InetAddress.getAllByName precheck alone is not sufficient. Investigate GeckoView-supported network interception or a controlled resolver/proxy before implementation.
+- Mitigation now implemented in the audit branch: the built-in GeckoView WebExtension requests the Firefox dns permission and asynchronously resolves each HTTP(S) hostname through browser.dns.resolve before allowing the request. Any private/local address in the A/AAAA answer, empty answer, lookup failure, or unavailable DNS API is blocked. The listener returns a Promise through webRequestBlocking, covering top-level and subresource HTTP requests. This must pass the generated runtime tests and be verified on the target GeckoView build. Residual limitation: a DNS lookup check is not a formal connection pin; verify resolver cache reuse and rebinding behavior on-device before closing the finding.
+
+
+## GL-SEC-006 mitigation test status
+
+The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking request handling. It checks all returned addresses and fails closed for DNS failures or missing API support. The generated runtime test mocks a mixed public/private answer and a DNS failure to verify blocking. This is a mitigation, not yet a proof against DNS rebinding; the Gecko resolver's answer must be confirmed to be the one used by the ensuing connection.

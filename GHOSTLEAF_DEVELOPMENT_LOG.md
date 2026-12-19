@@ -238,3 +238,12 @@ Next work:
 - Finding GL-SEC-006: ordinary DNS hostnames are not resolved by current private-address checks; only local suffixes and literal IP forms are blocked. This is an open high-severity issue; simple preflight DNS lookup is not sufficient against rebinding or subresource races.
 - Verified checkpoint: Build #126 green. The identity key cache hardening compiles and passes automated tests; real-device lock/unlock and crash recovery remain unverified.
 - Next task: commit the vault/download remediation and source contracts as one change, run one grouped CI build, then investigate GeckoView-supported DNS/private-network enforcement. Do not merge this audit branch into the working baseline yet.
+
+
+## 2026-12-19 — DNS resolution guard and download compatibility correction
+
+- Added the Gecko WebExtensions dns permission and an asynchronous webRequest blocking guard. It resolves each HTTP(S) hostname using Gecko's own browser.dns.resolve API and rejects empty/error results or any returned local/private address. This covers main-frame and subresource HTTP requests at the extension layer.
+- Expanded the generated request-filter runtime test with a mixed public/private DNS answer and DNS failure case. The test now awaits the Promise returned by the blocking listener.
+- Preserved the existing download setting semantics: maxDownloadMiB = 0 means no fixed per-file cap. A positive configured value is enforced against Content-Length and before writing each stream chunk; negative values are rejected.
+- Corrected the download filename regular expressions using Kotlin raw-string regexes to avoid over-escaping.
+- Verification pending the grouped CI build and target-device confirmation. DNS cache/rebinding behavior remains open until device validation.

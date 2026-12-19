@@ -239,6 +239,13 @@ jobs:
           const browser = {
             runtime: { onMessage: { addListener(handler) { messageHandler = handler; } } },
             tabs: { onRemoved: { addListener(handler) { removedListeners.push(handler); } } },
+            dns: {
+              async resolve(host) {
+                if (host === 'private-rebind.example') return { addresses: ['127.0.0.1', '93.184.216.34'] };
+                if (host === 'dns-failure.example') throw new Error('DNS lookup failed');
+                return { addresses: ['93.184.216.34'] };
+              }
+            },
             webRequest: {
               onBeforeRequest: {
                 addListener(handler) { requestHandler = handler; }
@@ -250,52 +257,57 @@ jobs:
             '\n' +
             fs.readFileSync('android/app/src/main/assets/ghostleaf/background.js', 'utf8');
           vm.runInNewContext(source, { browser, URL, Set, Map, Object, String, Number, Math, Array, RegExp, Promise });
-          assert.equal(typeof requestHandler, 'function', 'request filter listener must register');
-          const blocked = (url, tabId = 1) => requestHandler({ url, tabId }).cancel === true;
-          const configure = (tabId, config) => messageHandler({ cmd: 'ghostleaf-tab-config', config }, { tab: { id: tabId } });
-          const cases = [
-            ['https://doubleclick.net/ads.js', true, 'exact tracker host'],
-            ['https://sub.doubleclick.net/ads.js', true, 'tracker subdomain'],
-            ['https://DOUBLECLICK.NET./ads.js', true, 'case and trailing-dot normalization'],
-            ['https://notdoubleclick.net/ads.js', false, 'suffix-boundary protection'],
-            ['https://doubleclick.net.evil.example/ads.js', false, 'lookalike suffix must not match'],
-            ['https://example.com/page', false, 'ordinary public site'],
-            ['http://127.0.0.1/admin', true, 'IPv4 loopback'],
-            ['http://10.0.0.8/private', true, 'private IPv4 network'],
-            ['http://8.8.8.8/', false, 'public IPv4 address']
-          ];
-          for (const [url, expected, label] of cases) {
-            assert.equal(blocked(url), expected, label + ': ' + url);
+          async function run() {
+            assert.equal(typeof requestHandler, 'function', 'request filter listener must register');
+            const blocked = async (url, tabId = 1) => (await requestHandler({ url, tabId })).cancel === true;
+            const configure = (tabId, config) => messageHandler({ cmd: 'ghostleaf-tab-config', config }, { tab: { id: tabId } });
+            const cases = [
+              ['https://doubleclick.net/ads.js', true, 'exact tracker host'],
+              ['https://sub.doubleclick.net/ads.js', true, 'tracker subdomain'],
+              ['https://DOUBLECLICK.NET./ads.js', true, 'case and trailing-dot normalization'],
+              ['https://notdoubleclick.net/ads.js', false, 'suffix-boundary protection'],
+              ['https://doubleclick.net.evil.example/ads.js', false, 'lookalike suffix must not match'],
+              ['https://example.com/page', false, 'ordinary public site'],
+              ['https://private-rebind.example/', true, 'DNS answer containing a private address'],
+              ['https://dns-failure.example/', true, 'DNS failure is blocked closed'],
+              ['http://127.0.0.1/admin', true, 'IPv4 loopback'],
+              ['http://10.0.0.8/private', true, 'private IPv4 network'],
+              ['http://8.8.8.8/', false, 'public IPv4 address']
+            ];
+            for (const [url, expected, label] of cases) {
+              assert.equal(await blocked(url), expected, label + ': ' + url);
+            }
+            configure(7, {
+              categories: { advertising: true, analytics: true, social: true, attribution: true },
+              allow: ['doubleclick.net'],
+              block: ['example.org'],
+              customRules: [
+                { host: 'manual.example', enabled: true },
+                { host: 'disabled.example', enabled: false }
+              ]
+            });
+            configure(9, {
+              categories: { advertising: false, analytics: true, social: true, attribution: true },
+              allow: [],
+              block: []
+            });
+            assert.equal(await blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides enabled tracker category');
+            assert.equal(await blocked('https://sub.doubleclick.net/ad.js', 7), false, 'allow exception covers subdomains');
+            assert.equal(await blocked('https://google-analytics.com/collect', 7), true, 'enabled analytics category remains blocked');
+            assert.equal(await blocked('https://example.org/page', 7), true, 'block exception forces blocking');
+            assert.equal(await blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
+            assert.equal(await blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
+            assert.equal(await blocked('https://manual.example/path', 7), true, 'enabled custom-list rule blocks');
+            assert.equal(await blocked('https://sub.manual.example/path', 7), true, 'custom-list rule covers subdomains');
+            assert.equal(await blocked('https://disabled.example/path', 7), false, 'disabled custom-list rule does not block');
+            assert.equal(await blocked('https://googlesyndication.com/ad.js', 9), false, 'disabled advertising category is not blocked');
+            assert.equal(await blocked('https://googlesyndication.com/ad.js', 8), true, 'another tab retains its independent default policy');
+            assert.equal(await blocked('http://127.0.0.1/', 7), true, 'local-network protection cannot be bypassed by allow');
+            for (const fn of removedListeners) fn(7);
+            assert.equal(await blocked('https://doubleclick.net/ad.js', 7), true, 'removed tab configuration is discarded');
+            console.log('Passed ' + (cases.length + 10) + ' generated request-filter runtime cases.');
           }
-          configure(7, {
-            categories: { advertising: true, analytics: true, social: true, attribution: true },
-            allow: ['doubleclick.net'],
-            block: ['example.org'],
-            customRules: [
-              { host: 'manual.example', enabled: true },
-              { host: 'disabled.example', enabled: false }
-            ]
-          });
-          configure(9, {
-            categories: { advertising: false, analytics: true, social: true, attribution: true },
-            allow: [],
-            block: []
-          });
-          assert.equal(blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides enabled tracker category');
-          assert.equal(blocked('https://sub.doubleclick.net/ad.js', 7), false, 'allow exception covers subdomains');
-          assert.equal(blocked('https://google-analytics.com/collect', 7), true, 'enabled analytics category remains blocked');
-          assert.equal(blocked('https://example.org/page', 7), true, 'block exception forces blocking');
-          assert.equal(blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
-          assert.equal(blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
-          assert.equal(blocked('https://manual.example/path', 7), true, 'enabled custom-list rule blocks');
-          assert.equal(blocked('https://sub.manual.example/path', 7), true, 'custom-list rule covers subdomains');
-          assert.equal(blocked('https://disabled.example/path', 7), false, 'disabled custom-list rule does not block');
-          assert.equal(blocked('https://googlesyndication.com/ad.js', 9), false, 'disabled advertising category is not blocked');
-          assert.equal(blocked('https://googlesyndication.com/ad.js', 8), true, 'another tab retains its independent default policy');
-          assert.equal(blocked('http://127.0.0.1/', 7), true, 'local-network protection cannot be bypassed by allow');
-          for (const fn of removedListeners) fn(7);
-          assert.equal(blocked('https://doubleclick.net/ad.js', 7), true, 'removed tab configuration is discarded');
-          console.log('Passed ' + (cases.length + 10) + ' generated request-filter runtime cases.');
+          run().catch((error) => { console.error(error); process.exitCode = 1; });
           NODE
       - run: flutter pub get
       - name: Scan workflow for invisible bidi controls
