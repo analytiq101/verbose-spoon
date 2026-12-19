@@ -270,3 +270,9 @@ Next work:
 - Correction: parenthesized the direct-proxy callback before continuing the HttpClient cascade. No unrelated source changes were made for this failure.
 - Supply-chain review: Gradle 9.6.0 distribution and wrapper JAR were not checksum-pinned; Pub direct dependencies used ranges and no lockfile was committed; GeckoView uses 162.+. This change pins Gradle distribution and wrapper JAR checksums from the official Gradle release-checksums page and pins direct Pub dependency versions. The full Pub lockfile, exact GeckoView patch version and Gradle transitive dependency verification remain open.
 - Next verification: Build #130 must pass Dart analysis, source contracts, tests, Kotlin security tests, APK build and signing.
+
+
+## 2026-12-19 — Gradle checksum workflow quoting correction
+
+- Commit 89d6386259fe5bddb0b0c9f024cc7b579278c9a4 added Gradle checksum pins and exact direct Pub dependency versions, but review found the generated workflow contained over-escaped newline and shell continuation characters.
+- Corrected those workflow literals in the next commit before treating the checksum step as verified. Build #130 was superseded; it is not a valid test checkpoint.

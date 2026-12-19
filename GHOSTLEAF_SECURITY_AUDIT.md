@@ -91,3 +91,8 @@ The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking r
 - Finding: the generated Android scaffold used Gradle 9.6.0 without distributionSha256Sum, and the Gradle wrapper JAR was inherited from the Flutter scaffold without a separate integrity check. Pub dependencies were resolved from semver ranges without a committed pubspec.lock, and GeckoView uses the dynamic 162.+ selector.
 - Remediation in this branch: the workflow now pins the official Gradle 9.6.0 binary distribution SHA-256 and downloads/verifies the official Gradle 9.6.0 wrapper JAR SHA-256. Direct Dart dependencies shared_preferences 2.5.6 and flutter_lints 4.0.0 are exact-version pins.
 - Remaining open: generate and commit a complete pubspec.lock; pin GeckoView to the exact tested 162.x release; add Gradle dependency verification metadata for all transitive artifacts; verify Android Gradle Plugin and Maven plugin artifacts. Until then, dependency resolution is not fully reproducible.
+
+
+## Build #130 workflow-script correction
+
+The first Gradle-checksum workflow edit had over-escaped newline and shell line-continuation characters. The build was superseded before any artifact was produced. The next commit corrects the workflow literals; checksum values remain the official Gradle 9.6.0 values.
