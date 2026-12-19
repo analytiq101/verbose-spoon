@@ -30,6 +30,8 @@ jobs:
           sed -i 's/lifecycle = "2.10.0"/lifecycle = "2.10.0"/' gradle/libs.versions.toml
           sed -i 's/activityCompose = "1.13.0"/activityCompose = "1.12.2"/' gradle/libs.versions.toml
           sed -i 's/okhttp = "5.5.1"/okhttp = "4.12.0"/' gradle/libs.versions.toml
+          # GeckoView 159 requires Android API 37.2; pin the API-36-compatible 158 release.
+          sed -i 's/geckoview = "159.0.20261022150525"/geckoview = "158.0.20261021001945"/' gradle/libs.versions.toml
           # Prevent transitive AndroidX upgrades from silently selecting API-37-only artifacts.
           cat >> app/build.gradle.kts <<'EOF'
 
