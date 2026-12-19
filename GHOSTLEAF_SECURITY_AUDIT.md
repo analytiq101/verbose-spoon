@@ -107,3 +107,8 @@ Workflow correction: wrapper.properties line endings are now emitted with chr(10
 ## Gradle wrapper JAR verification limitation
 
 The official Gradle release-checksums page publishes a wrapper JAR checksum, but the attempted direct wrapper JAR download URL returned 404. The build therefore retains the wrapper JAR from the pinned Flutter 3.50.0 scaffold and verifies the Gradle distribution ZIP with distributionSha256Sum. Wrapper JAR checksum verification remains open; do not claim it is independently verified.
+
+
+## Build #134 workflow regression
+
+The Gradle-wrapper cleanup accidentally removed the leading curl command from the uBlock Origin download step while filtering the obsolete wrapper-JAR download lines. The checksum and Gradle distribution pin were intact. Restored the uBlock download command; no application source changes are needed for this workflow-only failure.

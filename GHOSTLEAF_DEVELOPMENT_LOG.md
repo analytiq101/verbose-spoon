@@ -293,3 +293,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Removed the unsupported wrapper JAR download/checksum command. Kept the official Gradle 9.6.0 binary distribution SHA-256 in distributionSha256Sum, which the Gradle Wrapper itself verifies.
 - The wrapper JAR remains inherited from the Flutter 3.50.0 scaffold. Its independent checksum is explicitly open rather than falsely reported as verified.
 - Next build must verify the corrected scaffold step, Dart analysis, tests and APK signing.
+
+
+## 2026-12-19 — Build #134 workflow regression
+
+- Build #134 run 50511612209 — failed in Prepare pinned uBlock Origin before source analysis. The previous workflow cleanup removed the leading curl command from the uBO XPI download line; the following URL was interpreted as a shell command (exit 127).
+- Restored the explicit curl invocation. Gradle distribution checksum insertion and verification had already passed in this run.
+- No APK was produced; Build #135 is the next valid verification attempt.
