@@ -114,7 +114,7 @@ class _ProbeStagePanelState extends State<ProbeStagePanel> {
 '''
 replace(screen,
 '''class _SettingsScreenState extends State<SettingsScreen> {''',
-panel + '''class SettingsScreen extends StatefulWidget {''',
+panel + '''class _SettingsScreenState extends State<SettingsScreen> {''',
 "Add Probe stage UI")
 replace(screen,
 '''          ListTile(
