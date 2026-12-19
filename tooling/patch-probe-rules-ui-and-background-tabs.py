@@ -279,6 +279,29 @@ replace_once(tabs,
 "Add background tab opener")
 
 replace_once(tabs,
+'''    fun select(identityId: String, tabId: String) {
+        val t = owned(identityId, tabId)
+        selected[identityId] = tabId
+        t.lastUsed = System.currentTimeMillis()
+        for (o in tabs.values) {
+            val s = o.session ?: continue
+            if (o !== t) { try { s.setActive(false) } catch (e: Exception) { } }
+        }
+        persistSoon(identityId)
+    }''',
+'''    fun select(identityId: String, tabId: String) {
+        val t = owned(identityId, tabId)
+        selected[identityId] = tabId
+        t.lastUsed = System.currentTimeMillis()
+        // Keep other sessions active while switching tabs. GeckoView suspends media
+        // playback when setActive(false) is called, so tab selection must not do that.
+        // The app/identity lifecycle still deactivates sessions when the browser leaves
+        // the foreground; inactive tabs remain bounded by the per-identity tab limit.
+        persistSoon(identityId)
+    }''',
+"Preserve active media sessions while switching tabs")
+
+replace_once(tabs,
 '''            override fun onPageStop(session: GeckoSession, success: Boolean) {
                 tab.loading = false
                 tab.progress = 100
