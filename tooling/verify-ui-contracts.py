@@ -97,6 +97,26 @@ check("identity lock persists tab state before evicting its key",
       "ids.keys.lock(identityId)" in source and
       "keys.unlock(id)" in source)
 
+# Vault and download safety contracts.
+check("vault index corruption fails closed instead of appearing empty",
+      "Vault index is corrupt or cannot be authenticated; refusing to replace it" in source
+      and "JSONArray()" in source[source.index("private fun readIndex()"):source.index("private fun writeIndex(")])
+check("vault index and blobs preserve originals when replacement fails",
+      "original index was preserved" in source and "original blob was preserved" in source
+      and "indexFile.delete()" not in source and "f.delete()" not in source[source.index("fun blobPut("):source.index("fun listJson(")])
+check("vault delete stages encrypted data before committing index removal",
+      "Could not stage vault entry for deletion" in source
+      and "Vault index update failed and the encrypted entry could not be restored" in source)
+check("downloads enforce positive size caps before and during streaming",
+      "A positive download size limit is required" in source
+      and "if (total > maxBytes)" in source
+      and "if (done > maxBytes - n)" in source)
+check("download cancellation is identity-scoped and closes active streams",
+      "fun cancel(identityId: String, token: String)" in source
+      and "downloads.cancel(id, c.s(\"token\"))" in source
+      and "job.input?.close()" in source and "job.output?.close()" in source
+      and "active.remove(token, job)" in source)
+
 # Catch obvious inert callbacks in generated Dart source.
 empty_callbacks = re.findall(
     r"on(?:Pressed|Tap|Changed|LongPress)\s*:\s*(?:\([^)]*\)|[A-Za-z_][A-Za-z0-9_]*)\s*\{\s*\}",

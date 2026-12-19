@@ -472,18 +472,23 @@ internal object CrashDiagnostics {
  */
 class GeckoDownloads(private val ctx: Context) {
     private class Offer(val identityId: String, val response: WebResponse, val created: Long)
+    private class Job(val identityId: String, val response: WebResponse) {
+        @Volatile var input: java.io.InputStream? = null
+        @Volatile var output: java.io.OutputStream? = null
+        @Volatile var cancelled: Boolean = false
+    }
     private val offers = ConcurrentHashMap<String, Offer>()
-    private val cancelled = ConcurrentHashMap.newKeySet<String>()
+    private val active = ConcurrentHashMap<String, Job>()
     private val rnd = SecureRandom()
     private fun header(h: Map<String, String>?, name: String): String? =
         h?.entries?.firstOrNull { it.key.equals(name, true) }?.value
     private fun fileName(r: WebResponse): String {
         val cd = header(r.headers, "content-disposition") ?: ""
-        val star = Regex("filename\\*\\s*=\\s*[^']*''([^;]+)", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
-        val plain = Regex("filename\\s*=\\s*\"?([^\";]+)\"?", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
+        val star = Regex("filename\\\\*\\\\s*=\\\\s*[^']*''([^;]+)", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
+        val plain = Regex("filename\\\\s*=\\\\s*\\\\"?([^\\\\";]+)\\\\"?", RegexOption.IGNORE_CASE).find(cd)?.groupValues?.get(1)
         var n = try { star?.let { java.net.URLDecoder.decode(it, "UTF-8") } } catch (e: Exception) { null } ?: plain
         if (n.isNullOrBlank()) n = r.uri.substringBefore('?').substringBefore('#').substringAfterLast('/')
-        n = n.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.')
+        n = n.replace(Regex("[\\\\\\\\/:*?\\\\"<>|\\\\p{Cntrl}]"), "_").trim().trim('.')
         return if (n.isEmpty()) "download" else n.take(120)
     }
     fun offer(identityId: String, tabId: String, r: WebResponse) {
@@ -508,8 +513,21 @@ class GeckoDownloads(private val ctx: Context) {
             try { o.response.body?.close() } catch (e: Exception) { }
             throw NativeError("OWNERSHIP", "This download belongs to another identity")
         }
+        if (maxBytes <= 0L) {
+            try { o.response.body?.close() } catch (e: Exception) { }
+            throw NativeError("LIMIT", "A positive download size limit is required")
+        }
         val name = fileName(o.response)
         val total = header(o.response.headers, "content-length")?.toLongOrNull() ?: -1L
+        if (total > maxBytes) {
+            try { o.response.body?.close() } catch (e: Exception) { }
+            throw NativeError("LIMIT", "Download exceeds the configured size limit")
+        }
+        val job = Job(identityId, o.response)
+        if (active.putIfAbsent(token, job) != null) {
+            try { o.response.body?.close() } catch (e: Exception) { }
+            throw NativeError("DUPLICATE", "This download is already active")
+        }
         Io.run {
             val dir = File(ctx.cacheDir, "gl_dl").apply { mkdirs() }
             val out = File(dir, "s_$token")
@@ -519,18 +537,29 @@ class GeckoDownloads(private val ctx: Context) {
                     throw java.io.IOException("Not enough free storage while preserving the 256 MB safety reserve")
                 }
                 val input = o.response.body ?: throw java.io.IOException("empty response")
+                synchronized(job) {
+                    if (job.cancelled) throw java.io.IOException("canceled")
+                    job.input = input
+                }
                 var done = 0L
                 var last = 0L
                 input.use { ins ->
                     out.outputStream().use { os ->
+                        synchronized(job) {
+                            if (job.cancelled) throw java.io.IOException("canceled")
+                            job.output = os
+                        }
                         val buf = ByteArray(64 * 1024)
                         while (true) {
-                            if (cancelled.remove(token)) throw java.io.IOException("canceled")
+                            synchronized(job) {
+                                if (job.cancelled) throw java.io.IOException("canceled")
+                            }
                             val n = ins.read(buf)
                             if (n < 0) break
+                            if (n == 0) continue
+                            if (done > maxBytes - n) throw java.io.IOException("download exceeded the configured size limit")
                             os.write(buf, 0, n)
                             done += n
-                            if (maxBytes > 0 && done > maxBytes) throw java.io.IOException("download exceeded the configured size limit")
                             if (done / (8L * 1024L * 1024L) != (done - n) / (8L * 1024L * 1024L) && dir.usableSpace < 256L * 1024L * 1024L) {
                                 throw java.io.IOException("Stopped to preserve 256 MB of free device storage")
                             }
@@ -542,19 +571,46 @@ class GeckoDownloads(private val ctx: Context) {
                         }
                     }
                 }
+                synchronized(job) { if (job.cancelled) throw java.io.IOException("canceled") }
                 EventHub.emit("downloadDone", mapOf("token" to token, "path" to out.absolutePath, "name" to name, "size" to done))
             } catch (e: Exception) {
                 out.delete()
                 EventHub.emit("downloadFailed", mapOf("token" to token, "message" to (e.message ?: "download failed")))
+            } finally {
+                synchronized(job) {
+                    job.input = null
+                    job.output = null
+                }
+                active.remove(token, job)
             }
         }
     }
-    fun cancel(token: String) {
-        cancelled.add(token)
-        drop(token)
+    fun cancel(identityId: String, token: String) {
+        val offer = offers[token]
+        if (offer != null) {
+            if (offer.identityId != identityId) throw NativeError("OWNERSHIP", "This download belongs to another identity")
+            if (offers.remove(token, offer)) {
+                try { offer.response.body?.close() } catch (e: Exception) { }
+                return
+            }
+        }
+        val job = active[token] ?: return
+        if (job.identityId != identityId) throw NativeError("OWNERSHIP", "This download belongs to another identity")
+        synchronized(job) {
+            job.cancelled = true
+            try { job.input?.close() } catch (e: Exception) { }
+            try { job.output?.close() } catch (e: Exception) { }
+        }
     }
     fun dropAll() {
-        for (k in offers.keys.toList()) drop(k)
+        offers.keys.toList().forEach { drop(it) }
+        active.values.toList().forEach { job ->
+            synchronized(job) {
+                job.cancelled = true
+                try { job.input?.close() } catch (e: Exception) { }
+                try { job.output?.close() } catch (e: Exception) { }
+            }
+        }
     }
 }
 /** Hosts one GeckoView. The tab it shows is chosen by the creation params, and ownership is checked natively. */
@@ -925,7 +981,7 @@ class Core(private val act: FragmentActivity) {
                 ids.open(id)
                 downloads.start(id, c.s("token"), (c.argument<Number>("maxBytes") ?: 0L).toLong()); null
             }
-            "downloadCancel" -> Reply.ui(r) { downloads.cancel(c.s("token")); null }
+            "downloadCancel" -> Reply.ui(r) { ids.open(id); downloads.cancel(id, c.s("token")); null }
             else -> r.notImplemented()
         }
     }
@@ -3524,18 +3580,36 @@ class VaultManager(private val ctx: Context) {
     }
     private fun readIndex(): JSONArray {
         if (!indexFile.exists()) return JSONArray()
-        return try {
-            JSONArray(String(unseal(indexFile.readBytes(), "index".toByteArray()), Charsets.UTF_8))
+        try {
+            val plain = unseal(indexFile.readBytes(), "index".toByteArray())
+            val arr = JSONArray(String(plain, Charsets.UTF_8))
+            for (i in 0 until arr.length()) {
+                val entry = arr.getJSONObject(i)
+                val id = entry.getString("id")
+                if (!Regex("^[0-9a-fA-F-]{36}$").matches(id) ||
+                    !entry.has("name") || !entry.has("mime") ||
+                    entry.optLong("size", -1L) < 0L ||
+                    !Regex("^[0-9a-fA-F]{64}$").matches(entry.optString("sha256"))) {
+                    throw IOException("invalid vault index entry")
+                }
+            }
+            plain.fill(0)
+            return arr
         } catch (e: Exception) {
-            JSONArray()
+            throw IOException("Vault index is corrupt or cannot be authenticated; refusing to replace it", e)
         }
     }
     private fun writeIndex(arr: JSONArray) {
-        val tmp = File(dir, "index.tmp")
-        tmp.writeBytes(seal(arr.toString().toByteArray(Charsets.UTF_8), "index".toByteArray()))
-        if (!tmp.renameTo(indexFile)) {
-            indexFile.delete()
-            tmp.renameTo(indexFile)
+        val tmp = File(dir, "index." + UUID.randomUUID().toString() + ".tmp")
+        try {
+            val encrypted = seal(arr.toString().toByteArray(Charsets.UTF_8), "index".toByteArray())
+            java.io.FileOutputStream(tmp).use { stream ->
+                stream.write(encrypted)
+                stream.fd.sync()
+            }
+            if (!tmp.renameTo(indexFile)) throw IOException("Could not atomically replace vault index; original index was preserved")
+        } finally {
+            if (tmp.exists()) tmp.delete()
         }
     }
     fun listJson(): String = synchronized(lock) { readIndex().toString() }
@@ -3686,20 +3760,23 @@ class VaultManager(private val ctx: Context) {
     }
     fun blobGet(name: String): String = synchronized(lock) {
         val f = File(dir, blobName(name) + ".blob")
-        if (!f.exists()) "" else try {
-            String(unseal(f.readBytes(), ("blob:" + name).toByteArray()), Charsets.UTF_8)
-        } catch (e: Exception) {
-            ""
-        }
+        if (!f.exists()) "" else String(
+            unseal(f.readBytes(), ("blob:" + name).toByteArray()), Charsets.UTF_8
+        )
     }
     fun blobPut(name: String, json: String) {
         synchronized(lock) {
             val f = File(dir, blobName(name) + ".blob")
-            val tmp = File(dir, name + ".btmp")
-            tmp.writeBytes(seal(json.toByteArray(Charsets.UTF_8), ("blob:" + name).toByteArray()))
-            if (!tmp.renameTo(f)) {
-                f.delete()
-                tmp.renameTo(f)
+            val tmp = File(dir, name + "." + UUID.randomUUID().toString() + ".btmp")
+            try {
+                val encrypted = seal(json.toByteArray(Charsets.UTF_8), ("blob:" + name).toByteArray())
+                java.io.FileOutputStream(tmp).use { stream ->
+                    stream.write(encrypted)
+                    stream.fd.sync()
+                }
+                if (!tmp.renameTo(f)) throw IOException("Could not atomically replace vault blob; original blob was preserved")
+            } finally {
+                if (tmp.exists()) tmp.delete()
             }
         }
     }
@@ -3722,13 +3799,27 @@ class VaultManager(private val ctx: Context) {
         synchronized(lock) {
             val arr = readIndex()
             val keep = JSONArray()
+            var found = false
             for (i in 0 until arr.length()) {
                 val o = arr.getJSONObject(i)
-                if (o.getString("id") != id) keep.put(o)
+                if (o.getString("id") == id) found = true else keep.put(o)
             }
-            writeIndex(keep)
+            if (!found) return
+            val file = File(dir, "$id.glv")
+            val tombstone = File(dir, "$id." + UUID.randomUUID().toString() + ".deleting")
+            if (file.exists() && !file.renameTo(tombstone)) throw IOException("Could not stage vault entry for deletion")
+            try {
+                writeIndex(keep)
+            } catch (e: Exception) {
+                if (tombstone.exists() && !tombstone.renameTo(file)) {
+                    throw IOException("Vault index update failed and the encrypted entry could not be restored", e)
+                }
+                throw e
+            }
+            if (tombstone.exists() && !tombstone.delete()) {
+                throw IOException("Vault entry was removed from the index but encrypted file cleanup failed")
+            }
         }
-        File(dir, "$id.glv").delete()
     }
     /**
      * Destroys the vault key and all vault files. Never report success if either

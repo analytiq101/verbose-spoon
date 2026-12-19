@@ -46,3 +46,18 @@ These are not declared vulnerabilities or fixes yet; they require deeper code re
 ## Verification policy
 
 A static source check or successful APK build is not proof of runtime security. Each finding will be recorded with severity, affected source, remediation commit, automated test result and (where necessary) on-device confirmation. Do not describe GhostLeaf as fully secure while any material item remains unverified.
+
+
+## 2026-12-19 — Vault and download lifecycle hardening
+
+- Finding GL-SEC-004 (high, vault integrity): an existing encrypted vault index that failed authentication or JSON parsing was silently treated as an empty vault. Index replacement also deleted the previous index before confirming the replacement succeeded. Blob reads similarly hid authentication failures, and blob replacement could delete the old blob on a failed rename.
+- Remediation: an existing unreadable/invalid index now fails closed with an explicit error; index and blob writes use unique temporary files, flush file data, and preserve the old file if replacement fails. Blob authentication failures are no longer reported as an empty/missing value. Vault deletion stages the encrypted file and attempts rollback if index replacement fails.
+- Finding GL-SEC-005 (medium, download lifecycle): cancellation only removed pending offers; it did not retain or close the stream for an active download. The native cancel route also did not enforce identity ownership.
+- Remediation: active download jobs now retain their input/output streams, cancellation checks identity ownership and closes active streams, and the worker removes active state in a finally block. Downloads reject non-positive limits and Content-Length values above the configured cap before streaming, and enforce the byte cap before writing each chunk.
+- Automated source-contract checks added for the fail-closed vault/index behavior and identity-scoped download cancellation.
+- Verification: pending CI build and Kotlin/Flutter source checks. No device-level corruption, crash-injection, or slow-stream cancellation test has yet been run.
+
+## 2026-12-19 — DNS/private-network review
+
+- Finding GL-SEC-006 (high, open): native isPrivateHost and the WebExtension isLocalRequest reject local suffixes and literal private IP representations, but ordinary DNS hostnames return as non-local without resolving their A/AAAA records. A hostname that resolves to a private/local address can therefore pass these checks. DNS rebinding also creates a time-of-check/time-of-use gap if a separate preflight lookup is added.
+- Status: not fixed. Do not claim private-network protection covers DNS hostnames. A safe remediation needs enforcement at the actual connection/resolution boundary, including subresource requests; a simple InetAddress.getAllByName precheck alone is not sufficient. Investigate GeckoView-supported network interception or a controlled resolver/proxy before implementation.

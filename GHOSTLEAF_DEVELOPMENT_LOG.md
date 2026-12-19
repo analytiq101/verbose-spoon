@@ -223,3 +223,18 @@ Next work:
   - On lock, tab state is captured and persisted before the key is locked/evicted; delayed persistence is skipped for locked identities.
   - Startup marks previously locked identities as key-locked; successful unlock clears the gate.
 - Verification pending: CI, Kotlin compilation, regression tests, and device-level lock/unlock and crash-recovery testing.
+
+
+## 2026-12-19 — Build #126 and follow-up security findings
+
+- Branch: ghostleaf/security-hardening-audit
+- Commit: db673a341f7a23d4850b9672b617978cf2955d1e
+- Build #126 run: 50507761608 — success.
+- Build job 155845007297: source generation, Android configuration, uBlock Origin packaging/registration, Probe/Rules integration, pull-to-refresh regression guard, generated request-filter runtime test, Flutter analysis, UI integration contracts, Dart tests, native Kotlin security-policy tests, split-ABI APK build and artifact upload all passed.
+- Signing job 155847355975: success; signed APK artifact and checksums uploaded.
+- Artifact: GhostLeaf-Test-126, ID 17318171418, SHA-256 archive digest 3823ef8072bc92681ce38d7fa008a8fe8abf0c36fb189c9ae2c06f54d242e5ea, expires 2027-01-18.
+- Finding GL-SEC-004: vault index corruption/authentication failure was silently treated as an empty vault; replacement failure could remove the previous index. Fix prepared in the next grouped update: fail closed, flush unique temporary files, preserve previous index/blob on rename failure, and stage deletes for rollback.
+- Finding GL-SEC-005: active download cancellation did not close active streams and native cancellation did not verify identity ownership. Fix prepared in the next grouped update: identity-bound active job registry, stream closure, byte-limit checks before write, and cleanup in finally.
+- Finding GL-SEC-006: ordinary DNS hostnames are not resolved by current private-address checks; only local suffixes and literal IP forms are blocked. This is an open high-severity issue; simple preflight DNS lookup is not sufficient against rebinding or subresource races.
+- Verified checkpoint: Build #126 green. The identity key cache hardening compiles and passes automated tests; real-device lock/unlock and crash recovery remain unverified.
+- Next task: commit the vault/download remediation and source contracts as one change, run one grouped CI build, then investigate GeckoView-supported DNS/private-network enforcement. Do not merge this audit branch into the working baseline yet.
