@@ -420,3 +420,16 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - This was a verifier false negative, not a Kotlin compile failure; native compilation and APK build were skipped after the contract gate.
 - Corrected the assertion to check the actual `setKeepActive(true)` and `setKeepActive(false)` calls while retaining checks for the Gecko PiP exit and tab/identity teardown paths.
 - Next: rerun the full grouped build and verify Kotlin compilation, PiP Activity manifest, release APK, signing and checksums.
+
+## 2026-12-20 — Build #149 green; optional HTTP browsing implementation
+
+- Build #149 run `50555550805` — build job and release-signing job both completed successfully after correcting the PiP keep-active source-contract assertion. PiP manifest/source contracts, Flutter analysis/tests, native Kotlin tests, release APK compilation, signing and checksums passed. The optional `engine-check` job was skipped.
+- Verified starting commit: `9d11385406701cd7aa2c4f9ff1d5b124a9c583df`.
+- Added an opt-in `Allow HTTP sites in normal identities` setting, default OFF, with a warning confirmation explaining that HTTP traffic is unencrypted.
+- When enabled, GeckoView uses `HTTPS_ONLY_PRIVATE`: regular identities may visit HTTP sites, while temporary/private identities remain HTTPS-only. Tor and Banking-only modes prevent enabling HTTP.
+- Existing private/local-network address protections, DNS/private-network request checks, phishing checks, domain lock and mixed-content blocking remain in place. Android cleartext traffic and Network Security Config remain explicitly disabled; GeckoView's runtime HTTPS-only mode is the control being changed.
+- Turning HTTP off restores `HTTPS_ONLY` and stops/blanks currently open HTTP tabs so they cannot continue browsing unencrypted pages.
+- Added source contracts for default-off behaviour, private-only HTTPS, restrictions and UI confirmation.
+- Verification pending Build #150 and physical-device tests. Specifically verify a public HTTP site loads only in a normal identity after opt-in; it remains blocked in private identities, Tor and Banking-only modes; local/private IPs and DNS-rebinding targets remain blocked; disabling HTTP blanks open HTTP tabs.
+- Remaining everyday-use gaps: robust background audio when the app itself is backgrounded and Web Share API confirmation. Native page/link share actions already exist.
+- Next: run one grouped CI build; then audit Android background media lifecycle and Web Share API support.

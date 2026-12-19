@@ -107,6 +107,25 @@ check("PiP window preserves screenshot protection and is not externally launchab
       "FLAG_SECURE" in source and
       "android:exported=\"false\"" in source and
       "android:taskAffinity=\".pip\"" in source)
+check("HTTP opt-in defaults off and only enables normal identities",
+      "_p.getBool('allowHttpBrowsing') ?? false" in source and
+      "GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE" in source and
+      "!identity.temporary" in source and
+      "dom.security.https_only_mode_pbm: true" in source)
+check("HTTP opt-in preserves private-network, Tor and banking-only protections",
+      "isPrivateHost(host)" in source and
+      '!GeckoHost.flag(ctx, "useTor", false)' in source and
+      '!GeckoHost.flag(ctx, "bankingOnlyMode", false)' in source and
+      "HTTP cannot be enabled while Tor or Banking-only mode is active" in source)
+check("Disabling HTTP blanks active HTTP tabs and restores strict HTTPS-only mode",
+      "fun enforceHttpsOnly()" in source and
+      'tab.session?.loadUri("about:blank")' in source and
+      "GeckoRuntimeSettings.HTTPS_ONLY else" in source)
+check("HTTP opt-in requires a warning confirmation and Android cleartext remains disabled",
+      "Allow unencrypted HTTP?" in source and
+      "Keep HTTPS-only" in source and
+      'android:usesCleartextTraffic="false"' in source and
+      'cleartextTrafficPermitted="false"' in source)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source

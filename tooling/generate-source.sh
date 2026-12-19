@@ -1024,6 +1024,16 @@ class Core(private val act: FragmentActivity) {
             "toggleDesktopMode" -> Reply.ui(r) {
                 tabs.toggleDesktopMode(id, c.s("tabId"))
             }
+            "setHttpMode" -> Reply.ui(r) {
+                val enabled = c.b("enabled", false)
+                if (enabled && (GeckoHost.flag(app, "useTor", false) || GeckoHost.flag(app, "bankingOnlyMode", false))) {
+                    throw NativeError("HTTP_MODE_RESTRICTED", "HTTP cannot be enabled while Tor or Banking-only mode is active")
+                }
+                GeckoHost.peek()?.settings?.allowInsecureConnections =
+                    if (enabled) GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE else GeckoRuntimeSettings.HTTPS_ONLY
+                if (!enabled) tabs.enforceHttpsOnly()
+                null
+            }
             "setCosmetic" -> Reply.ui(r) { tabs.updateCosmetic(c.b("on", true)); null }
             "setAccessibility" -> Reply.ui(r) { tabs.updateAccessibility(id); null }
             "refreshFilterConfig" -> Reply.ui(r) { tabs.refreshFilterConfig(id); null }
@@ -1209,6 +1219,8 @@ object GeckoHost {
         val resist = tor || bool("fingerprintProtection", true)
         val blockWebRtc = tor || bool("blockWebRtc", true)
         val safeBrowsing = bool("safeBrowsing", true)
+        val allowHttp = bool("allowHttpBrowsing", false) &&
+            !bool("useTor", false) && !bool("bankingOnlyMode", false)
 val maximum = bool("maximumSecurity", true)
         val yaml = buildString {
             append("prefs:\n")
@@ -1233,7 +1245,8 @@ val maximum = bool("maximumSecurity", true)
             append("  datareporting.healthreport.uploadEnabled: false\n")
             append("  toolkit.telemetry.enabled: false\n")
             append("  app.shield.optoutstudies.enabled: false\n")
-            append("  dom.security.https_only_mode: true\n")
+            append("  dom.security.https_only_mode: ${!allowHttp}\n")
+            append("  dom.security.https_only_mode_pbm: true\n")
             append("  dom.security.https_only_mode_send_http_background_request: false\n")
     append("  security.tls.version.min: 3\n")
     append("  security.tls.enable_0rtt_data: false\n")
@@ -1284,7 +1297,9 @@ val maximum = bool("maximumSecurity", true)
             .remoteDebuggingEnabled(false)
             .consoleOutput(false)
             .loginAutofillEnabled(false)
-            .allowInsecureConnections(GeckoRuntimeSettings.HTTPS_ONLY)
+            .allowInsecureConnections(
+                if (allowHttp) GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE else GeckoRuntimeSettings.HTTPS_ONLY
+            )
             .configFilePath(cfg.absolutePath)
         val mode = int("dohMode", 2)
         val idx = int("dohProvider", 0)
@@ -3214,12 +3229,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     }
     private fun isFinancialHost(host: String): Boolean = financialDomains.contains(registrableDomain(host))
     fun isPrivateHost(host: String): Boolean = GhostleafNetworkPolicy.isPrivateHost(host)
-    private fun safeUrl(u: String): String {
+    private fun safeUrl(u: String, identity: Identity): String {
         val s = u.trim()
         if (s == "about:blank") return s
         val p = try { Uri.parse(s) } catch (e: Exception) { null }
         val scheme = p?.scheme?.lowercase()
-        if (p == null || (scheme != "https" && scheme != "http")) throw NativeError("BLOCKED_SCHEME", "Only web addresses can be opened")
+        val allowHttp = GeckoHost.flag(ctx, "allowHttpBrowsing", false) &&
+            !identity.temporary && !GeckoHost.flag(ctx, "useTor", false) &&
+            !GeckoHost.flag(ctx, "bankingOnlyMode", false)
+        if (p == null || (scheme != "https" && !(scheme == "http" && allowHttp))) {
+            throw NativeError("HTTPS_ONLY", if (identity.temporary) "Private identities require HTTPS" else "HTTP is disabled; enable the optional HTTP setting for normal identities")
+        }
         val host = p.host ?: throw NativeError("BAD_URL", "Invalid address")
         if (!p.userInfo.isNullOrEmpty()) throw NativeError("URL_CREDENTIALS", "Addresses containing embedded usernames or passwords are blocked")
         if (isPrivateHost(host)) throw NativeError("PRIVATE_HOST", "Local and private network addresses are blocked")
@@ -3396,8 +3416,13 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             override fun onLoadRequest(session: GeckoSession, request: GeckoSession.NavigationDelegate.LoadRequest): GeckoResult<AllowOrDeny>? {
                 val p = try { Uri.parse(request.uri) } catch (e: Exception) { null }
                 val scheme = p?.scheme?.lowercase() ?: ""
-                var ok = scheme == "https" || request.uri == "about:blank" || scheme == "blob"
-                var blockReason = if (scheme == "http") "HTTPS-only mode blocked an insecure HTTP navigation" else "Blocked unsupported navigation scheme"
+                val allowHttp = GeckoHost.flag(ctx, "allowHttpBrowsing", false) &&
+                    !i.temporary && !GeckoHost.flag(ctx, "useTor", false) &&
+                    !GeckoHost.flag(ctx, "bankingOnlyMode", false)
+                var ok = scheme == "https" || (scheme == "http" && allowHttp) ||
+                    request.uri == "about:blank" || scheme == "blob"
+                var blockReason = if (scheme == "http" && !allowHttp)
+                    "HTTPS-only mode blocked this HTTP navigation" else "Blocked unsupported navigation scheme"
                 val targetHost = p?.host?.lowercase()?.trimEnd('.') ?: ""
                 val sourceHost = try { Uri.parse(request.triggerUri ?: tab.url).host?.lowercase()?.trimEnd('.') ?: "" } catch (_: Exception) { "" }
                 if (scheme in setOf("upi", "tel", "mailto", "sms", "geo")) {
@@ -3829,7 +3854,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     fun open(identityId: String, url: String?): TabRecord {
         val i = ids.open(identityId)
         if (count(identityId) >= maxTabsPerIdentity) throw NativeError("LIMIT", "Too many tabs in this identity")
-        val u = if (url.isNullOrBlank()) "" else safeUrl(url)
+        val u = if (url.isNullOrBlank()) "" else safeUrl(url, i)
         val t = TabRecord(UUID.randomUUID().toString(), identityId)
         t.url = u
         tabs[t.id] = t
@@ -3865,9 +3890,24 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             try { it.setActive(false) } catch (e: Exception) { }
         }
     }
+    fun enforceHttpsOnly() {
+        for (tab in tabs.values) {
+            if (!tab.url.startsWith("http://", ignoreCase = true)) continue
+            try {
+                tab.session?.stop()
+                tab.session?.loadUri("about:blank")
+            } catch (_: Exception) {
+            }
+            tab.url = "about:blank"
+            tab.title = ""
+            tab.state = ""
+            changed(tab)
+        }
+    }
     fun navigate(identityId: String, tabId: String, url: String) {
         val t = owned(identityId, tabId)
-        val u = safeUrl(url)
+        val identity = ids.open(identityId)
+        val u = safeUrl(url, identity)
         val s = ensureSession(t)
         t.url = u
         s.loadUri(u)
@@ -3876,7 +3916,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     }
     fun approveNavigationOnce(identityId: String, tabId: String, url: String) {
         val t = owned(identityId, tabId)
-        val u = safeUrl(url)
+        val identity = ids.open(identityId)
+        val u = safeUrl(url, identity)
         t.approvedOnceUrl = u
         navigate(identityId, tabId, u)
     }
@@ -6046,6 +6087,7 @@ class GeckoApi {
     });
     return d == true;
   }
+  static Future<void> setHttpMode(bool enabled) => _call(_browser, 'setHttpMode', {'enabled': enabled});
   static Future<void> setCosmetic(String identityId, bool on) => _call(_browser, 'setCosmetic', {'identityId': identityId, 'on': on});
   static Future<void> setAccessibility(String identityId) => _call(_browser, 'setAccessibility', {'identityId': identityId});
   static Future<void> refreshFilterConfig(String identityId) => _call(_browser, 'refreshFilterConfig', {'identityId': identityId});
@@ -6653,6 +6695,17 @@ class AppSettings extends ChangeNotifier {
   Future<void> setDohCustom(String v) => _set('dohCustom', v.trim());
   bool get blockWebRtc => _p.getBool('blockWebRtc') ?? true;
   Future<void> setBlockWebRtc(bool v) => _set('blockWebRtc', v);
+  bool get allowHttpBrowsing => _p.getBool('allowHttpBrowsing') ?? false;
+  Future<void> setAllowHttpBrowsing(bool v) async {
+    final previous = allowHttpBrowsing;
+    await _set('allowHttpBrowsing', v);
+    try {
+      await GeckoApi.setHttpMode(v);
+    } catch (_) {
+      await _set('allowHttpBrowsing', previous);
+      rethrow;
+    }
+  }
   bool get fingerprintProtection => _p.getBool('fingerprintProtection') ?? true;
   Future<void> setFingerprintProtection(bool v) => _set('fingerprintProtection', v);
   bool get cosmeticCleanup => _p.getBool('cosmeticCleanup') ?? true;
@@ -9314,6 +9367,34 @@ class _SettingsScreenState extends State<SettingsScreen> {
             onChanged: s.setMaximumSecurity,
           ),
           SwitchListTile(
+            title: const Text('Allow HTTP sites in normal identities'),
+            subtitle: const Text('Optional unencrypted browsing. Private identities remain HTTPS-only; local/private network addresses stay blocked. Turning this off closes open HTTP tabs. Disabled while Tor or Banking-only mode is active.'),
+            value: s.allowHttpBrowsing,
+            onChanged: (enabled) async {
+              if (enabled) {
+                final approved = await showDialog<bool>(
+                  context: context,
+                  builder: (dialogContext) => AlertDialog(
+                    title: const Text('Allow unencrypted HTTP?'),
+                    content: const Text('HTTP pages are not encrypted. People or networks between you and a site may read or modify traffic. This setting applies only to normal identities; private identities remain HTTPS-only and local/private network protections stay enabled.'),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Keep HTTPS-only')),
+                      FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Allow HTTP')),
+                    ],
+                  ),
+                );
+                if (approved != true || !mounted) return;
+              }
+              try {
+                await s.setAllowHttpBrowsing(enabled);
+              } catch (error) {
+                if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text('Could not change HTTP mode: $error')),
+                );
+              }
+            },
+          ),
+          SwitchListTile(
             title: const Text('Block WebRTC'),
             subtitle: const Text('Stops IP leaks around a VPN; breaks in-browser video calls'),
             value: s.blockWebRtc,
@@ -9457,7 +9538,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           _stat('Downloads sealed in vault', widget.stats.downloadsSecured),
           _stat('Identities destroyed', widget.stats.wipes),
           const Divider(),
-          _row('HTTPS-only', 'On'),
+          _row('HTTPS-only', s.allowHttpBrowsing && !s.useTor && !s.bankingOnlyMode ? 'Private identities only' : 'On'),
           _row('Third-party cookies', 'Blocked'),
           _row('Telemetry sent to GhostLeaf', '0 bytes'),
           _row('WebRTC', s.blockWebRtc ? 'Blocked' : 'Allowed', good: s.blockWebRtc),
@@ -12868,7 +12949,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           _stat('Downloads sealed in vault', widget.stats.downloadsSecured),
           _stat('Identities destroyed', widget.stats.wipes),
           const Divider(),
-          _row('HTTPS-only', 'On'),
+          _row('HTTPS-only', s.allowHttpBrowsing && !s.useTor && !s.bankingOnlyMode ? 'Private identities only' : 'On'),
           _row('Third-party cookies', 'Blocked'),
           _row('Telemetry sent to GhostLeaf', '0 bytes'),
           _row('WebRTC', s.blockWebRtc ? 'Blocked' : 'Allowed', good: s.blockWebRtc),
@@ -16280,7 +16361,7 @@ class _PrivacyScreenState extends State<PrivacyScreen> {
           _stat('Downloads sealed in vault', widget.stats.downloadsSecured),
           _stat('Identities destroyed', widget.stats.wipes),
           const Divider(),
-          _row('HTTPS-only', 'On'),
+          _row('HTTPS-only', s.allowHttpBrowsing && !s.useTor && !s.bankingOnlyMode ? 'Private identities only' : 'On'),
           _row('Third-party cookies', 'Blocked'),
           _row('Telemetry sent to GhostLeaf', '0 bytes'),
           _row('WebRTC', s.blockWebRtc ? 'Blocked' : 'Allowed', good: s.blockWebRtc),
