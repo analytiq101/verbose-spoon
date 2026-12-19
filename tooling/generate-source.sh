@@ -3118,7 +3118,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             }
             "mailto" -> {
                 val address = uri.schemeSpecificPart ?: return false
-                if (address.length !in 1..512 || address.any { it == '\\r' || it == '\\n' || it.code < 32 }) return false
+                if (address.length !in 1..512 || address.any { it.code == 13 || it.code == 10 || it.code < 32 }) return false
                 android.content.Intent(android.content.Intent.ACTION_SENDTO, uri)
             }
             "geo" -> {

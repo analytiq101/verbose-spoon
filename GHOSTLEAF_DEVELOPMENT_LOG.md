@@ -383,3 +383,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Verification pending Build #145 and physical-device tests. File-provider URI access, multiple-file selection, UPI app resolution and cancellation behaviour must be exercised on the Android 13 device.
 - Remaining gaps: full-screen video chrome handling, optional HTTP mode, PiP/background audio, and Web Share API confirmation (native page/link share actions already exist).
 - Next: run one grouped CI build, then implement full-screen and PiP/media lifecycle support.
+
+## 2026-12-20 — Build #145 Kotlin escape correction
+
+- Build #145 run `50553109656` — generated source, uBlock Origin steps, Probe/Rules integration, request-filter runtime, Flutter analysis, UI contracts and Dart tests passed; native Kotlin compilation failed before APK creation.
+- Exact compiler error: unsupported escape sequences in the generated `Tabs.kt` email-address control-character check (`'\\r'` and `'\\n'` were emitted with an extra backslash).
+- Corrected the validation to reject CR/LF and other control characters using numeric character codes, avoiding nested shell/Kotlin escape ambiguity. No external-scheme allowlist or URI validation was weakened.
+- Next: run the grouped build again; verify native Kotlin tests and release APK compilation before continuing.
