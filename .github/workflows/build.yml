@@ -90,7 +90,7 @@ jobs:
                   break
           else:
               raise SystemExit('Gradle distributionUrl was not found for checksum pinning')
-          wrapper.write_text('\\n'.join(lines) + '\\n')
+          wrapper.write_text(chr(10).join(lines) + chr(10))
           props = Path('android/gradle.properties')
           text = props.read_text() if props.exists() else ''
           for flag in ('android.builtInKotlin=false', 'android.newDsl=false'):

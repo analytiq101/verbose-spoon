@@ -282,3 +282,6 @@ Next work:
 
 - The previous workflow correction still represented the Python newline separator with two literal backslashes. Replaced it with chr(10) to make the properties file formatting unambiguous.
 - The workflow run for the superseded commit is not a verification checkpoint; wait for the new run.
+
+
+Workflow correction: wrapper.properties line endings now use chr(10); previous superseded workflow commits are not verification checkpoints.

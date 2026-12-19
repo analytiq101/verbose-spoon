@@ -99,3 +99,6 @@ The first Gradle-checksum workflow edit had over-escaped newline and shell line-
 
 
 The wrapper-properties line separator is now written using chr(10) in the workflow's Python step, avoiding shell/YAML/Python escape ambiguity.
+
+
+Workflow correction: wrapper.properties line endings are now emitted with chr(10), avoiding escape ambiguity.
