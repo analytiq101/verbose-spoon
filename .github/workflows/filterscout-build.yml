@@ -4,39 +4,33 @@ on:
   workflow_dispatch:
   push:
     branches:
-      - filterscout/android-app
       - filterscout/update-batch-dec19
     paths:
       - FilterScout-Android-Source.zip
-      - filterscout-update.patch.gz.b64
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: filterscout-release-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 35
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Apply reviewed FilterScout source update and refresh archive
+      - name: Extract committed FilterScout source
+        shell: bash
         run: |
           set -euo pipefail
-          test -f FilterScout-Android-Source.zip
+          test -s FilterScout-Android-Source.zip
           mkdir -p "$RUNNER_TEMP/filterscout"
           unzip -q FilterScout-Android-Source.zip -d "$RUNNER_TEMP/filterscout"
-          if [ -f filterscout-update.patch.gz.b64 ]; then
-            base64 -d filterscout-update.patch.gz.b64 | gzip -dc > "$RUNNER_TEMP/filterscout/update.patch"
-            git -C "$RUNNER_TEMP/filterscout/filterscout-android-repo" apply --check "$RUNNER_TEMP/filterscout/update.patch"
-            git -C "$RUNNER_TEMP/filterscout/filterscout-android-repo" apply "$RUNNER_TEMP/filterscout/update.patch"
-            (cd "$RUNNER_TEMP/filterscout" && zip -qr "$GITHUB_WORKSPACE/FilterScout-Android-Source.zip" filterscout-android-repo)
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add FilterScout-Android-Source.zip
-            git commit -m "feat(filterscout): add cancellation, stage clearing and rules tab" || true
-            git push origin "HEAD:$GITHUB_REF_NAME"
-          fi
+          test -d "$RUNNER_TEMP/filterscout/filterscout-android-repo"
           cp -a "$RUNNER_TEMP/filterscout/filterscout-android-repo/." .
 
           # GeckoView 162 declares Android API 37.2 as its minimum compile SDK.
@@ -53,8 +47,10 @@ jobs:
                 }
             }"""
           if old not in s:
-              raise SystemExit("Expected compileSdk = 37 line not found; refusing unsafe edit")
-          p.write_text(s.replace(old, new, 1))
+              if "minorApiLevel = 2" not in s:
+                  raise SystemExit("Expected compileSdk declaration not found; refusing unsafe edit")
+          else:
+              p.write_text(s.replace(old, new, 1))
           PY
 
           grep -n 'agp\|geckoview' gradle/libs.versions.toml
@@ -72,16 +68,18 @@ jobs:
           gradle-version: "9.9.4"
 
       - name: Install Android SDK API 37 and build tools
+        shell: bash
         run: |
           set -euo pipefail
-          yes | "${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
           SDKMANAGER="${ANDROID_HOME}/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
           "$SDKMANAGER" --list | grep -F 'platforms;android-37.2'
           "$SDKMANAGER" "platforms;android-37.2" "build-tools;36.0.0"
           test -d "${ANDROID_HOME}/platforms/android-37.2"
 
       - name: Verify resolved build toolchain
         run: |
+          set -euo pipefail
           gradle --version
           java -version
           test "$(grep -c 'agp = "9.4.1"' gradle/libs.versions.toml)" -eq 1
@@ -94,6 +92,7 @@ jobs:
         run: gradle assembleRelease --no-daemon --stacktrace
 
       - name: Verify APK ABI and calculate checksum
+        shell: bash
         run: |
           set -euo pipefail
           APK_DIR="app/build/outputs/apk/release"
@@ -111,3 +110,4 @@ jobs:
             app/build/outputs/apk/release/*.apk
             app/build/outputs/apk/release/sha256sums.txt
           if-no-files-found: error
+          retention-days: 14
