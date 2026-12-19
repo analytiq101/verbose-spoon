@@ -5816,6 +5816,10 @@ class AppSettings extends ChangeNotifier {
   AppSettings._(this._p);
   final SharedPreferences _p;
   static Future<AppSettings> load() async => AppSettings._(await SharedPreferences.getInstance());
+  Future<void> reloadFromNative() async {
+    await _p.reload();
+    notifyListeners();
+  }
   Future<void> _set(String key, Object value) async {
     if (value is bool) {
       await _p.setBool(key, value);
@@ -8139,6 +8143,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
   late final TextEditingController _searx = TextEditingController(text: widget.settings.searxBase);
   late final TextEditingController _doh = TextEditingController(text: widget.settings.dohCustom);
   @override
+  void initState() {
+    super.initState();
+    unawaited(widget.settings.reloadFromNative());
+  }
+  @override
   void dispose() {
     _searx.dispose();
     _doh.dispose();
@@ -8367,7 +8376,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           for (final host in s.learnedFilterRules(widget.identityId))
             ListTile(
               dense: true,
-              leading: const Icon(Icons.auto_awesome, color: kGreen),
+              leading: Icon(Icons.auto_awesome, color: kGreen),
               title: Text(host),
               subtitle: const Text('Automatically learned · active'),
               trailing: IconButton(
