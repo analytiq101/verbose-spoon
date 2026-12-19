@@ -107,6 +107,8 @@ jobs:
             https://raw.githubusercontent.com/gorhill/uBlock/1.77.4/LICENSE.txt \
             --output android/app/src/main/assets/ublock/LICENSE.txt
           test -s android/app/src/main/assets/ublock/LICENSE.txt
+      - name: Register uBlock Origin with GeckoView
+        run: python3 tooling/install-ublock-origin.py
       - name: Patch generated settings-store compatibility issues
         run: python3 tooling/patch-generated-settings.py
       - name: Apply Probe and Rules stage integration
