@@ -216,6 +216,11 @@ cat > android/app/src/main/assets/ghostleaf/content.js <<'GHOSTLEAF_EOF'
       }
       if (res) { res.rid = m.rid; port.postMessage(res); }
     });
+    browser.runtime.onMessage.addListener(function (m) {
+      if (!m || m.cmd !== 'ghostleaf-discovery' || !port) return;
+      try { port.postMessage({ cmd: 'learnedRequest', targetHost: String(m.targetHost || ''), originHost: String(m.originHost || ''), type: String(m.type || 'other') }); }
+      catch (e) { port = null; }
+    });
   } catch (e) { /* no native port: cosmetic CSS still applies */ }
 })();
 GHOSTLEAF_EOF
@@ -255,7 +260,8 @@ function normalizeTabConfig(input) {
   return {
     categories: Object.fromEntries(categoryNames.map((key) => [key, categories[key] !== false])),
     allow: Array.isArray(cfg.allow) ? cfg.allow.map(normalizeHost).filter(Boolean) : [],
-    block: Array.isArray(cfg.block) ? cfg.block.map(normalizeHost).filter(Boolean) : []
+    block: Array.isArray(cfg.block) ? cfg.block.map(normalizeHost).filter(Boolean) : [],
+    learned: Array.isArray(cfg.learned) ? cfg.learned.map(normalizeHost).filter(Boolean) : []
   };
 }
 browser.runtime.onMessage.addListener((message, sender) => {
@@ -276,6 +282,7 @@ function isBlockedRequest(rawUrl, tabId) {
     const cfg = tabConfigs.get(tabId) || normalizeTabConfig(null);
     if (cfg.block.some((domain) => hostMatches(host, domain))) return true;
     if (cfg.allow.some((domain) => hostMatches(host, domain))) return false;
+    if (cfg.learned.some((domain) => hostMatches(host, domain))) return true;
     const labels = host.split('.');
     for (let k = 0; k < labels.length - 1; k++) {
       const ruleHost = labels.slice(k).join('.');
@@ -361,8 +368,49 @@ function isLocalRequest(rawUrl) {
     return false;
   } catch (_) { return true; }
 }
+const discoveryLastSent = new Map();
+const discoveryResourceTypes = new Set(['script', 'xmlhttprequest', 'beacon', 'ping']);
+const compoundPublicSuffixes = new Set(['co.uk', 'org.uk', 'ac.uk', 'gov.uk', 'com.au', 'net.au', 'org.au', 'co.in', 'firm.in', 'net.in', 'org.in', 'gen.in', 'ind.in', 'ac.in', 'edu.in', 'gov.in', 'res.in', 'co.nz', 'com.br', 'com.cn', 'com.sg', 'com.my', 'co.jp', 'co.kr']);
+function discoveryHost(rawUrl) {
+  try {
+    const u = new URL(rawUrl);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return '';
+    const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+    if (!h || h.includes(':') || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(h) || !normalizeHost(h)) return '';
+    return h;
+  } catch (_) { return ''; }
+}
+function discoverySiteKey(host) {
+  const labels = host.split('.');
+  if (labels.length < 2) return host;
+  const lastTwo = labels.slice(-2).join('.');
+  return compoundPublicSuffixes.has(lastTwo) && labels.length >= 3 ? labels.slice(-3).join('.') : lastTwo;
+}
+function observeThirdParty(details) {
+  if (!Number.isInteger(details.tabId) || details.tabId < 0 || !discoveryResourceTypes.has(details.type)) return;
+  const targetHost = discoveryHost(details.url);
+  const originHost = discoveryHost(details.documentUrl || details.originUrl || '');
+  if (!targetHost || !originHost || discoverySiteKey(targetHost) === discoverySiteKey(originHost)) return;
+  const key = details.tabId + '|' + originHost + '|' + targetHost;
+  const now = Date.now();
+  if (discoveryLastSent.has(key) && now - discoveryLastSent.get(key) < 600000) return;
+  discoveryLastSent.set(key, now);
+  if (discoveryLastSent.size > 4000) {
+    for (const [k, t] of discoveryLastSent) if (now - t > 600000) discoveryLastSent.delete(k);
+    if (discoveryLastSent.size > 4000) discoveryLastSent.clear();
+  }
+  try {
+    const sent = browser.tabs.sendMessage(details.tabId, { cmd: 'ghostleaf-discovery', targetHost, originHost, type: details.type });
+    if (sent && typeof sent.catch === 'function') sent.catch(() => {});
+  } catch (_) { /* the page bridge may not be ready yet */ }
+}
 browser.webRequest.onBeforeRequest.addListener(
-  (details) => isLocalRequest(details.url) || isBlockedRequest(details.url, details.tabId) ? { cancel: true } : {},
+  (details) => {
+    if (isLocalRequest(details.url)) return { cancel: true };
+    const blocked = isBlockedRequest(details.url, details.tabId);
+    if (!blocked) observeThirdParty(details);
+    return blocked ? { cancel: true } : {};
+  },
   { urls: ['<all_urls>'] },
   ['blocking']
 );
@@ -2448,6 +2496,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     var activity: android.app.Activity? = null
     private val tabs = LinkedHashMap<String, TabRecord>()
     private val selected = HashMap<String, String>()
+    private val learningPrefs = ctx.getSharedPreferences("ghostleaf_learning", Context.MODE_PRIVATE)
+    private val learningLock = Any()
     private val loaded: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var extension: WebExtension? = null
     private val persistPending = HashSet<String>()
@@ -2503,9 +2553,95 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             tab.nestedTouchActive = m.optBoolean("active", false)
             return
         }
+        if (m.optString("cmd") == "learnedRequest") {
+            recordLearnedRequest(tab, m.optString("targetHost"), m.optString("originHost"), m.optString("type"))
+            return
+        }
         val rid = m.optString("rid")
         val cb = tab.waiting.remove(rid) ?: return
         cb(jsonToMap(m))
+    }
+    private fun normalizeLearnedHost(raw: String): String? {
+        val host = raw.trim().lowercase().trimEnd('.')
+        if (host.length > 253 || host.contains(':') || Regex("""^\d{1,3}(?:\.\d{1,3}){3}$""").matches(host)) return null
+        if (!Regex("""^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$""").matches(host)) return null
+        return host
+    }
+    private fun learnedSiteKey(host: String): String {
+        val labels = host.split('.')
+        if (labels.size < 2) return host
+        val suffix = labels.takeLast(2).joinToString(".")
+        val compound = setOf("co.uk", "org.uk", "ac.uk", "gov.uk", "com.au", "net.au", "org.au", "co.in", "firm.in", "net.in", "org.in", "gen.in", "ind.in", "ac.in", "edu.in", "gov.in", "res.in", "co.nz", "com.br", "com.cn", "com.sg", "com.my", "co.jp", "co.kr")
+        return if (suffix in compound && labels.size >= 3) labels.takeLast(3).joinToString(".") else suffix
+    }
+    private fun protectedLearningHost(host: String): Boolean {
+        val protected = listOf(
+            "onlinesbi.sbi", "sbi.co.in", "hdfcbank.com", "icicibank.com", "axisbank.com", "kotak.com",
+            "paytm.com", "phonepe.com", "razorpay.com", "npci.org.in", "zerodha.com", "groww.in",
+            "uidai.gov.in", "incometax.gov.in", "gst.gov.in", "digilocker.gov.in", "passportindia.gov.in", "epfindia.gov.in",
+            "googleapis.com", "gstatic.com", "googleusercontent.com", "cloudflare.com", "cloudfront.net",
+            "amazonaws.com", "akamai.net", "akamaized.net", "fastly.net", "jsdelivr.net", "unpkg.com",
+            "microsoft.com", "apple.com", "mozilla.org", "wikipedia.org", "youtube.com"
+        )
+        if (protected.any { host == it || host.endsWith("." + it) }) return true
+        return host.endsWith(".gov") || host.endsWith(".gov.in") || host.endsWith(".edu") ||
+            host.endsWith(".edu.in") || host.endsWith(".ac.in") || host.endsWith(".bank.in")
+    }
+    private fun recordLearnedRequest(tab: TabRecord, targetRaw: String, originRaw: String, typeRaw: String) {
+        val appPrefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+        if (!appPrefs.getBoolean("flutter.autoLearnTrackers", true)) return
+        if (runCatching { ids.get(tab.identityId).temporary }.getOrDefault(true)) return
+        val target = normalizeLearnedHost(targetRaw) ?: return
+        val origin = normalizeLearnedHost(originRaw) ?: return
+        if (learnedSiteKey(target) == learnedSiteKey(origin) || protectedLearningHost(target)) return
+        val type = typeRaw.trim().lowercase()
+        if (type !in setOf("script", "xmlhttprequest", "beacon", "ping")) return
+        var activated = false
+        synchronized(learningLock) {
+            val evidenceKey = tab.identityId + ":" + target
+            val entry = try { JSONObject(learningPrefs.getString(evidenceKey, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            val origins = entry.optJSONArray("origins") ?: JSONArray()
+            val originSite = learnedSiteKey(origin)
+            var seenOrigin = false
+            for (i in 0 until origins.length()) if (origins.optString(i) == originSite) seenOrigin = true
+            if (!seenOrigin && origins.length() < 12) origins.put(originSite)
+            val types = entry.optJSONArray("types") ?: JSONArray()
+            var seenType = false
+            for (i in 0 until types.length()) if (types.optString(i) == type) seenType = true
+            if (!seenType && types.length() < 8) types.put(type)
+            val signal = Regex("""(^|[.-])(track|tracking|pixel|analytics|metric|metrics|ads|adserver|adservice|beacon|collect|telemetry|conversion|remarket|retarget)([.-]|$)""").containsMatchIn(target)
+            val beaconSignal = (0 until types.length()).any { types.optString(it) == "beacon" || types.optString(it) == "ping" }
+            val scriptOrXhr = (0 until types.length()).any { types.optString(it) == "script" || types.optString(it) == "xmlhttprequest" }
+            val qualifies = (origins.length() >= 5 && beaconSignal) || (origins.length() >= 8 && signal && scriptOrXhr)
+            val wasActive = entry.optBoolean("active", false)
+            entry.put("origins", origins).put("types", types).put("lastSeen", System.currentTimeMillis())
+                .put("active", wasActive || qualifies)
+            learningPrefs.edit().putString(evidenceKey, entry.toString()).apply()
+            activated = !wasActive && qualifies
+            if (learningPrefs.all.keys.count { it.startsWith(tab.identityId + ":") } > 1500) {
+                val oldest = learningPrefs.all.keys.filter { it.startsWith(tab.identityId + ":") && it != evidenceKey }
+                    .minByOrNull { key ->
+                        try { JSONObject(learningPrefs.getString(key, "{}") ?: "{}").optLong("lastSeen", Long.MAX_VALUE) }
+                        catch (_: Exception) { Long.MAX_VALUE }
+                    }
+                if (oldest != null) learningPrefs.edit().remove(oldest).apply()
+            }
+            if (activated) {
+                val configKey = "flutter.filterConfig." + tab.identityId
+                val config = try { JSONObject(appPrefs.getString(configKey, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+                val learned = config.optJSONArray("learned") ?: JSONArray()
+                var alreadyPresent = false
+                for (i in 0 until learned.length()) if (learned.optString(i) == target) alreadyPresent = true
+                if (!alreadyPresent) {
+                    learned.put(target)
+                    config.put("learned", learned)
+                    appPrefs.edit().putString(configKey, config.toString()).apply()
+                } else {
+                    activated = false
+                }
+            }
+        }
+        if (activated) refreshFilterConfig(tab.identityId)
     }
     /** Asks the page script for something (reader text, site report). Times out after five seconds. */
     fun askPage(identityId: String, tabId: String, cmd: String, payload: Map<String, Any?> = emptyMap(), done: (Map<String, Any?>?) -> Unit) {
@@ -5758,6 +5894,9 @@ class AppSettings extends ChangeNotifier {
   }
   bool get screenshotProtection => _p.getBool('screenshotProtection') ?? true;
   Future<void> setScreenshotProtection(bool v) => _set('screenshotProtection', v);
+  bool get autoLearnTrackers => _p.getBool('autoLearnTrackers') ?? true;
+  Future<void> setAutoLearnTrackers(bool v) => _set('autoLearnTrackers', v);
+  List<String> learnedFilterRules(String identityId) => List<String>.from(_filterConfig(identityId)['learned'] as List);
   bool get strictIntegrity => _p.getBool('strictIntegrity') ?? const String.fromEnvironment('EXPECTED_CERT_SHA256') != '';
   Future<void> setStrictIntegrity(bool v) => _set('strictIntegrity', v);
   bool get panicWipesVault => _p.getBool('panicWipesVault') ?? false;
@@ -5785,6 +5924,7 @@ class AppSettings extends ChangeNotifier {
       },
       'allow': saved['allow'] is List ? List<String>.from((saved['allow'] as List).whereType<String>()) : <String>[],
       'block': saved['block'] is List ? List<String>.from((saved['block'] as List).whereType<String>()) : <String>[],
+      'learned': saved['learned'] is List ? List<String>.from((saved['learned'] as List).whereType<String>()) : <String>[],
     };
   }
   Map<String, bool> filterCategories(String identityId) =>
@@ -8055,6 +8195,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     await widget.settings.removeFilterException(widget.identityId, action, host);
     await GeckoApi.refreshFilterConfig(widget.identityId);
   }
+  Future<void> _allowLearnedHost(String host) async {
+    await widget.settings.addFilterException(widget.identityId, 'allow', host);
+    await GeckoApi.refreshFilterConfig(widget.identityId);
+  }
   Future<void> _setFilterCategory(String category, bool enabled) async {
     await widget.settings.setFilterCategory(widget.identityId, category, enabled);
     await GeckoApi.refreshFilterConfig(widget.identityId);
@@ -8210,6 +8354,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
               style: TextStyle(fontSize: 12, color: Colors.white60),
             ),
           ),
+          SwitchListTile(
+            title: const Text('Automatically learn tracker rules'),
+            subtitle: const Text('GhostLeaf observes third-party requests and activates only high-confidence rules seen across multiple websites. Temporary identities are not learned.'),
+            value: s.autoLearnTrackers,
+            onChanged: s.setAutoLearnTrackers,
+          ),
+          ListTile(
+            title: const Text('Automatically learned rules'),
+            subtitle: Text('${s.learnedFilterRules(widget.identityId).length} active rule(s). Use Allow to undo a false positive.'),
+          ),
+          for (final host in s.learnedFilterRules(widget.identityId))
+            ListTile(
+              dense: true,
+              leading: const Icon(Icons.auto_awesome, color: kGreen),
+              title: Text(host),
+              subtitle: const Text('Automatically learned · active'),
+              trailing: IconButton(
+                tooltip: 'Allow this domain',
+                icon: const Icon(Icons.check_circle_outline),
+                onPressed: () => _allowLearnedHost(host),
+              ),
+            ),
           for (final entry in const <(String, String)>[
             ('advertising', 'Advertising'),
             ('analytics', 'Analytics'),
@@ -8224,7 +8390,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ),
           ListTile(
             title: const Text('Website exceptions'),
-            subtitle: const Text('Allow exceptions override tracker categories. Block exceptions force tracker blocking for a domain and its subdomains.'),
+            subtitle: const Text('Allow exceptions override static and automatically learned rules. Block exceptions force tracker blocking for a domain and its subdomains.'),
             trailing: IconButton(icon: const Icon(Icons.add_circle_outline), onPressed: _addFilterException),
           ),
           for (final action in const ['allow', 'block'])
