@@ -4712,7 +4712,7 @@ class DownloadManager extends ChangeNotifier {
         t.state == DownloadState.finishing) return;
     t._stop = true;
     t._client?.close(force: true);
-    await t._io.synchronized(() async {
+    await t._io.run(() async {
       if (t.state != DownloadState.finishing && t.state != DownloadState.done) {
         await _discard(t);
       }
@@ -4737,7 +4737,7 @@ class DownloadManager extends ChangeNotifier {
   }
   Future<void> _run(DownloadTask t) async {
     if (t._stop) {
-      await t._io.synchronized(() async { await _discard(t); });
+      await t._io.run(() async { await _discard(t); });
       t.state = DownloadState.canceled;
       _changed();
       return;

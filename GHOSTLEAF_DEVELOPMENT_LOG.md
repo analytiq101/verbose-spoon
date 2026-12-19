@@ -317,3 +317,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Additional audit findings: IPv6 transition/special-use address policy mismatch across native, Dart and WebExtension layers; identity teardown only canceled Gecko-session downloads and did not reliably delete partial plaintext files for standard HttpClient downloads.
 - Remediation: align IPv4/IPv6 classifications and tests; make identity teardown cancel all unfinished downloads and delete partial staging under the I/O lock.
 - Next verification: Build #137 must pass Kotlin compilation/tests, all Dart checks, APK build and signing.
+
+
+## 2026-12-19 — Build #137 analyzer failure and correction
+
+- Build #137 run 50513136239 — passed scaffold/checksum, uBO packaging, source generation and expanded WebExtension address runtime tests, then failed Analyze Dart source.
+- Exact errors: _Mutex has no synchronized() method at the new cancellation/cleanup call sites.
+- Correction: use the existing _Mutex.run() API consistently in the download cancellation path and source contract.
+- No APK was produced; Build #138 is the next verification attempt.

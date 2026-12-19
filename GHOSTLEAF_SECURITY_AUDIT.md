@@ -130,3 +130,8 @@ Build #135 passed source generation, DNS runtime tests and Dart analysis, but th
 - Finding: identity teardown only canceled Gecko-session downloads. Standard Dart HttpClient downloads could continue after identity lock/removal, and their partial plaintext staging file could remain in the cache because the cancellation path closed the client but did not wait for the write lock and delete the partial file.
 - Remediation: identity teardown now routes all non-finished tasks through the common cancellation method. The method sets the stop flag, closes the client, serializes partial-file cleanup through the task I/O lock, and marks the task canceled. The run method checks the stop flag before starting work and after staging-file setup, preventing queued work from starting after cancellation.
 - Verification: pending Build #137. Device tests must confirm active downloads stop immediately on identity lock and no partial plaintext file remains.
+
+
+## GL-SEC-012 implementation correction
+
+The task I/O guard is the project's custom _Mutex with a run() method, not a synchronized() method. The cancellation implementation and source contract now use the existing run() API; the previous Build #137 analyzer failure was a compile-time API mismatch, not a change to the cancellation design.

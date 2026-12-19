@@ -156,7 +156,7 @@ check("native, Dart and WebExtension reject IPv4-compatible and transition IPv6"
       and "2002:c0a8:101::1" in source)
 check("identity teardown cancels active downloads and removes partial plaintext",
       "unawaited(cancel(t))" in source
-      and "await t._io.synchronized(() async {" in source
+      and "await t._io.run(() async {" in source
       and "await _discard(t);" in source
       and "if (t._stop)" in source
       and "downloads.dropIdentity(lockedId)" in source)
