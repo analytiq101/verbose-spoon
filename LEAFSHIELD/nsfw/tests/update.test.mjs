@@ -103,7 +103,7 @@ test("rejects duplicate, invalid and oversized domain lists", () => {
   assert.throws(() => verify(makePayload({ domains: [] })), /domain list size/i);
 });
 
-test("rejects malformed signatures and oversized payloads", () => {
+test("rejects malformed signatures and oversized UTF-8 payloads", () => {
   const payload = makePayload();
   assert.throws(() => verifySignedUpdate({
     payload, signature: "abc", publicKeyPem, currentVersion: "1.0.0", now
