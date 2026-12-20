@@ -1,0 +1,63 @@
+# GhostLeaf — Physical Device Acceptance Checklist
+
+**Build to test:** #161  
+**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50559983036  
+**Target device:** Android 13 (Motorola Edge 20 Fusion)
+
+This checklist is for behaviour that CI cannot prove. Mark each item only after testing it on the phone. A successful APK build is not a substitute for these checks.
+
+## Install and baseline
+- [ ] Download the signed APK artifact from Build #161 and install it.
+- [ ] Launch GhostLeaf; verify it opens the Home screen and does not unexpectedly restore an old page.
+- [ ] Verify Home, Bookmarks, Search, Tabs and More all respond.
+- [ ] Verify Exit closes the app and Home followed by Back behaves correctly.
+- [ ] Verify screenshot protection is ON by default and the protected screen cannot be captured.
+
+## File picker and page dialogs
+- [ ] On a test upload page, choose a local file and confirm the page receives the selected file.
+- [ ] Cancel the file picker and confirm the page remains usable.
+- [ ] Test JavaScript alert, confirm and text prompt; verify each button and result.
+- [ ] On YouTube, open its own “All” and “Any time” filter menus and verify choices respond.
+
+## Fullscreen and picture-in-picture
+- [ ] Start a video and enter fullscreen; verify orientation/immersive UI and exit behaviour.
+- [ ] Enter PiP; verify the video continues, controls work and closing PiP returns to the source tab.
+- [ ] Switch tabs and identities while PiP is open; verify the PiP window cannot retain a closed/locked identity.
+
+## UPI and external application links
+- [ ] Tap a trusted test `upi://pay` link; verify Android offers installed UPI apps.
+- [ ] Cancel the chooser and verify GhostLeaf stays open and no unexpected app launches.
+- [ ] Try an unsupported/custom scheme and confirm it is blocked rather than launched.
+
+## Optional HTTP mode
+- [ ] Confirm HTTP is blocked by default.
+- [ ] Enable “Allow HTTP sites in normal identities” and accept the warning; test a public HTTP-only site in a normal identity.
+- [ ] Confirm the same HTTP site remains blocked in a private/temporary identity.
+- [ ] Confirm HTTP cannot be enabled while Tor or Banking-only mode is active.
+- [ ] Turn HTTP off and confirm existing HTTP tabs are blanked.
+- [ ] Confirm loopback, private-network and local-device addresses remain blocked.
+
+## Web Share API
+- [ ] On a secure page with a Web Share button, open the Android Sharesheet and choose an app.
+- [ ] Confirm the page's share promise resolves after choosing a target.
+- [ ] Repeat and cancel the Sharesheet; confirm the page receives an abort/rejection.
+- [ ] If prompted, allow notifications so background-media controls can appear.
+
+## Background audio
+- [ ] In a normal identity, play audio and press Home; confirm audio continues.
+- [ ] Turn the screen off; confirm audio continues.
+- [ ] Use notification/lock-screen Play, Pause and Stop controls.
+- [ ] Switch tabs within the same identity; confirm playback continues.
+- [ ] Switch identity or lock the source identity; confirm its playback stops.
+- [ ] In a private identity, confirm playback suspends when the session becomes inactive.
+- [ ] Play audio in another app and verify GhostLeaf responds correctly to audio-focus changes.
+
+## Navigation, gestures and protection
+- [ ] Pull-to-refresh works on a normal page and does not steal vertical scrolling from nested page content.
+- [ ] Long-press webpage content; verify the webpage context menu appears (not merely the tab menu).
+- [ ] Save the current webpage to Bookmarks and reopen it.
+- [ ] Verify downloads, history, identity switching and the Probe/Rules master switch.
+- [ ] Verify all settings and buttons perform their advertised action.
+
+## Record results
+For any failure, record the page/site, identity type, exact steps, expected result, actual result and whether it is repeatable. Do not include passwords, payment details or private account information.

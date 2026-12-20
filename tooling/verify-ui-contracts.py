@@ -383,6 +383,12 @@ check("media notification exposes play/pause/stop and routes audio focus to Geck
       "ACTION_STOP" in media_service and
       "notifySystemAudioFocusChange" in media_service and
       "MediaSession.Delegate" in tabs_native)
+main_activity = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/MainActivity.kt").read_text(encoding="utf-8")
+check("Android 13+ notification permission is requested once for media controls",
+      "requestMediaNotificationPermissionIfNeeded()" in tabs_native and
+      "mediaNotificationAsked" in main_activity and
+      "REQ_MEDIA_NOTIFICATIONS" in main_activity and
+      "android.permission.POST_NOTIFICATIONS" in source)
 check("media service imports the Android platform PlaybackState API",
       "import android.media.session.PlaybackState" in media_service and
       "import android.media.PlaybackState" not in media_service)

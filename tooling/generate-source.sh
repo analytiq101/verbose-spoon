@@ -2599,6 +2599,18 @@ class MainActivity : FlutterFragmentActivity() {
             }
         }
     }
+    fun requestMediaNotificationPermissionIfNeeded() {
+        if (android.os.Build.VERSION.SDK_INT < 33 ||
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED) return
+        val prefs = getSharedPreferences("ghostleaf_media_permissions", MODE_PRIVATE)
+        if (prefs.getBoolean("mediaNotificationAsked", false)) return
+        prefs.edit().putBoolean("mediaNotificationAsked", true).apply()
+        requestPermissions(
+            arrayOf(android.Manifest.permission.POST_NOTIFICATIONS),
+            REQ_MEDIA_NOTIFICATIONS,
+        )
+    }
     @Suppress("DEPRECATION")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (requestCode == REQ_WEB_FILE) {
@@ -2642,6 +2654,7 @@ class MainActivity : FlutterFragmentActivity() {
         private const val REQ_EXPORT = 7101
         const val REQ_WEB_FILE = 7102
         const val REQ_WEB_SHARE = 7103
+        const val REQ_MEDIA_NOTIFICATIONS = 7104
     }
 }
 GHOSTLEAF_EOF
@@ -3773,6 +3786,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 MediaPlaybackController.bind(session, mediaSession, !i.temporary)
             }
             override fun onPlay(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
+                if (!i.temporary) (activity as? MainActivity)?.requestMediaNotificationPermissionIfNeeded()
                 MediaPlaybackController.start(ctx, session, mediaSession, !i.temporary)
             }
             override fun onPause(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {

@@ -515,3 +515,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Corrected the import and added a CI contract preventing the wrong package from returning.
 - No media-service behaviour changed in this correction.
 - Next: rerun grouped CI and verify Kotlin tests, release APK build, signing and checksums.
+
+## 2026-12-20 — Build #161 green; device acceptance and media permission
+
+- Build #161 run `50559983036` — corrected Android PlaybackState import compiled successfully. All 73 UI contracts, Flutter analysis, 80 Dart tests, native Kotlin security-policy tests, split-ABI release APKs, signing, checksums and artifact uploads passed. `engine-check` was skipped.
+- Added a one-time Android 13+ notification permission request when ordinary-identity background audio first starts, so users can see media controls. If denied, playback may still continue but notification visibility is limited by Android.
+- Added `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md` covering file upload, page dialogs, YouTube filters, fullscreen, PiP, UPI handoff, optional HTTP, Web Share, background audio, identity teardown, navigation gestures and protection controls.
+- Build success confirms compilation and automated tests, not physical-device playback or external-app behaviour.
+- Next: user/device acceptance testing against the checklist; fix any reproducible failures in grouped changes.
