@@ -449,3 +449,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Updated `patch-ublock-dashboard.py` to insert the trusted uBlock extension origin into the new HTTPS/optional-HTTP expression without weakening the scheme gate or exact extension-origin validation.
 - Added a regression contract to ensure the uBO allowlist composes with the optional HTTP condition.
 - Next: rerun the full workflow and verify the dashboard patch, HTTP policy, Kotlin compilation and signed APK.
+
+## 2026-12-20 — Build #152 Dart dependency correction
+
+- Build #152 run `50556796264` — dashboard patch compatibility, settings-store generation patch, Probe/Rules integration, request-filter runtime tests, Flutter package resolution and workflow bidi scan all passed. Dart analysis then failed with three `Undefined name 'GeckoApi'` errors in generated `lib/services/settings_store.dart`.
+- Root cause: the new live HTTP-mode setters in AppSettings referenced GeckoApi without importing its service file.
+- Added the same-directory `gecko_api.dart` import to the generated SettingsStore source and added a CI contract for it. GeckoApi does not import SettingsStore, so this introduces no circular dependency.
+- Next: rerun the complete workflow; verify Dart analysis, HTTP settings contracts, Kotlin compilation, APK build and signing.

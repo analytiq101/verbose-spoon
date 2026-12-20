@@ -131,6 +131,10 @@ check("Enabling Tor or Banking-only mode immediately restores HTTPS-only runtime
       "setBankingOnlyMode(bool v) async" in source and
       "GeckoApi.setHttpMode(allowHttpBrowsing && !v && !bankingOnlyMode)" in source and
       "GeckoApi.setHttpMode(allowHttpBrowsing && !useTor && !v)" in source)
+settings_store = Path("lib/services/settings_store.dart").read_text(encoding="utf-8")
+check("SettingsStore imports GeckoApi for live HTTP mode updates",
+      "import 'gecko_api.dart';" in settings_store and
+      "GeckoApi.setHttpMode(v)" in settings_store)
 check("pull-to-refresh nested-scroll protection remains present",
       "function nestedScrollerAt(target, event)" in source
       and "event.composedPath()" in source

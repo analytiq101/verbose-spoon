@@ -6662,6 +6662,7 @@ import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'gecko_api.dart';
 import '../security/security_shield.dart';
 class AppSettings extends ChangeNotifier {
   AppSettings._(this._p);
