@@ -463,3 +463,13 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Updated the checks to validate the actual policy: HTTPS_ONLY remains the default fallback, HTTPS_ONLY_PRIVATE is selected only for the explicit normal-identity HTTP opt-in, strict TLS remains enabled, disabling HTTP blanks active HTTP tabs, and the uBO allowlist composes with the HTTP condition.
 - No production source was weakened or changed in this correction.
 - Next: rerun full CI and confirm all UI contracts, Dart/Kotlin tests, release APK and signing pass.
+
+## 2026-12-20 — Build #154 rate limit; Web Share API implementation
+
+- Build #154 run `50557164320` — uBlock dashboard patch, source generation, UI contracts, Flutter analysis and all Dart tests passed. Native Kotlin security-policy tests were blocked while resolving a Gradle dependency from Maven Central with HTTP 429 (rate limited); APK compilation and signing were not reached.
+- Added GeckoView `SharePrompt` handling for the Web Share API. GhostLeaf builds a text-only Android Sharesheet request from the page's share text and HTTP(S) URL, with length limits and no arbitrary intent extras.
+- The Web Share promise reports SUCCESS only after Android's chosen-target callback, ABORT when the chooser is cancelled, and FAILURE when launch/selection fails. The chooser receiver is explicit and non-exported.
+- Outstanding share prompts are aborted on Activity-result cancellation and Core teardown. Existing native page/link share actions remain available.
+- Added CI contracts for the Gecko SharePrompt, Android chooser callback and success/abort/failure outcomes.
+- Background audio remains unverified: source inspection confirms tab switching does not deactivate other Gecko sessions and app backgrounding does not explicitly deactivate normal identities, but GeckoView may deactivate the view-backed session when Android detaches its surface. Device playback testing is still required; do not claim full background audio support yet.
+- Next: wait for Maven rate limiting to clear, then run a grouped CI build including Web Share and HTTP opt-in. After that, investigate whether a media playback foreground service is required for reliable background audio.

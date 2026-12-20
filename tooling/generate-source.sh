@@ -56,6 +56,10 @@ cat > android/app/src/main/AndroidManifest.xml <<'GHOSTLEAF_EOF'
             android:resizeableActivity="true"
             android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
             android:theme="@style/NormalTheme" />
+        <receiver
+            android:name=".ShareChooserReceiver"
+            android:enabled="true"
+            android:exported="false" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>
     <queries>
@@ -1106,6 +1110,7 @@ class Core(private val act: FragmentActivity) {
     }
     fun onDestroy(finishing: Boolean) {
         tabs.cancelPendingFilePrompt()
+        SharePromptHolder.abortPending()
         tabs.persistAll()
         if (finishing) {
             ids.destroyTemporary(null, "app exit")
@@ -2592,6 +2597,10 @@ class MainActivity : FlutterFragmentActivity() {
             core?.onWebFilePickerResult(resultCode, data)
             return
         }
+        if (requestCode == REQ_WEB_SHARE) {
+            SharePromptHolder.abortPending()
+            return
+        }
         if (requestCode != REQ_EXPORT) {
             super.onActivityResult(requestCode, resultCode, data)
             return
@@ -2624,6 +2633,7 @@ class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val REQ_EXPORT = 7101
         const val REQ_WEB_FILE = 7102
+        const val REQ_WEB_SHARE = 7103
     }
 }
 GHOSTLEAF_EOF
@@ -2788,6 +2798,96 @@ class PictureInPictureActivity : Activity() {
         if (PipSessionHolder.getActiveActivity() === this) PipSessionHolder.activeActivity = null
         PipSessionHolder.session = null
         super.onDestroy()
+    }
+}
+GHOSTLEAF_EOF
+cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/SharePromptHolder.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoSession
+/** Completes Gecko Web Share prompts from the Android Sharesheet's chosen-target callback. UI-thread only. */
+object SharePromptHolder {
+    private data class PendingShare(
+        val token: String,
+        val prompt: GeckoSession.PromptDelegate.SharePrompt,
+        val result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>,
+    )
+    private var pending: PendingShare? = null
+
+    fun launch(
+        activity: MainActivity,
+        prompt: GeckoSession.PromptDelegate.SharePrompt,
+        result: GeckoResult<GeckoSession.PromptDelegate.PromptResponse>,
+    ) {
+        abortPending()
+        val text = prompt.text?.take(4096)?.takeIf { it.isNotBlank() }
+        val url = prompt.uri?.takeIf {
+            it.length <= 4096 && (it.startsWith("https://", true) || it.startsWith("http://", true))
+        }
+        val payload = listOfNotNull(text, url).joinToString("\n").take(8192)
+        if (payload.isBlank()) {
+            result.complete(prompt.confirm(GeckoSession.PromptDelegate.SharePrompt.Result.FAILURE))
+            return
+        }
+        val token = java.util.UUID.randomUUID().toString()
+        pending = PendingShare(token, prompt, result)
+        val callback = Intent(activity, ShareChooserReceiver::class.java).apply {
+            action = "com.ghostleaf.ghostleaf.SHARE_CHOSEN"
+            putExtra("shareToken", token)
+        }
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
+        try {
+            val callbackIntent = PendingIntent.getBroadcast(activity, token.hashCode(), callback, flags)
+            val send = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_TEXT, payload)
+            }
+            val chooser = Intent.createChooser(send, "Share from GhostLeaf", callbackIntent.intentSender)
+            activity.startActivityForResult(chooser, MainActivity.REQ_WEB_SHARE)
+        } catch (_: Exception) {
+            complete(token, GeckoSession.PromptDelegate.SharePrompt.Result.FAILURE)
+        }
+    }
+
+    fun onChosen(token: String, selected: Boolean) {
+        complete(
+            token,
+            if (selected) GeckoSession.PromptDelegate.SharePrompt.Result.SUCCESS
+            else GeckoSession.PromptDelegate.SharePrompt.Result.FAILURE,
+        )
+    }
+
+    private fun complete(token: String, outcome: Int) {
+        val current = pending ?: return
+        if (current.token != token) return
+        pending = null
+        current.result.complete(current.prompt.confirm(outcome))
+    }
+
+    fun abortPending() {
+        val current = pending ?: return
+        pending = null
+        current.result.complete(current.prompt.confirm(GeckoSession.PromptDelegate.SharePrompt.Result.ABORT))
+    }
+}
+
+class ShareChooserReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val token = intent.getStringExtra("shareToken") ?: return
+        val selected = if (Build.VERSION.SDK_INT >= 33) {
+            intent.getParcelableExtra(Intent.EXTRA_CHOSEN_COMPONENT, ComponentName::class.java) != null
+        } else {
+            @Suppress("DEPRECATION")
+            intent.getParcelableExtra<ComponentName>(Intent.EXTRA_CHOSEN_COMPONENT) != null
+        }
+        SharePromptHolder.onChosen(token, selected)
     }
 }
 GHOSTLEAF_EOF
@@ -3562,6 +3662,18 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 session: GeckoSession, prompt: GeckoSession.PromptDelegate.FilePrompt,
             ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
                 return requestFilePrompt(prompt)
+            }
+            override fun onSharePrompt(
+                session: GeckoSession, prompt: GeckoSession.PromptDelegate.SharePrompt,
+            ): GeckoResult<GeckoSession.PromptDelegate.PromptResponse>? {
+                val result = GeckoResult<GeckoSession.PromptDelegate.PromptResponse>()
+                val act = activity as? MainActivity
+                if (act == null || act.isFinishing || act.isDestroyed) {
+                    result.complete(prompt.dismiss())
+                    return result
+                }
+                SharePromptHolder.launch(act, prompt, result)
+                return result
             }
             override fun onChoicePrompt(
                 session: GeckoSession, prompt: GeckoSession.PromptDelegate.ChoicePrompt,

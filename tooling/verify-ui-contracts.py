@@ -126,6 +126,17 @@ check("HTTP opt-in requires a warning confirmation and Android cleartext remains
       "Keep HTTPS-only" in source and
       'android:usesCleartextTraffic="false"' in source and
       'cleartextTrafficPermitted="false"' in source)
+check("Web Share API uses Gecko SharePrompt and the Android Sharesheet",
+      "override fun onSharePrompt(" in source and
+      'Intent.createChooser(send, "Share from GhostLeaf", callbackIntent.intentSender)' in source and
+      "Intent.ACTION_SEND" in source and
+      "Intent.EXTRA_TEXT" in source)
+check("Web Share reports success only after a target is selected and aborts on cancellation",
+      "SharePrompt.Result.SUCCESS" in source and
+      "SharePrompt.Result.FAILURE" in source and
+      "SharePrompt.Result.ABORT" in source and
+      "SharePromptHolder.abortPending()" in source and
+      "android:exported=\"false\"" in source)
 check("Enabling Tor or Banking-only mode immediately restores HTTPS-only runtime policy",
       "setUseTor(bool v) async" in source and
       "setBankingOnlyMode(bool v) async" in source and
