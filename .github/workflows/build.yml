@@ -116,7 +116,9 @@ jobs:
           core = Path('android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Core.kt').read_text(encoding='utf-8')
           browser_ui = Path('lib/ui/browser_screen.dart').read_text(encoding='utf-8')
           identity_ui = Path('lib/ui/identity_screens.dart').read_text(encoding='utf-8')
+          settings = Path('lib/services/settings_store.dart').read_text(encoding='utf-8')
           privacy_test = Path('android/app/src/test/kotlin/com/ghostleaf/ghostleaf/DownloadPrivacyTest.kt')
+          probe_test = Path('android/app/src/test/kotlin/com/ghostleaf/ghostleaf/ProbeConfidenceTest.kt')
           seed = [line.strip() for line in Path('leafshield/nsfw-domains.txt').read_text(encoding='utf-8').splitlines()
                   if line.strip() and not line.lstrip().startswith('#')]
           required = [
@@ -146,9 +148,17 @@ jobs:
               raise SystemExit('Erase Everything must cancel Dart downloads before native identity destruction')
           if not privacy_test.is_file():
               raise SystemExit('Download URL privacy regression tests were not generated')
+          if 'ghostleaf_learning' in browser:
+              raise SystemExit('Probe evidence must not be persisted as plaintext SharedPreferences')
+          if 'probeQualifies(evidenceMap, signal)' not in browser or 'ids.isLocked(tab.identityId)' not in browser:
+              raise SystemExit('Probe promotion must use per-origin evidence and require an unlocked identity')
+          if 'ids.onRemoved' not in browser or 'clearLearningForIdentity' not in browser:
+              raise SystemExit('Probe evidence and identity filter settings must be cleared on identity deletion')
+          if 'dismissedLearned' not in settings or not probe_test.is_file():
+              raise SystemExit('Learned-rule dismissal UI or Probe confidence regression tests are missing')
           if len(seed) < 20 or len(seed) != len(set(seed)):
               raise SystemExit('LeafShield NSFW seed is too small or contains duplicate domains')
-          print(f'Verified LeafShield seed ({len(seed)} domains), identity teardown, session cap and download cleanup barriers.')
+          print(f'Verified LeafShield seed ({len(seed)} domains), identity teardown, download cleanup and privacy-safe Probe learning.')
           PYNATIVE
       - name: Verify exact GeckoView dependency pin
         shell: bash

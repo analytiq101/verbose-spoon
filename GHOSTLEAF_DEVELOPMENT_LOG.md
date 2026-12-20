@@ -615,3 +615,8 @@ Build #186 completed successfully. The generated request-filter runtime, Dart an
 ## 2026-12-20 — Download cancellation and destructive-wipe ordering
 
 Hardened download teardown after identifying a race between active downloads and identity/vault destruction. Native Gecko download jobs now signal completion through a latch; `dropAll()` closes active streams and waits up to five seconds. Quick Panic and Erase Everything await Dart `DownloadManager.cancelAll()` before calling native panic, and native panic aborts rather than proceeding if Gecko cleanup times out. App exit records timeout. CI includes source-contract checks for the wait barrier and UI ordering. Build #187 is running; device acceptance remains pending.
+
+
+## 2026-12-20 — Build #188 success and Probe privacy hardening started
+
+Build #188 passed native source-contract checks, Dart analysis/tests, native Kotlin tests, split-ABI APK build and signed test artifact publication (`GhostLeaf-Test-188`). Native Gecko download cleanup now waits up to five seconds for active workers and aborts destructive identity operations if cleanup times out. Dart-managed downloads are cancelled before native Quick Panic/Erase Everything. Next implementation batch addresses previously identified Probe weaknesses: mixed-origin evidence aggregation, plaintext SharedPreferences evidence, identity lock/deletion lifecycle, explicit learned-rule dismissal and stale rules UI. Evidence is being made memory-only, confidence is evaluated per origin, and explicit allow/block actions suppress re-promotion. Build #189 pending.

@@ -1766,6 +1766,42 @@ class DownloadPrivacyTest {
     }
 }
 GHOSTLEAF_EOF
+mkdir -p "android/app/src/test/kotlin/com/ghostleaf/ghostleaf"
+cat > android/app/src/test/kotlin/com/ghostleaf/ghostleaf/ProbeConfidenceTest.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ProbeConfidenceTest {
+    @Test fun mixedEvidenceFromDifferentOriginsDoesNotCombine() {
+        val evidence = linkedMapOf<String, Set<String>>()
+        evidence["site-one.example"] = setOf("beacon")
+        for (i in 2..8) evidence["site-$i.example"] = setOf("script", "xmlhttprequest")
+        assertFalse(probeQualifies(evidence, signal = true))
+    }
+
+    @Test fun sharedCdnScriptRequestsWithoutTrackerSignalDoNotQualify() {
+        val evidence = (1..12).associate { "site-$it.example" to setOf("script", "xmlhttprequest") }
+        assertFalse(probeQualifies(evidence, signal = false))
+    }
+
+    @Test fun suspiciousHostNeedsScriptEvidenceAcrossEightOrigins() {
+        val seven = (1..7).associate { "site-$it.example" to setOf("xmlhttprequest") }
+        val eight = seven + ("site-8.example" to setOf("script"))
+        assertFalse(probeQualifies(seven, signal = true))
+        assertTrue(probeQualifies(eight, signal = true))
+    }
+
+    @Test fun beaconEvidenceMustComeFromFiveDistinctOrigins() {
+        val four = (1..4).associate { "site-$it.example" to setOf("beacon") }
+        val five = four + ("site-5.example" to setOf("ping"))
+        assertFalse(probeQualifies(four, signal = false))
+        assertTrue(probeQualifies(five, signal = false))
+    }
+}
+GHOSTLEAF_EOF
 mkdir -p "$(dirname android/app/src/main/kotlin/com/ghostleaf/ghostleaf/IdentityManager.kt)"
 cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/IdentityManager.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
@@ -3339,6 +3375,11 @@ class TabRecord(val id: String, val identityId: String) {
  * All tabs of all identities. Every public method takes the identity id and checks that the tab really
  * belongs to it and that the identity is unlocked: the Flutter side cannot reach another identity's tab by guessing an id.
  */
+internal fun probeQualifies(evidenceByOrigin: Map<String, Set<String>>, signal: Boolean): Boolean {
+    val beaconOrigins = evidenceByOrigin.values.count { it.contains("beacon") || it.contains("ping") }
+    val scriptOrigins = evidenceByOrigin.values.count { it.contains("script") || it.contains("xmlhttprequest") }
+    return beaconOrigins >= 5 || (signal && scriptOrigins >= 8)
+}
 class TabManager(private val ctx: Context, private val ids: IdentityManager, private val downloads: GeckoDownloads) {
     /** Set by Core. Needed to draw native dialogs and launch browser-owned pickers. */
     var activity: android.app.Activity? = null
@@ -3350,7 +3391,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private var pendingFilePrompt: PendingFilePrompt? = null
     private val tabs = LinkedHashMap<String, TabRecord>()
     private val selected = HashMap<String, String>()
-    private val learningPrefs = ctx.getSharedPreferences("ghostleaf_learning", Context.MODE_PRIVATE)
+    private val learningEvidence = HashMap<String, JSONObject>()
     private val learningLock = Any()
     private val loaded: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var extension: WebExtension? = null
@@ -3452,7 +3493,22 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
 
     init {
         ids.closeSessions = { id -> Io.ui { closeAllOf(id) } }
-        ids.onLocked = { id -> Io.ui { onIdentityLocked(id) } }
+        ids.onLocked = { id ->
+            clearLearningEvidence(id)
+            Io.ui { onIdentityLocked(id) }
+        }
+        ids.onRemoved = { id -> clearLearningForIdentity(id) }
+    }
+    private fun clearLearningEvidence(identityId: String) {
+        synchronized(learningLock) {
+            val prefix = identityId + ":"
+            learningEvidence.keys.filter { it.startsWith(prefix) }.forEach { learningEvidence.remove(it) }
+        }
+    }
+    private fun clearLearningForIdentity(identityId: String) {
+        clearLearningEvidence(identityId)
+        ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
+            .edit().remove("flutter.filterConfig." + identityId).apply()
     }
     fun startRuntime() {
         val rt = GeckoHost.get(ctx)
@@ -3536,63 +3592,114 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private fun recordLearnedRequest(tab: TabRecord, targetRaw: String, originRaw: String, typeRaw: String) {
         val appPrefs = ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
         if (!appPrefs.getBoolean("flutter.autoLearnTrackers", true)) return
-        if (runCatching { ids.get(tab.identityId).temporary }.getOrDefault(true)) return
+        val identity = runCatching { ids.get(tab.identityId) }.getOrNull() ?: return
+        if (identity.temporary || ids.isLocked(tab.identityId)) return
         val target = normalizeLearnedHost(targetRaw) ?: return
         val origin = normalizeLearnedHost(originRaw) ?: return
-        if (learnedSiteKey(target) == learnedSiteKey(origin) || protectedLearningHost(target)) return
+        val originSite = learnedSiteKey(origin)
+        if (originSite.isBlank() || originSite == "unknown" ||
+            originSite == learnedSiteKey(target) || protectedLearningHost(target)) return
         val type = typeRaw.trim().lowercase()
         if (type !in setOf("script", "xmlhttprequest", "beacon", "ping")) return
         var activated = false
         synchronized(learningLock) {
+            if (ids.isLocked(tab.identityId)) return@synchronized
             val evidenceKey = tab.identityId + ":" + target
-            val entry = try { JSONObject(learningPrefs.getString(evidenceKey, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
-            val origins = entry.optJSONArray("origins") ?: JSONArray()
-            val originSite = learnedSiteKey(origin)
-            var seenOrigin = false
-            for (i in 0 until origins.length()) if (origins.optString(i) == originSite) seenOrigin = true
-            if (!seenOrigin && origins.length() < 12) origins.put(originSite)
-            val types = entry.optJSONArray("types") ?: JSONArray()
+            val entry = learningEvidence[evidenceKey]?.let { JSONObject(it.toString()) } ?: JSONObject()
+            val evidenceByOrigin = entry.optJSONObject("evidenceByOrigin") ?: JSONObject()
+            val originEvidence = evidenceByOrigin.optJSONObject(originSite) ?: JSONObject()
+            val originTypes = originEvidence.optJSONArray("types") ?: JSONArray()
             var seenType = false
-            for (i in 0 until types.length()) if (types.optString(i) == type) seenType = true
-            if (!seenType && types.length() < 8) types.put(type)
-            val signal = Regex("""(^|[.-])(track|tracking|pixel|analytics|metric|metrics|ads|adserver|adservice|beacon|collect|telemetry|conversion|remarket|retarget)([.-]|$)""").containsMatchIn(target)
-            val beaconSignal = (0 until types.length()).any { types.optString(it) == "beacon" || types.optString(it) == "ping" }
-            val scriptOrXhr = (0 until types.length()).any { types.optString(it) == "script" || types.optString(it) == "xmlhttprequest" }
-            val qualifies = (origins.length() >= 5 && beaconSignal) || (origins.length() >= 8 && signal && scriptOrXhr)
-            val wasActive = entry.optBoolean("active", false)
-            entry.put("origins", origins).put("types", types).put("lastSeen", System.currentTimeMillis())
-                .put("active", wasActive || qualifies)
-            learningPrefs.edit().putString(evidenceKey, entry.toString()).apply()
-            activated = !wasActive && qualifies
-            if (learningPrefs.all.keys.count { it.startsWith(tab.identityId + ":") } > 1500) {
-                val oldest = learningPrefs.all.keys.filter { it.startsWith(tab.identityId + ":") && it != evidenceKey }
-                    .minByOrNull { key ->
-                        try { JSONObject(learningPrefs.getString(key, "{}") ?: "{}").optLong("lastSeen", Long.MAX_VALUE) }
-                        catch (_: Exception) { Long.MAX_VALUE }
+            for (i in 0 until originTypes.length()) if (originTypes.optString(i) == type) seenType = true
+            if (!seenType && originTypes.length() < 4) originTypes.put(type)
+            val now = System.currentTimeMillis()
+            originEvidence.put("types", originTypes).put("lastSeen", now)
+            evidenceByOrigin.put(originSite, originEvidence)
+            if (evidenceByOrigin.length() > 12) {
+                var oldestKey: String? = null
+                var oldestTime = Long.MAX_VALUE
+                val keys = evidenceByOrigin.keys()
+                while (keys.hasNext()) {
+                    val candidate = keys.next()
+                    if (candidate == originSite) continue
+                    val seen = evidenceByOrigin.optJSONObject(candidate)?.optLong("lastSeen", Long.MAX_VALUE) ?: Long.MAX_VALUE
+                    if (seen < oldestTime) {
+                        oldestTime = seen
+                        oldestKey = candidate
                     }
-                if (oldest != null) learningPrefs.edit().remove(oldest).apply()
-            }
-            if (activated) {
-                val configKey = "flutter.filterConfig." + tab.identityId
-                val config = try { JSONObject(appPrefs.getString(configKey, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
-                val learned = config.optJSONArray("learned") ?: JSONArray()
-                var alreadyPresent = false
-                for (i in 0 until learned.length()) if (learned.optString(i) == target) alreadyPresent = true
-                if (!alreadyPresent) learned.put(target)
-                val customRules = config.optJSONArray("customRules") ?: JSONArray()
-                var customIndex = -1
-                for (i in 0 until customRules.length()) {
-                    if (customRules.optJSONObject(i)?.optString("host") == target) customIndex = i
                 }
-                if (customIndex < 0) {
+                oldestKey?.let { evidenceByOrigin.remove(it) }
+            }
+            val evidenceMap = linkedMapOf<String, Set<String>>()
+            val originKeys = evidenceByOrigin.keys()
+            while (originKeys.hasNext()) {
+                val key = originKeys.next()
+                val values = evidenceByOrigin.optJSONObject(key)?.optJSONArray("types") ?: JSONArray()
+                val typeSet = linkedSetOf<String>()
+                for (i in 0 until values.length()) typeSet.add(values.optString(i))
+                evidenceMap[key] = typeSet
+            }
+            val signal = Regex("""(^|[.-])(track|tracking|pixel|analytics|metric|metrics|ads|adserver|adservice|beacon|collect|telemetry|conversion|remarket|retarget)([.-]|$)""").containsMatchIn(target)
+            val qualifies = probeQualifies(evidenceMap, signal)
+            val configKey = "flutter.filterConfig." + tab.identityId
+            val config = try { JSONObject(appPrefs.getString(configKey, "{}") ?: "{}") } catch (_: Exception) { JSONObject() }
+            fun matchesConfiguredHost(array: JSONArray): Boolean {
+                for (i in 0 until array.length()) {
+                    val configured = normalizeLearnedHost(array.optString(i)) ?: continue
+                    if (target == configured || target.endsWith("." + configured)) return true
+                }
+                return false
+            }
+            val allow = config.optJSONArray("allow") ?: JSONArray()
+            val block = config.optJSONArray("block") ?: JSONArray()
+            val dismissed = config.optJSONArray("dismissedLearned") ?: JSONArray()
+            val suppressed = matchesConfiguredHost(allow) || matchesConfiguredHost(block) || matchesConfiguredHost(dismissed)
+            val wasActive = entry.optBoolean("active", false)
+            val active = qualifies && !suppressed
+            entry.put("evidenceByOrigin", evidenceByOrigin).put("lastSeen", now).put("active", active)
+            learningEvidence[evidenceKey] = JSONObject(entry.toString())
+            val prefix = tab.identityId + ":"
+            val identityEntries = learningEvidence.entries.filter { it.key.startsWith(prefix) }
+            if (identityEntries.size > 1500) {
+                val oldest = identityEntries.filter { it.key != evidenceKey }
+                    .minByOrNull { it.value.optLong("lastSeen", Long.MAX_VALUE) }
+                if (oldest != null) learningEvidence.remove(oldest.key)
+            }
+            val learned = config.optJSONArray("learned") ?: JSONArray()
+            val customRules = config.optJSONArray("customRules") ?: JSONArray()
+            if (suppressed || (!active && wasActive)) {
+                val keptLearned = JSONArray()
+                for (i in 0 until learned.length()) if (learned.optString(i) != target) keptLearned.put(learned.optString(i))
+                val keptRules = JSONArray()
+                for (i in 0 until customRules.length()) {
+                    val rule = customRules.optJSONObject(i) ?: continue
+                    if (rule.optString("host") == target && rule.optString("source") == "probe") continue
+                    keptRules.put(rule)
+                }
+                val removedRule = keptLearned.length() != learned.length() || keptRules.length() != customRules.length()
+                config.put("learned", keptLearned).put("customRules", keptRules)
+                appPrefs.edit().putString(configKey, config.toString()).apply()
+                if (removedRule || (!suppressed && wasActive && !active)) activated = true
+            } else if (active) {
+                var learnedPresent = false
+                for (i in 0 until learned.length()) if (learned.optString(i) == target) learnedPresent = true
+                if (!learnedPresent) learned.put(target)
+                var rulePresent = false
+                for (i in 0 until customRules.length()) {
+                    if (customRules.optJSONObject(i)?.optString("host") == target) rulePresent = true
+                }
+                if (!rulePresent) {
                     customRules.put(JSONObject()
                         .put("host", target)
                         .put("enabled", true)
                         .put("source", "probe")
-                        .put("updatedAt", System.currentTimeMillis()))
+                        .put("updatedAt", now))
                 }
-                config.put("learned", learned).put("customRules", customRules)
-                appPrefs.edit().putString(configKey, config.toString()).apply()
+                if (!learnedPresent || !rulePresent || !wasActive) {
+                    config.put("learned", learned).put("customRules", customRules)
+                    appPrefs.edit().putString(configKey, config.toString()).apply()
+                    activated = true
+                }
             }
         }
         if (activated) refreshFilterConfig(tab.identityId)
@@ -7425,6 +7532,17 @@ class AppSettings extends ChangeNotifier {
     final oppositeList = List<String>.from(config[opposite] as List)..remove(host);
     final target = List<String>.from(config[action] as List);
     if (!target.contains(host)) target.add(host);
+    final learned = List<String>.from(config['learned'] as List)..remove(host);
+    final customRules = (config['customRules'] as List)
+        .whereType<Map>()
+        .map((rule) => Map<String, dynamic>.from(rule))
+        .where((rule) => !(rule['host'] == host && rule['source'] == 'probe'))
+        .toList();
+    final dismissed = List<String>.from(config['dismissedLearned'] as List? ?? const <String>[]);
+    if (!dismissed.contains(host)) dismissed.add(host);
+    config['learned'] = learned;
+    config['customRules'] = customRules;
+    config['dismissedLearned'] = dismissed;
     config[opposite] = oppositeList;
     config[action] = target;
     await _set('filterConfig.$identityId', jsonEncode(config));
@@ -7432,7 +7550,9 @@ class AppSettings extends ChangeNotifier {
   Future<void> removeFilterException(String identityId, String action, String host) async {
     final config = _filterConfig(identityId);
     final values = List<String>.from(config[action] as List)..remove(host);
+    final dismissed = List<String>.from(config['dismissedLearned'] as List? ?? const <String>[])..remove(host);
     config[action] = values;
+    config['dismissedLearned'] = dismissed;
     await _set('filterConfig.$identityId', jsonEncode(config));
   }
 }

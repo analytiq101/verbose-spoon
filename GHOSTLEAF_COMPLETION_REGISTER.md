@@ -163,3 +163,11 @@ GhostLeaf is complete only when:
 - Quick Panic and Erase Everything now cancel Dart-managed downloads before invoking native identity destruction. Native destructive operations fail closed with `DOWNLOAD_CLEANUP_TIMEOUT` if active Gecko download cleanup does not complete.
 - App-exit cleanup records a timeout event rather than silently assuming all temporary files were removed.
 - Added CI source-contract checks for the cleanup barrier and the required UI call ordering. Build #187 is verifying this batch; device testing remains pending.
+
+
+## 2026-12-20 — Build #187/#188 verified; Probe hardening started
+
+- Build #187 passed: LeafShield source-of-truth extraction, NSFW category per-tab runtime tests, download URL redaction unit tests, Dart/native tests and split-ABI APK build. Signed test artifact: `GhostLeaf-Test-187`.
+- Build #188 passed: native download cleanup latch, five-second completion barrier, fail-closed Quick Panic/Erase Everything timeout handling, and cancellation-before-destruction ordering. Signed test artifact: `GhostLeaf-Test-188` (artifact ID `17370049250`).
+- Probe implementation batch now starts from already-collected findings: remove plaintext `ghostleaf_learning` SharedPreferences evidence; use per-origin request-type evidence; require an unlocked, existing, non-temporary identity; clear ephemeral evidence on lock and filter config on identity deletion; make auto-promotion reversible; suppress re-promotion after explicit allow/block and refresh the rules UI.
+- Added pure Kotlin confidence tests for mixed evidence, shared CDNs, suspicious tracker signals and distinct-origin beacon evidence. Build #189 will verify this batch; device testing remains pending.
