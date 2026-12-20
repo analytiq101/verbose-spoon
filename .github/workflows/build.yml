@@ -80,13 +80,13 @@ jobs:
           settings.write_text(text)
           wrapper = Path('android/gradle/wrapper/gradle-wrapper.properties')
           text = wrapper.read_text()
-          text, n = re.subn(r'gradle-[0-9.]+-(?:all|bin)\.zip', 'gradle-9.6.0-bin.zip', text)
+          text, n = re.subn(r'gradle-[0-9.]+-(?:all|bin)\.zip', 'gradle-9.9.4-bin.zip', text)
           if n != 1:
               raise SystemExit(f'Expected one Gradle distribution URL; found {n}')
           lines = [line for line in text.splitlines() if not line.startswith('distributionSha256Sum=')]
           for index, line in enumerate(lines):
               if line.startswith('distributionUrl='):
-                  lines.insert(index + 1, 'distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01')
+                  lines.insert(index + 1, 'distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b')
                   break
           else:
               raise SystemExit('Gradle distributionUrl was not found for checksum pinning')
@@ -98,7 +98,7 @@ jobs:
                   text += ('\n' if text and not text.endswith('\n') else '') + flag + '\n'
           props.write_text(text)
           PYTOOL
-          grep -Fx 'distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01' android/gradle/wrapper/gradle-wrapper.properties
+          grep -Fx 'distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b' android/gradle/wrapper/gradle-wrapper.properties
       - name: Configure Gradle dependency caching
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
