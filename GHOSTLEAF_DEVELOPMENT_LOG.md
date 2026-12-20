@@ -652,3 +652,9 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Gesture regression: a second touch now cancels pull-to-refresh so pinch/zoom cannot trigger a reload.
 - Added static regression contracts for all changes and expanded the device acceptance checklist.
 - No workflow was started for an individual fix. One grouped final workflow is required after this commit.
+
+
+## Final grouped verification trigger
+
+- The complete source, regression-contract, audit-register and device-checklist batch is committed as `9cc857f4fbde42fa8bbde29c03a0ad75a158775b`.
+- This documentation checkpoint requests the single final CI run for that complete batch; no individual-fix workflows are being started.
