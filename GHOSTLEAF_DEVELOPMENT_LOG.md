@@ -566,3 +566,6 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Commits in this batch: `9d8eafd314dc8b63bab0f9e07e96d51226e89379` (generator pin), `007a454ba926cb2fd142ba3f3ac2b2f2f4c06492` (CI guard), `c40e82904c4cd1c17dc4bc5ce788428e80c3bfb5` (audit), `d35d7570e259569f2d76b431958d367fa412c90b` (register).
 - Verification: pending a grouped CI run against the final batch commit. Do not mark green until the workflow finishes successfully. uBlock Origin 1.77.4 and browser runtime behaviour were not intentionally changed.
 - Remaining supply-chain tasks: commit/enforce the captured `pubspec.lock`, add reviewed Gradle dependency verification metadata, and verify Android Gradle Plugin/Maven plugin provenance. Device acceptance remains outstanding.
+
+
+- Guard review correction: changed the workflow's floating-selector rejection to a fixed-string match (`grep -Fq 'geckoview-omni:162.+'`) so it cannot be defeated by shell/regex escaping. The exact-version count check remains the primary assertion. This correction is included before the next CI validation.
