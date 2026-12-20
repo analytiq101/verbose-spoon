@@ -33,7 +33,9 @@ jobs:
           node-version: '22'
 
       - name: Validate module syntax
-        run: node --check LEAFSHIELD/nsfw/index.mjs
+        run: |
+          node --check LEAFSHIELD/nsfw/index.mjs
+          node --check LEAFSHIELD/nsfw/update.mjs
 
       - name: Run NSFW regression tests
         run: node --test LEAFSHIELD/nsfw/tests/*.test.mjs
