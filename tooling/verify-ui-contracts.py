@@ -383,6 +383,9 @@ check("media notification exposes play/pause/stop and routes audio focus to Geck
       "ACTION_STOP" in media_service and
       "notifySystemAudioFocusChange" in media_service and
       "MediaSession.Delegate" in tabs_native)
+check("media service imports the Android platform PlaybackState API",
+      "import android.media.session.PlaybackState" in media_service and
+      "import android.media.PlaybackState" not in media_service)
 check("closing or locking a tab identity stops its background media service",
       "MediaPlaybackController.stopFor(ctx, it)" in tabs_native and
       "fun stopFor(context: Context, session: GeckoSession)" in media_service)

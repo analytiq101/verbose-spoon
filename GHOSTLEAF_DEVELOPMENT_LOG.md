@@ -508,3 +508,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Corrected `MediaPlaybackController.bind`: switching to a different media session now pauses the previous session and stops its old foreground service before binding the new one. Binding a private/temporary identity always stops any existing background service; private playback remains foreground-only and suspends when inactive.
 - This prevents a notification/service from continuing to control a previous normal identity after the active media owner changes to a private identity.
 - Added a static contract for the identity-switch cleanup path. The first CI run for the background-audio batch will include this correction.
+
+## 2026-12-20 — Build #160 Android media service import fix
+
+- Build #160 run `50559643807` — source generation, all uBlock/Probe/Rules steps, Flutter analysis, UI contracts and Dart tests passed. Kotlin compilation failed only because the new media service imported `PlaybackState` from `android.media`; the correct Android class is `android.media.session.PlaybackState`.
+- Corrected the import and added a CI contract preventing the wrong package from returning.
+- No media-service behaviour changed in this correction.
+- Next: rerun grouped CI and verify Kotlin tests, release APK build, signing and checksums.
