@@ -20,6 +20,18 @@ This is an initial seed, not a comprehensive catalogue and not a content classif
 
 The list is not a substitute for SafeSearch, platform-level parental controls, or a broader network policy.
 
+## Signed update verification
+
+`update.mjs` verifies an Ed25519-signed JSON payload before an update is accepted. The signature covers the exact UTF-8 payload bytes; do not parse and re-serialize the payload before verification. The verifier enforces the list ID, strictly increasing semantic version, future expiry, domain syntax, uniqueness, and a maximum payload/domain count.
+
+The caller must supply the public key pinned by the application. No production key is embedded in this repository yet. This module does not download updates, persist versions, rotate keys, or atomically install a new list. Those responsibilities must be implemented by the host application before remote updates are enabled.
+
+Run all Node tests with:
+
+```sh
+node --test LEAFSHIELD/nsfw/tests/*.test.mjs
+```
+
 ## Integration
 
 Import `evaluateUrl` from `index.mjs` and call it before allowing a navigation/request. A blocked result has `blocked: true` and reason `adult-domain-match`.
