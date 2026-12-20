@@ -367,6 +367,15 @@ check("media service imports the Android platform PlaybackState API",
 check("closing or locking a tab identity stops its background media service",
       "MediaPlaybackController.stopFor(ctx, it)" in tabs_native and
       "fun stopFor(context: Context, session: GeckoSession)" in media_service)
+media_delegate_start = tabs_native.index("s.setMediaSessionDelegate")
+media_delegate_end = tabs_native.index("s.setPictureInPictureDelegate", media_delegate_start)
+media_delegate = tabs_native[media_delegate_start:media_delegate_end]
+activated_start = media_delegate.index("override fun onActivated(")
+activated_end = media_delegate.index("override fun onPlay(", activated_start)
+play_end = media_delegate.index("override fun onPause(", activated_end)
+check("media-session activation on a tab switch cannot steal or pause another tab playback",
+      "MediaPlaybackController.bind" not in media_delegate[activated_start:activated_end] and
+      "MediaPlaybackController.start(ctx, session, mediaSession, !i.temporary)" in media_delegate[activated_end:play_end])
 check("switching to private or another media identity stops the previous background service",
       "service?.stopPlayback()" in media_service and
       "if (!allowBackground)" in media_service and

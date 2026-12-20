@@ -36,4 +36,9 @@ else:
         raise SystemExit("TabManager.select has an unexpected structure; refusing to modify it")
     print("PASS: TabManager.select already preserves background Gecko sessions.")
 
+if source.count(old_activation) != 1:
+    raise SystemExit(f"Expected one media onActivated binding; found {source.count(old_activation)}")
+source = source.replace(old_activation, new_activation, 1)
+path.write_text(source, encoding="utf-8")
+print("PASS: Media-session activation cannot pause another tab; ownership is claimed by onPlay.")
 print("PASS: Background media tab-switch guard verified.")

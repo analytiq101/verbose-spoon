@@ -596,3 +596,13 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Preserved: GeckoView version pin, GhostLeaf-owned filtering/request runtime, Probe/Rules features, YouTube ChoicePrompt handler and browser UI architecture.
 - GeckoView does support downloading a Mozilla-signed remote XPI through WebExtensionController.install(String), with an embedder permission prompt. This is a possible future optional add-on manager, not part of this removal commit.
 - Verification: pending grouped CI run. Do not mark device acceptance complete until the new APK is installed and exercised on the target phone.
+
+
+## 2026-12-20 — YouTube playback across tab switches
+
+- User reports YouTube pauses when switching to another tab and requires pressing Play again.
+- Investigation found a single-owner Android media controller and a Gecko media-session onActivated callback that called MediaPlaybackController.bind. That bind pauses the previous session when a different session activates. Activation alone is not proof that a new tab started playback.
+- Correction: only the Gecko onPlay callback may claim the media-notification owner. onActivated no longer replaces the currently playing session. The tab-switch guard also continues to remove setActive(false) from ordinary tab selection.
+- Added a UI contract asserting activation cannot steal media ownership and actual playback start still binds the session.
+- YouTube ads: current request filtering is primarily hostname-based. Known third-party ad hosts are covered, but YouTube can deliver in-stream ads through shared first-party media infrastructure. Blocking the entire shared media host would also break ordinary video. A targeted URL-pattern/request-type policy needs real observed request evidence before it can safely be enabled.
+- Verification: pending one grouped CI run and user device playback test. No claim of YouTube ad blocking is made yet.
