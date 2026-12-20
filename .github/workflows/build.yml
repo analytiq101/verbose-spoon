@@ -99,6 +99,10 @@ jobs:
           props.write_text(text)
           PYTOOL
           grep -Fx 'distributionSha256Sum=bbaeb2fef8710818cf0e261201dab964c572f92b942812df0c3620d62a529a01' android/gradle/wrapper/gradle-wrapper.properties
+      - name: Configure Gradle dependency caching
+        uses: gradle/actions/setup-gradle@48b5f213c81028ace310571dc5ec0fbbca0b2947 # v4.4.3
+        with:
+          cache-read-only: false
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh
