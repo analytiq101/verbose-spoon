@@ -14,7 +14,7 @@ permissions:
 
 concurrency:
   group: leafshield-nsfw-tests
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   test:
