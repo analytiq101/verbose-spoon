@@ -7633,6 +7633,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   IntegrityReport _integrity = IntegrityReport.unknown;
   bool _booted = false;
   bool _showHome = true;
+  bool _exitDialogOpen = false;
   bool _returnedFromBackground = false;
   Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
   String _shownUrl = '';
@@ -8438,29 +8439,37 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     }
   }
   Future<void> _exitApp() async {
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Exit GhostLeaf?'),
-        content: const Text('Open tabs will be saved according to their identity settings.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
-        ],
-      ),
-    );
-    if (leave != true || !mounted) return;
-    _urlFocus.unfocus();
-    setState(() {
-      _showHome = true;
-      _shownUrl = '';
-      _urlCtl.clear();
-    });
+    // Back can be delivered more than once while the confirmation dialog is opening.
+    // Keep one exit transaction active so duplicate dialogs cannot race each other.
+    if (_exitDialogOpen || !mounted) return;
+    _exitDialogOpen = true;
     try {
-      await GeckoApi.appState(foreground: false);
-    } catch (_) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Exit GhostLeaf?'),
+          content: const Text('Open tabs will be saved according to their identity settings.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+          ],
+        ),
+      );
+      if (leave != true || !mounted) return;
+      _urlFocus.unfocus();
+      setState(() {
+        _showHome = true;
+        _shownUrl = '';
+        _urlCtl.clear();
+      });
+      try {
+        await GeckoApi.appState(foreground: false);
+      } catch (_) {
+      }
+      if (mounted) SystemNavigator.pop();
+    } finally {
+      _exitDialogOpen = false;
     }
-    if (mounted) SystemNavigator.pop();
   }
   @override
   Widget build(BuildContext context) {
@@ -11104,6 +11113,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   IntegrityReport _integrity = IntegrityReport.unknown;
   bool _booted = false;
   bool _showHome = true;
+  bool _exitDialogOpen = false;
   bool _returnedFromBackground = false;
   Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
   String _shownUrl = '';
@@ -11909,29 +11919,37 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     }
   }
   Future<void> _exitApp() async {
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Exit GhostLeaf?'),
-        content: const Text('Open tabs will be saved according to their identity settings.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
-        ],
-      ),
-    );
-    if (leave != true || !mounted) return;
-    _urlFocus.unfocus();
-    setState(() {
-      _showHome = true;
-      _shownUrl = '';
-      _urlCtl.clear();
-    });
+    // Back can be delivered more than once while the confirmation dialog is opening.
+    // Keep one exit transaction active so duplicate dialogs cannot race each other.
+    if (_exitDialogOpen || !mounted) return;
+    _exitDialogOpen = true;
     try {
-      await GeckoApi.appState(foreground: false);
-    } catch (_) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Exit GhostLeaf?'),
+          content: const Text('Open tabs will be saved according to their identity settings.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+          ],
+        ),
+      );
+      if (leave != true || !mounted) return;
+      _urlFocus.unfocus();
+      setState(() {
+        _showHome = true;
+        _shownUrl = '';
+        _urlCtl.clear();
+      });
+      try {
+        await GeckoApi.appState(foreground: false);
+      } catch (_) {
+      }
+      if (mounted) SystemNavigator.pop();
+    } finally {
+      _exitDialogOpen = false;
     }
-    if (mounted) SystemNavigator.pop();
   }
   @override
   Widget build(BuildContext context) {
@@ -14534,6 +14552,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   IntegrityReport _integrity = IntegrityReport.unknown;
   bool _booted = false;
   bool _showHome = true;
+  bool _exitDialogOpen = false;
   bool _returnedFromBackground = false;
   Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
   String _shownUrl = '';
@@ -15339,29 +15358,37 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     }
   }
   Future<void> _exitApp() async {
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Exit GhostLeaf?'),
-        content: const Text('Open tabs will be saved according to their identity settings.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
-        ],
-      ),
-    );
-    if (leave != true || !mounted) return;
-    _urlFocus.unfocus();
-    setState(() {
-      _showHome = true;
-      _shownUrl = '';
-      _urlCtl.clear();
-    });
+    // Back can be delivered more than once while the confirmation dialog is opening.
+    // Keep one exit transaction active so duplicate dialogs cannot race each other.
+    if (_exitDialogOpen || !mounted) return;
+    _exitDialogOpen = true;
     try {
-      await GeckoApi.appState(foreground: false);
-    } catch (_) {
+      final leave = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Exit GhostLeaf?'),
+          content: const Text('Open tabs will be saved according to their identity settings.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Exit')),
+          ],
+        ),
+      );
+      if (leave != true || !mounted) return;
+      _urlFocus.unfocus();
+      setState(() {
+        _showHome = true;
+        _shownUrl = '';
+        _urlCtl.clear();
+      });
+      try {
+        await GeckoApi.appState(foreground: false);
+      } catch (_) {
+      }
+      if (mounted) SystemNavigator.pop();
+    } finally {
+      _exitDialogOpen = false;
     }
-    if (mounted) SystemNavigator.pop();
   }
   @override
   Widget build(BuildContext context) {
