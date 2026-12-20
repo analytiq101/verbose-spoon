@@ -148,10 +148,12 @@ jobs:
               raise SystemExit('Erase Everything must cancel Dart downloads before native identity destruction')
           if not privacy_test.is_file():
               raise SystemExit('Download URL privacy regression tests were not generated')
-          if 'ghostleaf_learning' in tabs:
-              raise SystemExit('Probe evidence must not be persisted as plaintext SharedPreferences')
+          if 'ghostleaf_learning' in tabs or 'learningPrefs' in tabs:
+              raise SystemExit('Probe evidence must be memory-only, not plaintext SharedPreferences')
           if 'probeQualifies(evidenceMap, signal)' not in tabs or 'ids.isLocked(tab.identityId)' not in tabs:
               raise SystemExit('Probe promotion must use per-origin evidence and require an unlocked identity')
+          if 'learningEvidence.entries' not in tabs or 'pathPatterns' not in tabs or 'queryKeys' not in tabs:
+              raise SystemExit('Probe candidate API must expose memory-only, bounded request-pattern evidence')
           if 'ids.onRemoved' not in tabs or 'clearLearningForIdentity' not in tabs:
               raise SystemExit('Probe evidence and identity filter settings must be cleared on identity deletion')
           if 'dismissedLearned' not in settings or not probe_test.is_file():

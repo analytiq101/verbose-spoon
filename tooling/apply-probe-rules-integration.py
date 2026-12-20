@@ -15,19 +15,28 @@ replace(tabs,
 '''    /** Identity-scoped Probe evidence. Only hostnames and aggregate evidence are returned. */
     fun probeCandidates(identityId: String): String {
         if (identityId.isBlank()) return "[]"
+        val identity = runCatching { ids.get(identityId) }.getOrNull() ?: return "[]"
+        if (identity.temporary || ids.isLocked(identityId)) return "[]"
         val prefix = identityId + ":"
         val out = JSONArray()
         synchronized(learningLock) {
-            learningPrefs.all.entries
+            learningEvidence.entries
                 .filter { it.key.startsWith(prefix) }
-                .mapNotNull { (key, raw) ->
+                .mapNotNull { (key, entry) ->
                     val host = key.removePrefix(prefix)
-                    val entry = try { JSONObject(raw as? String ?: "{}") } catch (_: Exception) { null } ?: return@mapNotNull null
-                    val origins = entry.optJSONArray("origins") ?: JSONArray()
-                    val types = entry.optJSONArray("types") ?: JSONArray()
-                    if (origins.length() == 0) return@mapNotNull null
+                    val evidenceByOrigin = entry.optJSONObject("evidenceByOrigin") ?: JSONObject()
+                    if (evidenceByOrigin.length() == 0) return@mapNotNull null
+                    val types = JSONArray()
+                    val typeSet = linkedSetOf<String>()
+                    val origins = evidenceByOrigin.keys()
+                    while (origins.hasNext()) {
+                        val origin = origins.next()
+                        val originTypes = evidenceByOrigin.optJSONObject(origin)?.optJSONArray("types") ?: JSONArray()
+                        for (i in 0 until originTypes.length()) typeSet.add(originTypes.optString(i))
+                    }
+                    typeSet.forEach { types.put(it) }
                     JSONObject().put("host", host)
-                        .put("originCount", origins.length())
+                        .put("originCount", evidenceByOrigin.length())
                         .put("types", types)
                         .put("active", entry.optBoolean("active", false))
                         .put("lastSeen", entry.optLong("lastSeen", 0L))

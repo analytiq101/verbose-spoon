@@ -630,3 +630,8 @@ Build #189 stopped at the new static contract step because the workflow inspecte
 ## 2026-12-20 — Probe request-pattern patch alignment
 
 Build #190 passed the corrected source-contract step but failed in `patch-probe-request-evidence.py` because its legacy `origins`/`types` persistence anchor no longer matched the per-origin evidence model. Updated the patch script to persist bounded path patterns, query-key names and request counts alongside per-origin evidence. No full Dart/native test or APK build ran in #190; #191 will verify.
+
+
+## 2026-12-20 — Probe candidate API and dismissal follow-up
+
+Build #191 stopped at Dart analysis due a strict raw-type warning from the newly added custom-rule filter; changed the collection to a typed `List<Map<String, Object?>>`. The Probe integration script still read the removed plaintext learning preferences, so it is now aligned to the in-memory per-origin evidence map and enforces identity existence/unlock/temporary checks. Manual removal and upsert now maintain the `dismissedLearned` set so Probe promotion respects user choices. Build #192 pending.

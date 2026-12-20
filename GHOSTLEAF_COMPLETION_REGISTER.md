@@ -184,3 +184,11 @@ GhostLeaf is complete only when:
 - Build #190 passed the corrected native source-contract check, then stopped in `tooling/patch-probe-request-evidence.py`: its legacy persistence anchor expected flat `origins`/`types` fields, while the new Probe implementation stores per-origin evidence.
 - Updated the patch script to persist bounded `pathPatterns`, `queryKeys` and `requestCount` alongside the new `evidenceByOrigin` structure. Full URLs and query values remain excluded; only sanitized path patterns and query-key names are recorded.
 - Build #191 will verify the integrated request-pattern UI and Probe tests. #190 did not reach Dart/native tests or APK build.
+
+
+## 2026-12-20 — Probe candidate API and dismissal follow-up
+
+- Build #191 reached Dart analysis and stopped on a new `strict_raw_type` warning caused by an untyped `Map` conversion in `settings_store.dart`; corrected it to `List<Map<String, Object?>>`.
+- Updated `apply-probe-rules-integration.py` so the Probe candidate API reads the new in-memory `learningEvidence` map, derives origin/type summaries per origin, and returns no candidates for locked or temporary identities. It no longer references removed plaintext `learningPrefs`.
+- Updated manual custom-rule removal and upsert paths to add/remove `dismissedLearned`, preventing an explicitly removed Probe rule from being re-promoted and allowing intentional re-enable.
+- Build #192 will verify these changes and the bounded path-pattern/query-key evidence UI. #191 did not reach native tests or APK build.

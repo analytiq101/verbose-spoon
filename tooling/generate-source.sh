@@ -7491,6 +7491,9 @@ class AppSettings extends ChangeNotifier {
     } else if (!rules.any((r) => r['host'] == host)) {
       rules.add(rule);
     }
+    final dismissed = List<String>.from(config['dismissedLearned'] as List? ?? const <String>[])
+      ..remove(host)..remove(oldHost);
+    config['dismissedLearned'] = dismissed;
     config['customRules'] = rules;
     await _set('filterConfig.$identityId', jsonEncode(config));
   }
@@ -7508,6 +7511,9 @@ class AppSettings extends ChangeNotifier {
     final rules = List<Map<String, Object?>>.from(config['customRules'] as List)..removeWhere((r) => r['host'] == host);
     config['customRules'] = rules;
     config['learned'] = List<String>.from(config['learned'] as List)..remove(host);
+    final dismissed = List<String>.from(config['dismissedLearned'] as List? ?? const <String>[]);
+    if (!dismissed.contains(host)) dismissed.add(host);
+    config['dismissedLearned'] = dismissed;
     await _set('filterConfig.$identityId', jsonEncode(config));
   }
   List<String> filterExceptions(String identityId, String action) =>
@@ -7533,11 +7539,8 @@ class AppSettings extends ChangeNotifier {
     final target = List<String>.from(config[action] as List);
     if (!target.contains(host)) target.add(host);
     final learned = List<String>.from(config['learned'] as List)..remove(host);
-    final customRules = (config['customRules'] as List)
-        .whereType<Map>()
-        .map((rule) => Map<String, dynamic>.from(rule))
-        .where((rule) => !(rule['host'] == host && rule['source'] == 'probe'))
-        .toList();
+    final customRules = List<Map<String, Object?>>.from(config['customRules'] as List)
+      ..removeWhere((rule) => rule['host'] == host && rule['source'] == 'probe');
     final dismissed = List<String>.from(config['dismissedLearned'] as List? ?? const <String>[]);
     if (!dismissed.contains(host)) dismissed.add(host);
     config['learned'] = learned;
