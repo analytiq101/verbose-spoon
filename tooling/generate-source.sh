@@ -10769,7 +10769,7 @@ android {
     }
 }
 dependencies {
-    implementation("org.mozilla.geckoview:geckoview-omni:162.+")
+    implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment:1.8.5")
@@ -14180,7 +14180,7 @@ android {
     }
 }
 dependencies {
-    implementation("org.mozilla.geckoview:geckoview-omni:162.+")
+    implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment:1.8.5")
@@ -17705,7 +17705,7 @@ android {
     }
 }
 dependencies {
-    implementation("org.mozilla.geckoview:geckoview-omni:162.+")
+    implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")
     implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.biometric:biometric:1.1.0")
     implementation("androidx.fragment:fragment:1.8.5")
