@@ -555,3 +555,14 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - The workflow uploads these files as `GhostLeaf-Dependency-Audit-<run>` so the exact GeckoView 162.x patch can be verified before replacing the dynamic `162.+` selector. This does not guess or prematurely pin a version.
 - This workflow change has not yet been exercised; the dependency artifact and lockfile are not yet verified or committed as release inputs.
 - Keep uBO 1.77.4 and its packaging/dashboard integration unchanged.
+
+
+## 2026-12-20 — GeckoView dependency pin and CI guard
+
+- Inspected Build #171's `GhostLeaf-Dependency-Audit-171` artifact (run `50570466164`, artifact `17342604996`). Its resolved-version record reports GeckoView `162.0.20261214154921`; the dependency coordinate is published in the Mozilla Maven repository.
+- Replaced the floating `162.+` GeckoView selector in all three generated Gradle dependency templates with the exact tested version `162.0.20261214154921`.
+- Added a workflow assertion that the generated Android Gradle file contains exactly one dependency at that exact version and rejects a return to `162.+`.
+- Updated `GHOSTLEAF_SECURITY_AUDIT.md` and `GHOSTLEAF_COMPLETION_REGISTER.md` to record the exact pin and remaining supply-chain work.
+- Commits in this batch: `9d8eafd314dc8b63bab0f9e07e96d51226e89379` (generator pin), `007a454ba926cb2fd142ba3f3ac2b2f2f4c06492` (CI guard), `c40e82904c4cd1c17dc4bc5ce788428e80c3bfb5` (audit), `d35d7570e259569f2d76b431958d367fa412c90b` (register).
+- Verification: pending a grouped CI run against the final batch commit. Do not mark green until the workflow finishes successfully. uBlock Origin 1.77.4 and browser runtime behaviour were not intentionally changed.
+- Remaining supply-chain tasks: commit/enforce the captured `pubspec.lock`, add reviewed Gradle dependency verification metadata, and verify Android Gradle Plugin/Maven plugin provenance. Device acceptance remains outstanding.
