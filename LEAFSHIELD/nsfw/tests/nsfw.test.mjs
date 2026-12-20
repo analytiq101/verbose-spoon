@@ -60,3 +60,60 @@ test("reports stable list metadata", () => {
     domainCount: 28
   });
 });
+
+import { generateKeyPairSync, sign } from "node:crypto";
+import { verifyUpdateEnvelope } from "../update.mjs";
+
+function signedEnvelope(payload, privateKey) {
+  const bytes = Buffer.from(JSON.stringify(payload), "utf8");
+  return {
+    payload: bytes.toString("base64"),
+    signature: sign(null, bytes, privateKey).toString("base64")
+  };
+}
+
+const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+const publicKeyPem = publicKey.export({ type: "spki", format: "pem" });
+const validPayload = {
+  list_id: "leafshield-nsfw-core",
+  version: "1.0.1",
+  expires_at: "2099-01-01T00:00:00.000Z",
+  domains: ["example-adult.test", "adult.example.test"]
+};
+
+test("accepts a valid signed newer update", () => {
+  const result = verifyUpdateEnvelope(signedEnvelope(validPayload, privateKey), {
+    publicKeyPem,
+    currentVersion: "1.0.0",
+    now: new Date("2026-12-20T00:00:00.000Z")
+  });
+  assert.equal(result.version, "1.0.1");
+  assert.deepEqual(result.domains, ["adult.example.test", "example-adult.test"]);
+  assert.match(result.payloadSha256, /^[a-f0-9]{64}$/);
+});
+
+test("rejects tampered payloads and signatures", () => {
+  const envelope = signedEnvelope(validPayload, privateKey);
+  envelope.payload = Buffer.from(JSON.stringify({ ...validPayload, version: "9.9.9" })).toString("base64");
+  assert.throws(() => verifyUpdateEnvelope(envelope, { publicKeyPem }), /invalid-signature/);
+});
+
+test("rejects rollback and duplicate versions", () => {
+  const envelope = signedEnvelope(validPayload, privateKey);
+  assert.throws(() => verifyUpdateEnvelope(envelope, { publicKeyPem, currentVersion: "1.0.1" }), /version-not-newer/);
+});
+
+test("rejects expired signed updates", () => {
+  const envelope = signedEnvelope({ ...validPayload, expires_at: "2020-01-01T00:00:00.000Z" }, privateKey);
+  assert.throws(() => verifyUpdateEnvelope(envelope, { publicKeyPem }), /update-expired/);
+});
+
+test("rejects invalid domains and duplicate entries", () => {
+  const envelope = signedEnvelope({ ...validPayload, domains: ["example.com", "example.com"] }, privateKey);
+  assert.throws(() => verifyUpdateEnvelope(envelope, { publicKeyPem }), /invalid-domain-entry/);
+});
+
+test("requires an application-pinned public key", () => {
+  const envelope = signedEnvelope(validPayload, privateKey);
+  assert.throws(() => verifyUpdateEnvelope(envelope), /missing-pinned-public-key/);
+});
