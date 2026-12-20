@@ -60,3 +60,26 @@ test("reports stable list metadata", () => {
     domainCount: 28
   });
 });
+
+test("normalizes IDN hostnames to ASCII and handles ports", () => {
+  assert.equal(normalizeHostname("https://www.pornhub.com:8443/path"), "www.pornhub.com");
+  assert.equal(normalizeHostname("https://例え.テスト"), "xn--r8jz45g.xn--zckzah");
+});
+
+test("rejects IP literals, IPv6, malformed DNS labels and unsupported host forms", () => {
+  assert.equal(normalizeHostname("https://[2001:db8::1]/"), null);
+  assert.equal(normalizeHostname("https://-bad.example"), null);
+  assert.equal(normalizeHostname("https://bad-.example"), null);
+  assert.equal(normalizeHostname("https://a..example"), null);
+  assert.equal(normalizeHostname("https://localhost"), null);
+});
+
+test("rejects malformed custom lists rather than silently ignoring entries", () => {
+  assert.throws(() => isAdultDomain("pornhub.com", ["https://pornhub.com"]), /bare hostnames/i);
+  assert.throws(() => isAdultDomain("pornhub.com", ["bad host.example"]), /invalid domain/i);
+  assert.throws(() => evaluateUrl("pornhub.com", { blockDomains: "pornhub.com" }), /must be arrays/i);
+});
+
+test("rejects duplicate custom entries after normalization", () => {
+  assert.throws(() => isAdultDomain("pornhub.com", ["Pornhub.com", "pornhub.com."]), /duplicate/i);
+});
