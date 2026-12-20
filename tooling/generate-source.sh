@@ -10389,6 +10389,8 @@ GHOSTLEAF_EOF
 cat >> android/build.gradle.kts <<'GHOSTLEAF_EOF'
 allprojects {
     repositories {
+        // Google-hosted Maven Central mirror avoids transient repo1.maven.org 429 responses.
+        maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }
         maven { url = uri("https://maven.mozilla.org/maven2/") }
     }
 }

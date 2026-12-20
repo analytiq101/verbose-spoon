@@ -480,3 +480,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Updated `patch-probe-rules-ui-and-background-tabs.py` to retain the identity returned by `ids.open(identityId)` and pass it to `safeUrl(url, identity)`. This ensures background tabs obey the same normal/private identity HTTP policy as foreground tabs.
 - Added a source contract for the background-tab URL validation path.
 - Next: rerun the grouped build; confirm Kotlin compilation, native tests, release APK, signing and checksums.
+
+## 2026-12-20 — Build #157 Maven mirror fallback
+
+- Build #157 run `50558234790` — Gradle caching, source generation, uBlock/Probe/Rules integrations, all UI contracts, Flutter analysis and Dart tests passed. Native Kotlin security-policy tests again failed while Robolectric attempted to download `org.robolectric:android-all-instrumented:16-robolectric-13921718-i7` from repo1.maven.org, which returned HTTP 429.
+- Added Google's hosted Maven Central mirror `https://maven-central.storage-download.googleapis.com/maven2/` ahead of the existing Mozilla Maven repository in the generated Android project repositories. The normal Maven Central repository remains available as the fallback from the Flutter/Gradle scaffold.
+- Added a contract ensuring the mirror is present in generated Gradle configuration.
+- No production browser behaviour changed in this infrastructure fix.
+- Next: run the grouped build and confirm the Robolectric dependency resolves from the mirror, then complete Kotlin tests and release APK signing.

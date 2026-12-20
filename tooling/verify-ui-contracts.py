@@ -366,6 +366,9 @@ check("background tab URL opens use the identity-aware HTTP policy",
       "val identity = ids.open(identityId)" in background_tabs_patch and
       "safeUrl(url, identity)" in background_tabs_patch and
       "private fun safeUrl(u: String, identity: Identity)" in tabs_native)
+check("Gradle includes a Maven Central mirror before the Mozilla repository",
+      "maven-central.storage-download.googleapis.com/maven2/" in source and
+      "maven.mozilla.org/maven2/" in source)
 
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
