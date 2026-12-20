@@ -102,8 +102,10 @@ replace_once(
 
 replace_once(
     tabs,
-    "                var ok = scheme == \"https\" || request.uri == \"about:blank\" || scheme == \"blob\"\n",
-    "                var ok = scheme == \"https\" || request.uri == \"about:blank\" || scheme == \"blob\" ||\n"
+    "                var ok = scheme == \"https\" || (scheme == \"http\" && allowHttp) ||\n"
+    "                    request.uri == \"about:blank\" || scheme == \"blob\"\n",
+    "                var ok = scheme == \"https\" || (scheme == \"http\" && allowHttp) ||\n"
+    "                    request.uri == \"about:blank\" || scheme == \"blob\" ||\n"
     "                    (scheme == \"moz-extension\" && isTrustedUblockUrl(request.uri))\n",
     "Allow only verified uBO extension origin",
 )

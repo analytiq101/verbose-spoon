@@ -326,6 +326,9 @@ check("uBO dashboard validates moz-extension scheme, exact authority and dashboa
       'options.encodedAuthority == authority' in dashboard_patch_contract and
       'options.path == "/dashboard.html"' in dashboard_patch_contract and
       "uri.encodedAuthority == expectedAuthority" in dashboard_patch_contract)
+check("uBO origin allowance composes with optional HTTP policy",
+      'scheme == \\"http\\" && allowHttp' in dashboard_patch_contract and
+      'scheme == \\"moz-extension\\" && isTrustedUblockUrl(request.uri)' in dashboard_patch_contract)
 check("only the trusted uBO origin is allowed by native navigation",
       "isTrustedUblockUrl(request.uri)" in tabs_native and
       'scheme == "moz-extension"' in tabs_native and

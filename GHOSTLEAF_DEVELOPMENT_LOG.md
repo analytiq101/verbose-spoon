@@ -441,3 +441,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Added an explicit UI guard and message when HTTP is unavailable under Tor or Banking-only mode.
 - Fully qualified GeckoRuntimeSettings in Core to avoid a cross-file import/compile error.
 - This is part of the same HTTP opt-in feature batch; the next CI run will validate the combined implementation.
+
+## 2026-12-20 — Build #151 dashboard patch compatibility fix
+
+- Build #151 run `50556638800` — Android scaffold and source generation passed; uBlock Origin download checksum, package preparation and runtime registration passed. The existing dashboard patch then failed because its navigation-policy anchor expected the old HTTPS-only expression and did not recognize the newly added HTTP opt-in condition.
+- The failure occurred before Flutter analysis, Kotlin compilation or APK generation. It was a patch-script compatibility issue, not a test result for HTTP functionality.
+- Updated `patch-ublock-dashboard.py` to insert the trusted uBlock extension origin into the new HTTPS/optional-HTTP expression without weakening the scheme gate or exact extension-origin validation.
+- Added a regression contract to ensure the uBO allowlist composes with the optional HTTP condition.
+- Next: rerun the full workflow and verify the dashboard patch, HTTP policy, Kotlin compilation and signed APK.
