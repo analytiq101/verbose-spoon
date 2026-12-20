@@ -17588,7 +17588,7 @@ void main() {
         .setMockMethodCallHandler(_browser, (call) async {
       expect(call.method, 'bookmarks');
       expect(call.arguments['identityId'], 'work');
-      return <Object?>[];
+      return <String, Object?>{'ok': true, 'data': <Object?>[]};
     });
 
     await tester.pumpWidget(const MaterialApp(
@@ -17604,9 +17604,12 @@ void main() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(_browser, (call) async {
       if (call.method == 'bookmarks') {
-        return <Object?>[
-          <Object?, Object?>{'id': 7, 'title': 'Example page', 'url': 'https://example.com/saved'},
-        ];
+        return <String, Object?>{
+          'ok': true,
+          'data': <Object?>[
+            <Object?, Object?>{'id': 7, 'title': 'Example page', 'url': 'https://example.com/saved'},
+          ],
+        };
       }
       return null;
     });
@@ -17643,15 +17646,18 @@ void main() {
       if (call.method == 'bookmarks') {
         listCalls++;
         if (listCalls == 1) {
-          return <Object?>[
-            <Object?, Object?>{'id': 19, 'title': 'Remove me', 'url': 'https://example.com/remove'},
-          ];
+          return <String, Object?>{
+            'ok': true,
+            'data': <Object?>[
+              <Object?, Object?>{'id': 19, 'title': 'Remove me', 'url': 'https://example.com/remove'},
+            ],
+          };
         }
-        return <Object?>[];
+        return <String, Object?>{'ok': true, 'data': <Object?>[]};
       }
       if (call.method == 'removeBookmark') {
         removedArguments = call.arguments;
-        return null;
+        return <String, Object?>{'ok': true, 'data': null};
       }
       throw MissingPluginException('Unexpected browser method: ${call.method}');
     });

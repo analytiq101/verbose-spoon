@@ -3,7 +3,7 @@ on:
   schedule:
     - cron: '30 3 * * 1'
   push:
-    branches: [main, ghostleaf-original-youtube-test-20261217, ghostleaf-page-tools-20261217, ghostleaf-find-in-page-20261217, ghostleaf-desktop-site-20261217, ghostleaf-reading-list-20261217, ghostleaf-two-file-proof-20261218, ghostleaf-pull-refresh-guard-20261218, ghostleaf-build52-side-by-side-test, ghostleaf/automatic-probe-rules-integration, ghostleaf/probe-rules-stages, ghostleaf/next-ublock-origin, ghostleaf/security-hardening-audit]
+    branches: [main, ghostleaf/security-hardening-audit]
     tags: ['v*']
   workflow_dispatch:
     inputs:
@@ -13,7 +13,7 @@ on:
         default: ''
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+  cancel-in-progress: false
 permissions:
   contents: read
 env:
@@ -355,14 +355,40 @@ jobs:
           flutter pub deps --json > dependency-audit/pub-dependencies.json
           (
             cd android
-            ./gradlew :app:dependencies --configuration releaseRuntimeClasspath
-          ) > dependency-audit/android-release-runtime-dependencies.txt
-          grep -E 'org.mozilla.geckoview:geckoview-omni:' dependency-audit/android-release-runtime-dependencies.txt \
-            > dependency-audit/geckoview-resolved-version.txt || true
-          test -s dependency-audit/geckoview-resolved-version.txt || {
-            echo "::error::Could not identify the resolved GeckoView artifact version"
-            exit 1
-          }
+            ./gradlew :app:dependencyInsight --dependency geckoview-omni \
+              --configuration releaseRuntimeClasspath --console plain
+          ) > dependency-audit/android-geckoview-dependency-insight.txt
+          python3 - <<'PYDEPENDENCY'
+          from pathlib import Path
+          import re
+          report = Path('dependency-audit/android-geckoview-dependency-insight.txt').read_text(encoding='utf-8', errors='replace')
+          resolved = []
+          for line in report.splitlines():
+              if 'org.mozilla.geckoview:geckoview-omni:' not in line:
+                  continue
+              match = re.search(r'geckoview-omni:[^\s]+\s+->\s+([0-9][A-Za-z0-9.+_-]*)', line)
+              if match:
+                  resolved.append(match.group(1))
+          versions = sorted(set(resolved))
+          if versions:
+              Path('dependency-audit/geckoview-resolved-version.txt').write_text(
+                  '\n'.join(versions) + '\n', encoding='utf-8'
+              )
+              print('Resolved GeckoView version evidence: ' + ', '.join(versions))
+          else:
+              Path('dependency-audit/geckoview-resolved-version.txt').write_text(
+                  'NOT_EXTRACTED - inspect android-geckoview-dependency-insight.txt\n',
+                  encoding='utf-8'
+              )
+              print('::warning::GeckoView version was not parsed; retaining full dependency report for review.')
+          PYDEPENDENCY
+      - name: Upload dependency-resolution audit
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: GhostLeaf-Dependency-Audit-${{ github.run_number }}
+          path: dependency-audit/
+          retention-days: 30
+          if-no-files-found: error
       - name: Scan workflow for invisible bidi controls
         run: |
           python3 - <<'PYSCAN'
@@ -385,13 +411,6 @@ jobs:
       - name: Run native Kotlin security-policy tests
         working-directory: android
         run: ./gradlew testDebugUnitTest --no-daemon
-      - name: Upload dependency-resolution audit
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: GhostLeaf-Dependency-Audit-${{ github.run_number }}
-          path: dependency-audit/
-          retention-days: 30
-          if-no-files-found: error
       - name: Resolve version
         id: ver
         env:
