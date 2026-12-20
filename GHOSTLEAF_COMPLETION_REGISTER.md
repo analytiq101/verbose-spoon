@@ -177,3 +177,10 @@ GhostLeaf is complete only when:
 
 - Build #189 stopped at the static source-contract step before Dart/native tests. The check looked for TabManager's Probe implementation in `Browser.kt`; it is generated in `Tabs.kt`. This was a CI path assertion error, not a compiler or runtime test failure.
 - Corrected the workflow to inspect `Tabs.kt` for per-origin evidence, identity/unlock gating and deletion cleanup. Build #190 will re-run the full verification.
+
+
+## 2026-12-20 — Probe request-pattern patch alignment
+
+- Build #190 passed the corrected native source-contract check, then stopped in `tooling/patch-probe-request-evidence.py`: its legacy persistence anchor expected flat `origins`/`types` fields, while the new Probe implementation stores per-origin evidence.
+- Updated the patch script to persist bounded `pathPatterns`, `queryKeys` and `requestCount` alongside the new `evidenceByOrigin` structure. Full URLs and query values remain excluded; only sanitized path patterns and query-key names are recorded.
+- Build #191 will verify the integrated request-pattern UI and Probe tests. #190 did not reach Dart/native tests or APK build.

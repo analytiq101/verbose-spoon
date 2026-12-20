@@ -127,12 +127,13 @@ replace_once(tabs,
 "Store bounded path and query-key evidence")
 
 replace_once(tabs,
-'''            entry.put("origins", origins).put("types", types).put("lastSeen", System.currentTimeMillis())
-                .put("active", wasActive || qualifies)''',
-'''            entry.put("origins", origins).put("types", types)
-                .put("pathPatterns", pathPatterns).put("queryKeys", queryKeys)
-                .put("requestCount", requestCount).put("lastSeen", System.currentTimeMillis())
-                .put("active", wasActive || qualifies)''',
+'''            entry.put("evidenceByOrigin", evidenceByOrigin).put("lastSeen", now).put("active", active)''',
+'''            entry.put("evidenceByOrigin", evidenceByOrigin)
+                .put("pathPatterns", pathPatterns)
+                .put("queryKeys", queryKeys)
+                .put("requestCount", requestCount)
+                .put("lastSeen", now)
+                .put("active", active)''',
 "Persist request evidence aggregates")
 
 replace_once(tabs,

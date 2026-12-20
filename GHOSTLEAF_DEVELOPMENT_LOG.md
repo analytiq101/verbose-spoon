@@ -625,3 +625,8 @@ Build #188 passed native source-contract checks, Dart analysis/tests, native Kot
 ## 2026-12-20 — Probe CI contract path correction
 
 Build #189 stopped at the new static contract step because the workflow inspected `Browser.kt` for Probe logic that is generated into `Tabs.kt`. Corrected the CI check to use the actual generated file. No Dart or native compilation/tests ran in #189; the Probe implementation remains unverified until Build #190.
+
+
+## 2026-12-20 — Probe request-pattern patch alignment
+
+Build #190 passed the corrected source-contract step but failed in `patch-probe-request-evidence.py` because its legacy `origins`/`types` persistence anchor no longer matched the per-origin evidence model. Updated the patch script to persist bounded path patterns, query-key names and request counts alongside per-origin evidence. No full Dart/native test or APK build ran in #190; #191 will verify.
