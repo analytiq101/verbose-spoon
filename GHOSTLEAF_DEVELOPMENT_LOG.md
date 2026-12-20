@@ -640,3 +640,15 @@ Build #191 stopped at Dart analysis due a strict raw-type warning from the newly
 ## 2026-12-20 — Probe CI verification ordering correction
 
 Build #192 stopped because the static check expected candidate API and request-pattern fields before the later Probe integration scripts had generated them. Moved those checks to immediately after the request-pattern patch step. The code generation and patch ordering remain unchanged; #193 will verify the completed pipeline.
+
+
+## 2026-12-20 — Grouped GhostLeaf bug-fix batch (final CI pending)
+
+- Branch: `ghostleaf/security-hardening-audit`.
+- Build #194 checkpoint: run `50678568088` passed for commit `07059c01e6a4f875a7adba19b0d16622c57bb53c`; artifact `GhostLeaf-Test-194` (ID `17387363202`).
+- GL-SEC-013: found that identity lock emitted its locked event before asynchronous tab persistence and key eviction completed. Added a lock-in-progress gate, blocked unlock while pending, and clear the gate only after the key cache is evicted. Lock-all now uses the same transaction for identities without a previous lock method.
+- GL-SEC-014: found that Fast (public) downloads used the deliberately redacted origin instead of the original resource URL and did not attach the direct task to its identity. Removed that path; all accepted downloads use the original Gecko response token. Native start failures now mark the task failed, clear token ownership and attempt cancellation.
+- Webpage context-menu security: removed the direct Android DownloadManager image action because it bypassed GhostLeaf's encrypted vault and policy checks. Added Copy image address and corrected image/media sharing to send text/plain URLs.
+- Gesture regression: a second touch now cancels pull-to-refresh so pinch/zoom cannot trigger a reload.
+- Added static regression contracts for all changes and expanded the device acceptance checklist.
+- No workflow was started for an individual fix. One grouped final workflow is required after this commit.

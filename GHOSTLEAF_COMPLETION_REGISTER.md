@@ -9,7 +9,7 @@
 
 ## Non-negotiable decisions
 
-- Keep uBlock Origin (uBO). Do not remove, replace, or silently change its role or bundled version.
+- Do not reintroduce bundled uBlock Origin (uBO); the user-directed build removes it. Keep GhostLeaf-owned filtering separate and do not add third-party filter text or extensions without explicit approval.
 - Preserve the working GeckoView ChoicePrompt MENU/MULTIPLE path used by YouTube's “All” and “Any time” filters.
 - Preserve pull-to-refresh and its nested-scroll guard, webpage long-press actions, Exit/Home/Back lifecycle, and screenshot protection unless a reproducible test demonstrates a regression.
 - Do not merge, reset, or delete `main` or the GhostLeaf branch as routine cleanup. They have diverged and contain different project layouts.
@@ -199,3 +199,11 @@ GhostLeaf is complete only when:
 - Build #192 stopped at the early LeafShield/native contract step because it checked for `learningEvidence.entries`, `pathPatterns` and `queryKeys` before the later Probe integration scripts generate those fields.
 - Moved the candidate-API/request-pattern assertions to a dedicated step immediately after `patch-probe-request-evidence.py`. The early step continues to check the generator-owned identity gating, memory-only field and dismissal tests.
 - Build #193 will rerun the integrated Probe pipeline. #192 did not reach Dart/native tests or APK build.
+
+
+## 2026-12-20 — Build #194 checkpoint and grouped hardening batch prepared
+
+- Build #194 passed on `ghostleaf/security-hardening-audit`, commit `07059c01e6a4f875a7adba19b0d16622c57bb53c`, run [50678568088](https://github.com/analytiq101/verbose-spoon/actions/runs/50678568088).
+- Artifact: `GhostLeaf-Test-194`, ID `17387363202`. Treat as a test APK; a successful signing job does not prove use of the user's production keystore.
+- Grouped code-review findings: origin-redacted Fast downloads could fetch the wrong resource and were not identity-bound; the webpage image DownloadManager action bypassed the encrypted vault; identity lock/unlock could race asynchronous key eviction; pull-to-refresh did not explicitly cancel a multi-touch pinch gesture.
+- The grouped patch removes the unsafe download paths, serializes identity lock completion, and adds the multi-touch gesture guard. One final CI run is required before this batch is considered verified.

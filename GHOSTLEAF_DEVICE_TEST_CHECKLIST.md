@@ -1,9 +1,9 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
 **Build to test:** #162  
-**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50560720919
-**Artifact:** GhostLeaf-Test-162 (ID 17339665134; expires 2027-01-19)
-**Source commit:** `a1a420521bf479b80e62509a799f2999a081125e`
+**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50678568088
+**Artifact:** GhostLeaf-Test-162 (ID 17387363202; expires 2027-01-19)
+**Source commit:** `07059c01e6a4f875a7adba19b0d16622c57bb53c`
 
 **Signing warning:** the sign-release workflow can produce DEBUG-signed test APKs when no production keystore is configured. Verify the APK certificate before treating it as a production-signed build.  
 **Target device:** Android 13 (Motorola Edge 20 Fusion)
@@ -11,7 +11,7 @@
 This checklist is for behaviour that CI cannot prove. Mark each item only after testing it on the phone. A successful APK build is not a substitute for these checks.
 
 ## Install and baseline
-- [ ] Download the signed APK artifact from Build #161 and install it.
+- [ ] Download the `GhostLeaf-Test-194` test APK artifact and install it; verify its certificate before treating it as a production build.
 - [ ] Launch GhostLeaf; verify it opens the Home screen and does not unexpectedly restore an old page.
 - [ ] Verify Home, Bookmarks, Search, Tabs and More all respond.
 - [ ] Verify Exit closes the app and Home followed by Back behaves correctly.
@@ -61,6 +61,11 @@ This checklist is for behaviour that CI cannot prove. Mark each item only after 
 - [ ] Long-press webpage content; verify the webpage context menu appears (not merely the tab menu).
 - [ ] Save the current webpage to Bookmarks and reopen it.
 - [ ] Verify downloads, history, identity switching and the Probe/Rules master switch.
+- [ ] Accept a file download and confirm it is stored in the encrypted vault; cancel another and verify it stops.
+- [ ] Lock an identity during a download and confirm its stream stops and partial plaintext staging is removed.
+- [ ] Long-press an image; verify Copy image address and Share image link work, and no file is written directly to public Downloads.
+- [ ] Start a pinch/zoom gesture at the top of a page and confirm it does not trigger pull-to-refresh.
+- [ ] Rapidly lock then unlock an identity; confirm it does not become stuck or report unlocked while its key is still being evicted.
 - [ ] Verify all settings and buttons perform their advertised action.
 
 ## Record results

@@ -787,6 +787,16 @@ class GeckoPlatformView(
                             }
                         }
                     }
+                    MotionEvent.ACTION_POINTER_DOWN -> {
+                        // A pinch/zoom gesture must never be interpreted as pull-to-refresh.
+                        pullCandidate = false
+                        pullArmed = false
+                        pullIndicator.isIndeterminate = false
+                        pullIndicator.progress = 0
+                        pullIndicator.visibility = View.GONE
+                        pullGlyph.visibility = View.GONE
+                        pullGlyph.rotation = 0f
+                    }
                     MotionEvent.ACTION_UP -> {
                         val dy = event.y - downY
                         if (pullCandidate && pullArmed && dy >= refreshDistance &&
@@ -1818,6 +1828,8 @@ import javax.crypto.spec.PBEKeySpec
 class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: KeyVault) {
     private val map = LinkedHashMap<String, Identity>()
     private val unlocked = HashSet<String>()
+    /** Identities whose encrypted tab state is being persisted before key eviction. */
+    private val locking = HashSet<String>()
     private val touched = HashMap<String, Long>()
     private val rnd = SecureRandom()
     /** Set by the tab manager: closes every live session of an identity. */
@@ -2020,8 +2032,11 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     @Synchronized
     fun lock(id: String) {
         val i = map[id] ?: return
-        if (!i.locked) return
-        unlocked.remove(id)
+        if (!i.locked || locking.contains(id)) return
+        val wasUnlocked = unlocked.remove(id)
+        if (!wasUnlocked && isLocked(id)) return
+        // Keep the identity closed while its tab state is persisted and its cached key is zeroed.
+        locking.add(id)
         onLocked(id)
         EventHub.emit("identityLocked", mapOf("identityId" to id))
         db.logEvent("locked", id, "")
@@ -2035,6 +2050,9 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
                 i.autoLock = true
                 i.lockSeconds = 0
             }
+            // lock() normally sees the unlocked-set entry; add it for identities that
+            // previously had no lock method so lock-all also evicts their cached key.
+            if (!isLocked(i.id)) unlocked.add(i.id)
             i.locked = true
             db.update(i)
             db.updatePin(i)
@@ -2076,11 +2094,19 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     }
     @Synchronized
     fun markUnlocked(id: String) {
+        if (locking.contains(id)) {
+            throw NativeError("LOCKING", "This identity is still being secured. Try again in a moment.")
+        }
         unlocked.add(id)
         keys.unlock(id)
         touch(id)
         EventHub.emit("identityUnlocked", mapOf("identityId" to id))
         db.logEvent("unlocked", id, "")
+    }
+    /** Called after tab persistence and key eviction have both completed. */
+    @Synchronized
+    fun completeLock(id: String) {
+        locking.remove(id)
     }
     /** Called when the app returns to the foreground and on a timer. */
     @Synchronized
@@ -4364,21 +4390,18 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             val label = if (image) "image" else "media"
             actions.add("Open $label in new tab" to { open(identityId, media) })
             if (image) {
-                actions.add("Download image" to {
-                    val request = android.app.DownloadManager.Request(Uri.parse(media))
-                        .setTitle(element.title?.takeIf { it.isNotBlank() } ?: "Image")
-                        .setDescription("Downloading image")
-                        .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    val manager = ctx.getSystemService(Context.DOWNLOAD_SERVICE) as android.app.DownloadManager
-                    manager.enqueue(request)
+                actions.add("Copy image address" to {
+                    val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                    cm.setPrimaryClip(android.content.ClipData.newPlainText("Image address", media))
                 })
             }
-            actions.add("Share $label" to {
+            val shareLabel = if (image) "Share image link" else "Share media link"
+            actions.add(shareLabel to {
                 val send = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                    type = if (image) "image/*" else "text/plain"
+                    type = "text/plain"
                     putExtra(android.content.Intent.EXTRA_TEXT, media)
                 }
-                act.startActivity(android.content.Intent.createChooser(send, "Share $label"))
+                act.startActivity(android.content.Intent.createChooser(send, shareLabel))
             })
         }
         // Keep a useful webpage menu even when the long-pressed point is plain page
@@ -4598,6 +4621,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 ids.db.logEvent("identity_lock_persist_failed", identityId, e.javaClass.simpleName)
             } finally {
                 ids.keys.lock(identityId)
+                ids.completeLock(identityId)
             }
         }
     }
@@ -6984,21 +7008,39 @@ class IdentityController extends ChangeNotifier {
       notifyListeners();
     }
   }
-  Future<void> acceptDownload(Map<Object?, Object?> offer, {required bool sessionMode}) async {
+  Future<bool> acceptDownload(Map<Object?, Object?> offer) async {
     final identity = (offer['identityId'] ?? '').toString();
     final token = (offer['token'] ?? '').toString();
     final url = Uri.tryParse((offer['url'] ?? '').toString());
     final name = (offer['name'] ?? 'download').toString();
     final mime = (offer['mime'] ?? '').toString();
     final length = (offer['length'] as num?)?.toInt() ?? -1;
-    if (url == null) return;
-    if (sessionMode || url.scheme != 'https') {
-      _tokenOwner[token] = identity;
-      downloads.trackSession(token: token, identityId: identity, url: url, fileName: name, mime: mime.isEmpty ? null : mime, total: length);
-      await _safe(() => GeckoApi.downloadStart(identity, token, settings.maxDownloadMiB * 1024 * 1024));
-    } else {
-      await downloads.enqueue(url: url, fileName: name, mime: mime.isEmpty ? null : mime);
-      await _safe(() => GeckoApi.downloadCancel(identity, token));
+    if (identity.isEmpty || token.isEmpty || url == null ||
+        (url.scheme != 'https' && url.scheme != 'http')) {
+      if (token.isNotEmpty) await declineDownload(offer);
+      toast.value = 'This download offer is invalid or has expired.';
+      return false;
+    }
+    _tokenOwner[token] = identity;
+    downloads.trackSession(
+      token: token,
+      identityId: identity,
+      url: url,
+      fileName: name,
+      mime: mime.isEmpty ? null : mime,
+      total: length,
+    );
+    try {
+      // Gecko owns the original response (including its exact path, headers and cookies).
+      // Never re-fetch the redacted display origin as a substitute download URL.
+      await GeckoApi.downloadStart(identity, token, settings.maxDownloadMiB * 1024 * 1024);
+      return true;
+    } catch (e) {
+      _tokenOwner.remove(token);
+      downloads.sessionFailed(token, e.toString());
+      try { await GeckoApi.downloadCancel(identity, token); } catch (_) {}
+      toast.value = 'Download could not start: $e';
+      return false;
     }
   }
   Future<void> declineDownload(Map<Object?, Object?> offer) async {
@@ -7930,6 +7972,14 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final mime = (o['mime'] ?? '').toString();
     final len = (o['length'] as num?)?.toInt() ?? -1;
     final url = Uri.tryParse((o['url'] ?? '').toString());
+    final identity = (o['identityId'] ?? '').toString();
+    final token = (o['token'] ?? '').toString();
+    if (identity.isEmpty || token.isEmpty || url == null ||
+        (url.scheme != 'https' && url.scheme != 'http')) {
+      await _c.declineDownload(o);
+      _toast('This download offer is invalid or has expired.');
+      return;
+    }
     final risk = RiskAnalyzer.assess(name, mime.isEmpty ? null : mime);
     if (widget.settings.blockRiskyDownloads && risk.level == RiskLevel.high) {
       await _c.declineDownload(o);
@@ -7942,21 +7992,24 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         title: const Text('Download file?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-          Text('${url?.host ?? ''}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          Text('${url.host}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
           if (risk.level != RiskLevel.low) Padding(padding: const EdgeInsets.only(top: 8), child: Text('⚠ ${risk.note}', style: const TextStyle(color: Colors.orange))),
           const SizedBox(height: 8),
           const Text('The file is encrypted into the vault. Nothing is saved to shared storage.', style: TextStyle(fontSize: 11, color: Colors.white54)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, 'no'), child: const Text('Cancel')),
-          if (!widget.settings.useTor && url != null && url.scheme == 'https') TextButton(onPressed: () => Navigator.pop(ctx, 'fast'), child: const Text('Fast (public)')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, 'session'), child: const Text('With login')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'download'), child: const Text('Download securely')),
         ],
       ),
     );
-    if (choice == 'session' || choice == 'fast') {
-      await _c.acceptDownload(o, sessionMode: choice == 'session');
-      _toast('Added to downloads');
+    if (!mounted) {
+      await _c.declineDownload(o);
+      return;
+    }
+    if (choice == 'download') {
+      final started = await _c.acceptDownload(o);
+      if (started) _toast('Added to downloads');
     } else {
       await _c.declineDownload(o);
     }
@@ -11410,6 +11463,14 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final mime = (o['mime'] ?? '').toString();
     final len = (o['length'] as num?)?.toInt() ?? -1;
     final url = Uri.tryParse((o['url'] ?? '').toString());
+    final identity = (o['identityId'] ?? '').toString();
+    final token = (o['token'] ?? '').toString();
+    if (identity.isEmpty || token.isEmpty || url == null ||
+        (url.scheme != 'https' && url.scheme != 'http')) {
+      await _c.declineDownload(o);
+      _toast('This download offer is invalid or has expired.');
+      return;
+    }
     final risk = RiskAnalyzer.assess(name, mime.isEmpty ? null : mime);
     if (widget.settings.blockRiskyDownloads && risk.level == RiskLevel.high) {
       await _c.declineDownload(o);
@@ -11422,21 +11483,24 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         title: const Text('Download file?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-          Text('${url?.host ?? ''}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          Text('${url.host}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
           if (risk.level != RiskLevel.low) Padding(padding: const EdgeInsets.only(top: 8), child: Text('⚠ ${risk.note}', style: const TextStyle(color: Colors.orange))),
           const SizedBox(height: 8),
           const Text('The file is encrypted into the vault. Nothing is saved to shared storage.', style: TextStyle(fontSize: 11, color: Colors.white54)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, 'no'), child: const Text('Cancel')),
-          if (!widget.settings.useTor && url != null && url.scheme == 'https') TextButton(onPressed: () => Navigator.pop(ctx, 'fast'), child: const Text('Fast (public)')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, 'session'), child: const Text('With login')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'download'), child: const Text('Download securely')),
         ],
       ),
     );
-    if (choice == 'session' || choice == 'fast') {
-      await _c.acceptDownload(o, sessionMode: choice == 'session');
-      _toast('Added to downloads');
+    if (!mounted) {
+      await _c.declineDownload(o);
+      return;
+    }
+    if (choice == 'download') {
+      final started = await _c.acceptDownload(o);
+      if (started) _toast('Added to downloads');
     } else {
       await _c.declineDownload(o);
     }
@@ -14849,6 +14913,14 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     final mime = (o['mime'] ?? '').toString();
     final len = (o['length'] as num?)?.toInt() ?? -1;
     final url = Uri.tryParse((o['url'] ?? '').toString());
+    final identity = (o['identityId'] ?? '').toString();
+    final token = (o['token'] ?? '').toString();
+    if (identity.isEmpty || token.isEmpty || url == null ||
+        (url.scheme != 'https' && url.scheme != 'http')) {
+      await _c.declineDownload(o);
+      _toast('This download offer is invalid or has expired.');
+      return;
+    }
     final risk = RiskAnalyzer.assess(name, mime.isEmpty ? null : mime);
     if (widget.settings.blockRiskyDownloads && risk.level == RiskLevel.high) {
       await _c.declineDownload(o);
@@ -14861,21 +14933,24 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         title: const Text('Download file?'),
         content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
-          Text('${url?.host ?? ''}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
+          Text('${url.host}${len > 0 ? '  ·  ${_size(len)}' : ''}', style: const TextStyle(color: Colors.white60, fontSize: 12)),
           if (risk.level != RiskLevel.low) Padding(padding: const EdgeInsets.only(top: 8), child: Text('⚠ ${risk.note}', style: const TextStyle(color: Colors.orange))),
           const SizedBox(height: 8),
           const Text('The file is encrypted into the vault. Nothing is saved to shared storage.', style: TextStyle(fontSize: 11, color: Colors.white54)),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, 'no'), child: const Text('Cancel')),
-          if (!widget.settings.useTor && url != null && url.scheme == 'https') TextButton(onPressed: () => Navigator.pop(ctx, 'fast'), child: const Text('Fast (public)')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, 'session'), child: const Text('With login')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, 'download'), child: const Text('Download securely')),
         ],
       ),
     );
-    if (choice == 'session' || choice == 'fast') {
-      await _c.acceptDownload(o, sessionMode: choice == 'session');
-      _toast('Added to downloads');
+    if (!mounted) {
+      await _c.declineDownload(o);
+      return;
+    }
+    if (choice == 'download') {
+      final started = await _c.acceptDownload(o);
+      if (started) _toast('Added to downloads');
     } else {
       await _c.declineDownload(o);
     }

@@ -156,6 +156,9 @@ check("pull-to-refresh nested-scroll protection remains present",
       and "event.composedPath()" in source
       and "el.getRootNode().host" in source
       and "isTouchingNestedScroller(identityId, tabId)" in source)
+check("pull-to-refresh cancels on multi-touch pinch gestures",
+      "MotionEvent.ACTION_POINTER_DOWN" in source and
+      "A pinch/zoom gesture must never be interpreted as pull-to-refresh" in source)
 
 # Security hardening contracts: prevent URL-token leakage and preserve strict platform defaults.
 check("blocked-navigation events never expose full URLs or query strings",
@@ -191,6 +194,12 @@ check("identity lock persists tab state before evicting its key",
       "ids.db.replaceTabs(identity, rows)" in source and
       "ids.keys.lock(identityId)" in source and
       "keys.unlock(id)" in source)
+check("identity unlock cannot race pending tab persistence and key eviction",
+      "private val locking = HashSet<String>()" in source and
+      "locking.contains(id)" in source and
+      'NativeError("LOCKING"' in source and
+      "fun completeLock(id: String)" in source and
+      source.index("ids.keys.lock(identityId)") < source.index("ids.completeLock(identityId)"))
 
 # Vault and download safety contracts.
 check("vault index corruption fails closed instead of appearing empty",
@@ -225,6 +234,21 @@ check("direct download sockets pin the checked DNS address",
       and "addresses.any((address) => SecurityShield.isPrivateOrLocalHost(address.address))" in source
       and "Socket.startConnect(addresses.first, port)" in source
       and "SecureSocket.secure(raw, host: uri.host)" in source)
+check("browser downloads use the original Gecko response, not the redacted origin",
+      "Fast (public)" not in source and
+      "downloads.enqueue(url: url" not in source and
+      "Future<bool> acceptDownload(Map<Object?, Object?> offer)" in source and
+      "await GeckoApi.downloadStart(identity, token" in source)
+check("failed download starts release token ownership and mark the task failed",
+      "_tokenOwner.remove(token)" in source and
+      "downloads.sessionFailed(token, e.toString())" in source and
+      "await GeckoApi.downloadCancel(identity, token)" in source and
+      "if (started) _toast('Added to downloads')" in source)
+check("webpage image actions cannot bypass the encrypted download vault",
+      "DownloadManager.Request" not in source and
+      "Download image" not in source and
+      "Copy image address" in source and
+      "Share image link" in source)
 check("startup recursively removes stale plaintext download staging",
       "purgeStaleTemp" in source and "deleteRecursively()" in source
       and "await NativeBridge.purgeStaleTemp();" in source

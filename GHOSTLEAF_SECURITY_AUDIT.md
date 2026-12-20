@@ -28,6 +28,8 @@ Review the complete generated-source pipeline and the source it emits: Android m
 | GL-SEC-001 | Medium | Blocked-navigation event included the complete URL, potentially exposing authentication or tracking query values to event consumers. | Removed full URL from the event payload; retain scheme, source/destination host and reason only. |
 | GL-SEC-002 | Medium | uBlock Origin's install-success callback did not handle a null extension result. | Reset install state and emit a degraded-security event so the condition is visible and retryable. |
 | GL-SEC-003 | High | Identity lock closed/deactivated sessions but left the decrypted per-identity key in a reusable in-memory cache; cached bytes were not zeroed and key retrieval had no lock gate. | Cache now stores zeroable byte arrays, clears them on lock/forget, and refuses retrieval while locked. Lock persistence is ordered before key eviction; deferred tab persistence skips locked identities. Automated source contracts added. Runtime and crash-recovery tests remain required. |
+| GL-SEC-013 | Medium | The identity-lock callback persisted tabs and evicted the key asynchronously after the identity was already reported locked; a fast unlock could race the pending key eviction. | Added a per-identity lock-in-progress gate. Unlock is rejected until tab persistence and key eviction complete; lock-all also enters the same transaction. Stress testing remains required. |
+| GL-SEC-014 | High | The Fast (public) download path fetched an origin-redacted URL rather than the original file URL and did not bind the direct task to its identity. The webpage image menu also used Android DownloadManager, bypassing GhostLeaf's encrypted vault, size/risk checks and cancellation controls. | Removed the Fast (public) path and direct system image downloader. Accepted downloads now stream the original Gecko response into the encrypted vault; start failures mark the task failed and release/cancel the token. Image menu now copies/shares the address instead of bypassing browser download controls. Device verification remains required. |
 
 ## Open review items
 
@@ -36,7 +38,7 @@ These are not declared vulnerabilities or fixes yet; they require deeper code re
 1. DNS rebinding and hostnames resolving to private/local IP addresses after navigation checks.
 2. Download response size enforcement, cancellation races, cache cleanup and identity ownership.
 3. Vault corruption/tamper behavior, atomic metadata updates, key invalidation and recovery.
-4. Identity lock/unlock lifecycle across app backgrounding, process death and concurrent operations.
+4. Identity lock/unlock lifecycle across app backgrounding, process death and concurrent operations (a lock-in-progress gate is now implemented; stress and crash-recovery tests remain open).
 5. WebExtension message validation, native-port lifetime and trust boundaries between content scripts and native code.
 6. uBlock Origin runtime installation, private-session behaviour, filter-list updates and user-facing dashboard access.
 7. Android release signing, dependency provenance, generated-source reproducibility and supply-chain checks.
@@ -209,3 +211,16 @@ is still required. The GhostLeaf-owned ad/tracker blocker remains planned work.
 ## 2026-12-20 — Audit paused; implementation handoff
 
 The user instructed that the ongoing audit stop and implementation begin from collected findings. Do not continue adding speculative audit findings unless implementation exposes a concrete defect. The initial LeafShield NSFW work is recorded in the completion register; it is an original curated seed and is not copied from third-party filter feeds.
+
+
+## GL-SEC-013 — Identity lock/unlock transaction race (medium; source remediation added)
+
+- Finding: the native lock path removed the identity from the unlocked set and emitted `identityLocked` immediately, while tab persistence and `keys.lock(identityId)` ran asynchronously. An immediate unlock could call `keys.unlock(id)` before the queued lock task zeroed the cache, leaving the UI and key-cache state out of sync.
+- Remediation: added a per-identity `locking` gate. A lock transaction enters the gate before session teardown; `markUnlocked` refuses unlock while the transaction is pending; the tab manager clears the gate only after persistence and key eviction. `lockAll` explicitly enters the same path for identities that previously had no lock method.
+- Verification: source-contract check added. Concurrent lock/unlock, app-background, process-death and crash-recovery tests still require device/runtime evidence.
+
+## GL-SEC-014 — Download path integrity and policy bypass (high; source remediation added)
+
+- Finding: the “Fast (public)” path used `safeDownloadDisplayOrigin`, which intentionally strips the resource path, query, fragment and non-default port. The direct Dart downloader therefore fetched an origin URL rather than the original resource. That direct task also did not carry its originating identity ID, so identity teardown could not reliably cancel it. Separately, the webpage long-press image downloader called Android's system DownloadManager directly, writing outside GhostLeaf's encrypted vault and bypassing the browser's size/risk/cancellation lifecycle.
+- Remediation: removed the origin-only Fast path; accepted downloads now use the original Gecko `WebResponse` token, preserving the exact response and identity ownership. A failed native start now marks the Dart task failed, clears token ownership and attempts native cancellation. Removed the system DownloadManager image action and replaced it with Copy image address and Share image link (text/plain).
+- Verification: source-contract checks added. Test successful/cancelled downloads, lock an identity during transfer, and verify no public Downloads file or plaintext staging remains on the target phone.
