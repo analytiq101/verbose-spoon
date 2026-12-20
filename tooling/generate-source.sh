@@ -2942,15 +2942,20 @@ object MediaPlaybackController {
     var service: MediaPlaybackService? = null
 
     fun bind(session: GeckoSession, media: org.mozilla.geckoview.MediaSession, allowBackground: Boolean) {
+        if (owner != null && owner !== session) {
+            try { geckoMedia?.pause() } catch (_: Exception) { }
+            playing = false
+            service?.stopPlayback()
+        }
         owner = session
         geckoMedia = media
-        if (!allowBackground) playing = false
+        if (!allowBackground) {
+            playing = false
+            service?.stopPlayback()
+        }
     }
 
     fun start(context: Context, session: GeckoSession, media: org.mozilla.geckoview.MediaSession, allowBackground: Boolean) {
-        if (owner != null && owner !== session) {
-            try { geckoMedia?.pause() } catch (_: Exception) { }
-        }
         bind(session, media, allowBackground)
         playing = true
         if (!allowBackground) return

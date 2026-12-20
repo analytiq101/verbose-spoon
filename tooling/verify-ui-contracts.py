@@ -386,6 +386,10 @@ check("media notification exposes play/pause/stop and routes audio focus to Geck
 check("closing or locking a tab identity stops its background media service",
       "MediaPlaybackController.stopFor(ctx, it)" in tabs_native and
       "fun stopFor(context: Context, session: GeckoSession)" in media_service)
+check("switching to private or another media identity stops the previous background service",
+      "service?.stopPlayback()" in media_service and
+      "if (!allowBackground)" in media_service and
+      "if (owner != null && owner !== session)" in media_service)
 
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:

@@ -501,3 +501,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Verification pending Build #159 and physical-device tests. Test audio continuing after Home/app switch and screen-off, notification transport controls, headset/system audio focus, tab switching, identity switching/locking, private identity suspension and process/service teardown.
 - Remaining device-verification items: file picker URI permissions, UPI handler selection, fullscreen/orientation, PiP entry/exit, optional HTTP behaviour, Web Share chooser results and background audio.
 - Next: run the grouped build and inspect all everyday features for final device test checklist.
+
+## 2026-12-20 — Background audio identity isolation follow-up
+
+- Before triggering Build #159, reviewed the new media controller's identity-switch lifecycle.
+- Corrected `MediaPlaybackController.bind`: switching to a different media session now pauses the previous session and stops its old foreground service before binding the new one. Binding a private/temporary identity always stops any existing background service; private playback remains foreground-only and suspends when inactive.
+- This prevents a notification/service from continuing to control a previous normal identity after the active media owner changes to a private identity.
+- Added a static contract for the identity-switch cleanup path. The first CI run for the background-audio batch will include this correction.
