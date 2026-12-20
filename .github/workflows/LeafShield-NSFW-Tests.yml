@@ -36,6 +36,7 @@ jobs:
         run: |
           node --check LEAFSHIELD/nsfw/index.mjs
           node --check LEAFSHIELD/nsfw/update.mjs
+          node --check LEAFSHIELD/nsfw/store.mjs
 
       - name: Run NSFW regression tests
         run: node --test LEAFSHIELD/nsfw/tests/*.test.mjs
