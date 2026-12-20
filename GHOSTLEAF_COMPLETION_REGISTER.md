@@ -61,7 +61,7 @@ Status meanings:
 | Web Share API | Implemented; CI passed | Share success, cancellation and chooser failure tests |
 | Background audio | Foreground media service implemented; CI passed | Home/screen-off, controls, focus and identity teardown phone tests |
 | Automated UI behaviour | Static contracts plus three new BookmarksScreen widget tests (empty state, open-result navigation, delete-and-refresh) added; test execution pending | Expand coverage to Home/Search/Tabs/More and execute the new tests in CI |
-| Dependency reproducibility | Improved evidence capture added; still open | Run workflow to collect `pubspec.lock`, Pub dependency graph and resolved GeckoView version artifact; then pin the verified GeckoView release and commit reproducible lock/verification metadata |
+| Dependency reproducibility | GeckoView pinned to Build #171's resolved `162.0.20261214154921`; CI guard added; Pub lockfile captured but not committed; transitive verification open | Verify the exact pin in the next build, commit/enforce `pubspec.lock`, and add reviewed Gradle verification metadata for transitive artifacts |
 | Production signing | Not verified as production | User-controlled release keystore, protected secrets, certificate SHA-256 repository variable and verified signed APK |
 | Branch reconciliation | Open; deliberately isolated | Explicit reviewed migration plan; preserve GhostLeaf and LeafShield history |
 
@@ -72,7 +72,7 @@ Status meanings:
 3. **GL-SEC-004 / vault:** fail-closed and atomic replacement protections are implemented; corruption, tamper and crash-injection tests remain.
 4. **GL-SEC-005 / GL-SEC-007 / GL-SEC-008 / GL-SEC-009 / GL-SEC-012:** download limits, cancellation, cleanup and direct-download socket pinning have implementation and automated contracts; real device race/cleanup/TLS tests remain.
 5. **uBO trust boundary:** verify extension installation, dashboard access, filter-list updates, private/temporary identity behaviour and extension listener ordering with GhostLeaf DNS policy.
-6. **GL-SEC-010 — supply chain:** Gradle distribution checksum and direct Dart dependency pins exist. Full Pub lockfile, exact GeckoView 162.x pin with provenance, Gradle dependency verification metadata, and Android Gradle/Maven plugin provenance are still open.
+6. **GL-SEC-010 — supply chain:** Gradle 9.9.4 distribution checksum is pinned; setup-gradle v6.5.0 is pinned; GeckoView is now fixed at the exact Build #171 resolution `162.0.20261214154921` with a CI assertion. Still open: commit/enforce the captured Pub lockfile, add reviewed Gradle dependency verification metadata for transitive artifacts, and verify Android Gradle/Maven plugin provenance.
 7. **Release signing:** confirm production keystore use and certificate pinning. Never treat a DEBUG-signed test APK as a release.
 
 ## Current completion-branch change
@@ -126,3 +126,12 @@ GhostLeaf is complete only when:
 - dependency versions and provenance are reproducible;
 - the production APK is signed with the user's release key and its certificate pin is verified;
 - the completion register and development log match the final source commit and artifact.
+
+
+## 2026-12-20 — Latest hardening checkpoint (pending CI)
+
+- Branch: `ghostleaf/security-hardening-audit`
+- Base verified build: #171, run `50570466164`, commit `70923c4cbc39d01298eca37ef8f4741d88bcbc48`.
+- Change batch: pinned the three generated GeckoView dependency templates to the exact version resolved by Build #171 (`162.0.20261214154921`); added a workflow guard requiring exactly one matching dependency and rejecting `162.+`; updated the security audit and completion register.
+- uBlock Origin 1.77.4, YouTube ChoicePrompt, pull-to-refresh, webpage long-press, Exit/Back and screenshot-protection source were not intentionally changed.
+- CI for the pinning batch is pending. Do not mark this checkpoint green until its build and tests pass.
