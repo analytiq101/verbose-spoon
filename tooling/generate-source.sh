@@ -17566,6 +17566,113 @@ void main() {
   });
 }
 GHOSTLEAF_EOF
+mkdir -p "$(dirname test/bookmarks_screen_test.dart)"
+cat > test/bookmarks_screen_test.dart <<'GHOSTLEAF_EOF'
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/ui/vault_screens.dart';
+
+const _browser = MethodChannel('ghostleaf/browser');
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  tearDown(() {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_browser, null);
+  });
+
+  testWidgets('Bookmarks shows the identity-specific empty state', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_browser, (call) async {
+      expect(call.method, 'bookmarks');
+      expect(call.arguments['identityId'], 'work');
+      return <Object?>[];
+    });
+
+    await tester.pumpWidget(const MaterialApp(
+      home: BookmarksScreen(identityId: 'work', title: 'Work bookmarks'),
+    ));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Work bookmarks'), findsOneWidget);
+    expect(find.textContaining('No bookmarks in this identity'), findsOneWidget);
+  });
+
+  testWidgets('Selecting a bookmark returns its URL to the caller', (tester) async {
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_browser, (call) async {
+      if (call.method == 'bookmarks') {
+        return <Object?>[
+          <Object?, Object?>{'id': 7, 'title': 'Example page', 'url': 'https://example.com/saved'},
+        ];
+      }
+      return null;
+    });
+
+    String? selectedUrl;
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(builder: (context) => Scaffold(
+        body: TextButton(
+          onPressed: () async {
+            selectedUrl = await Navigator.of(context).push<String>(
+              MaterialPageRoute<String>(
+                builder: (_) => const BookmarksScreen(identityId: 'work', title: 'Bookmarks'),
+              ),
+            );
+          },
+          child: const Text('Open bookmarks'),
+        ),
+      )),
+    ));
+    await tester.tap(find.text('Open bookmarks'));
+    await tester.pumpAndSettle();
+    expect(find.text('Example page'), findsOneWidget);
+
+    await tester.tap(find.text('Example page'));
+    await tester.pumpAndSettle();
+    expect(selectedUrl, 'https://example.com/saved');
+  });
+
+  testWidgets('Removing a bookmark calls native storage and refreshes the list', (tester) async {
+    var listCalls = 0;
+    Object? removedArguments;
+    TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+        .setMockMethodCallHandler(_browser, (call) async {
+      if (call.method == 'bookmarks') {
+        listCalls++;
+        if (listCalls == 1) {
+          return <Object?>[
+            <Object?, Object?>{'id': 19, 'title': 'Remove me', 'url': 'https://example.com/remove'},
+          ];
+        }
+        return <Object?>[];
+      }
+      if (call.method == 'removeBookmark') {
+        removedArguments = call.arguments;
+        return null;
+      }
+      throw MissingPluginException('Unexpected browser method: ${call.method}');
+    });
+
+    await tester.pumpWidget(const MaterialApp(
+      home: BookmarksScreen(identityId: 'private-test', title: 'Bookmarks'),
+    ));
+    await tester.pumpAndSettle();
+    expect(find.text('Remove me'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.delete_outline));
+    await tester.pumpAndSettle();
+
+    expect(removedArguments, isA<Map<Object?, Object?>>());
+    expect((removedArguments as Map)['identityId'], 'private-test');
+    expect((removedArguments as Map)['rowId'], 19);
+    expect(listCalls, 2);
+    expect(find.textContaining('No bookmarks in this identity'), findsOneWidget);
+  });
+}
+GHOSTLEAF_EOF
 cat >> android/build.gradle.kts <<'GHOSTLEAF_EOF'
 allprojects {
     repositories {

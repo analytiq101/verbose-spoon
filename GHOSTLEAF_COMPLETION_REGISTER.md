@@ -1,0 +1,122 @@
+# GhostLeaf Completion Register
+
+**Last reviewed:** 2026-12-20  
+**Repository:** `analytiq101/verbose-spoon`  
+**Protected baseline:** `ghostleaf/security-hardening-audit`  
+**Baseline commit:** `a1a420521bf479b80e62509a799f2999a081125e`  
+**Baseline workflow:** Build #162 — [run 50560720919](https://github.com/analytiq101/verbose-spoon/actions/runs/50560720919)  
+**Completion work branch:** `ghostleaf/completion-hardening-20261220`
+
+## Non-negotiable decisions
+
+- Keep uBlock Origin (uBO). Do not remove, replace, or silently change its role or bundled version.
+- Preserve the working GeckoView ChoicePrompt MENU/MULTIPLE path used by YouTube's “All” and “Any time” filters.
+- Preserve pull-to-refresh and its nested-scroll guard, webpage long-press actions, Exit/Home/Back lifecycle, and screenshot protection unless a reproducible test demonstrates a regression.
+- Do not merge, reset, or delete `main` or the GhostLeaf branch as routine cleanup. They have diverged and contain different project layouts.
+- Do not call the browser production-ready or fully secure based only on CI.
+
+## Verified checkpoint
+
+Build #162 (run `50560720919`) completed successfully on `ghostleaf/security-hardening-audit`, commit `a1a420521bf479b80e62509a799f2999a081125e`.
+
+The build job passed:
+- Android scaffold generation and Gradle dependency cache setup.
+- GhostLeaf source generation and Android configuration.
+- Pinned uBO packaging, GeckoView registration and dashboard integration.
+- Probe/Rules integration and master switch.
+- Generated tracker-rule and request-filter runtime tests.
+- Pull-to-refresh nested-scroll regression guard.
+- Flutter analysis, UI integration contracts and Dart tests.
+- Native Kotlin security-policy tests.
+- Split-ABI release APK compilation.
+
+The sign-release job completed and produced the Build #162 artifact. The workflow's signing script explicitly uses Flutter's DEBUG signature when `KEYSTORE_BASE64` is absent. Therefore the successful signing job alone does **not** prove a production signature. The artifact must be treated as a test build unless the release keystore and certificate pin were configured and verified.
+
+Artifact: `GhostLeaf-Test-162`, ID `17339665134`, archive SHA-256 `0dda04f16fe4c7686008a4fc5e2f0d6091f4b5de4b41bda06ecee979e6d74478`.
+
+## Completion status
+
+Status meanings:
+- **Implemented / CI passed:** source and automated checks are present; real-device behaviour may still be unverified.
+- **Device pending:** requires the target Android phone and cannot be truthfully closed by CI.
+- **Open:** implementation, evidence, or release configuration is still missing.
+
+| Area | Current status | Completion evidence still required |
+|---|---|---|
+| YouTube filter menus (MENU/MULTIPLE) | Implemented; protected from unrelated edits | Re-test “All” and “Any time” on the target phone |
+| Pull-to-refresh / nested scrolling | Implemented; CI regression guard passed | Phone test on normal and nested-scroll pages |
+| Webpage long-press menu | Implemented; static contracts exist | Test plain text, links, images and media on phone |
+| Exit / Home / Back | Implemented; static contracts exist | Phone lifecycle acceptance |
+| Screenshot protection | Implemented; ON by default and authenticated opt-out | Verify capture blocking and biometric/PIN gate on phone |
+| Home, navigation, bookmarks and tabs | Implemented; source contracts exist | Test real taps and persistence |
+| Identity separation / lock | Implemented with key-cache and teardown hardening | Concurrent-operation, process-death, unlock and data-isolation tests |
+| uBO packaging / dashboard | Implemented; CI passed | Verify installation, updates, private identity behaviour and dashboard on phone |
+| GhostLeaf request rules / Probe → Rules | Implemented; runtime and CI checks passed | False-positive, identity-isolation and live-tab refresh acceptance |
+| Vault integrity | Fail-closed and atomic-write remediation recorded | Corruption, tamper, interrupted-write and recovery tests |
+| Downloads | Size limits, stream cancellation, socket pinning and cleanup implemented | Slow-stream, cancellation race, identity lock and plaintext cleanup tests |
+| DNS/private-network guard | Partial mitigation; DNS checks and runtime tests exist | Gecko socket/resolver rebinding proof and Tor remote-DNS device tests |
+| JavaScript dialogs / file upload | Implemented; CI passed | File URI, cancel, multiple-file and page-prompt phone tests |
+| Fullscreen / PiP | Implemented; CI passed | Phone video, orientation, lifecycle, identity and screenshot tests |
+| HTTP opt-in | Implemented, default OFF; CI passed | Normal/private/Tor/Banking-only and local-IP phone tests |
+| Web Share API | Implemented; CI passed | Share success, cancellation and chooser failure tests |
+| Background audio | Foreground media service implemented; CI passed | Home/screen-off, controls, focus and identity teardown phone tests |
+| Automated UI behaviour | Static UI contracts and Dart/Kotlin tests exist | Add widget/integration tests for actual Home/Search/Bookmarks/Tabs/More flows and actions |
+| Dependency reproducibility | Partial | Commit complete Pub lockfile; exact GeckoView version/provenance; Gradle transitive verification metadata and plugin provenance |
+| Production signing | Not verified as production | User-controlled release keystore, protected secrets, certificate SHA-256 repository variable and verified signed APK |
+| Branch reconciliation | Open; deliberately isolated | Explicit reviewed migration plan; preserve GhostLeaf and LeafShield history |
+
+## Security work still open
+
+1. **GL-SEC-006 — DNS rebinding on normal Gecko browsing (high):** the WebExtension DNS guard checks resolved addresses but does not prove that Gecko's eventual socket uses the same checked address. Do not mark fixed until resolver/cache/rebinding behaviour and Tor remote DNS are tested on the target GeckoView build.
+2. **GL-SEC-003 / identity lifecycle:** key-cache hardening is implemented and CI-tested; concurrent lock/unlock, process death and persist-then-evict crash recovery still need runtime evidence.
+3. **GL-SEC-004 / vault:** fail-closed and atomic replacement protections are implemented; corruption, tamper and crash-injection tests remain.
+4. **GL-SEC-005 / GL-SEC-007 / GL-SEC-008 / GL-SEC-009 / GL-SEC-012:** download limits, cancellation, cleanup and direct-download socket pinning have implementation and automated contracts; real device race/cleanup/TLS tests remain.
+5. **uBO trust boundary:** verify extension installation, dashboard access, filter-list updates, private/temporary identity behaviour and extension listener ordering with GhostLeaf DNS policy.
+6. **GL-SEC-010 — supply chain:** Gradle distribution checksum and direct Dart dependency pins exist. Full Pub lockfile, exact GeckoView 162.x pin with provenance, Gradle dependency verification metadata, and Android Gradle/Maven plugin provenance are still open.
+7. **Release signing:** confirm production keystore use and certificate pinning. Never treat a DEBUG-signed test APK as a release.
+
+## Execution order
+
+### Gate A — Preserve and document
+- Keep Build #162 as the immutable baseline.
+- Work on the completion branch created from that exact commit.
+- Record every code change, test result, failure and artifact in the development log.
+- Do not rewrite already-working YouTube, refresh, webpage long-press, Exit/Back or screenshot code without a reproducible failure.
+
+### Gate B — Close code-review and automated-test gaps
+- Inspect each open security item against current generated source and workflow.
+- Add targeted tests before changing security-sensitive behaviour.
+- Investigate DNS/socket binding support in the exact GeckoView release; do not add a preflight-only DNS lookup and call rebinding solved.
+- Add real widget tests for user-visible browser flows.
+- Make dependency resolution reproducible without guessing a GeckoView version.
+- Preserve uBO and test its runtime integration.
+
+### Gate C — Device acceptance
+- Run every item in `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md` on the target Android 13 device.
+- Record exact build, test date, steps, expected/actual result and pass/fail.
+- CI cannot complete this gate on the user's behalf.
+
+### Gate D — Production release
+- Configure a user-controlled release keystore and protect its credentials as GitHub environment secrets.
+- Set `RELEASE_CERT_SHA256` to the expected certificate digest.
+- Verify every ABI APK with apksigner and verify checksums.
+- Produce a tagged release only after device acceptance and security gates pass.
+
+### Gate E — Repository reconciliation
+- Review the 355-ahead / 9-behind divergence separately.
+- Keep LeafShield/main untouched until a safe, tested integration strategy is agreed.
+- Do not force-push, reset, or merge divergent histories blindly.
+
+## What cannot be completed remotely
+
+The assistant can inspect and edit repository source, add tests, run GitHub Actions when permissions allow, and prepare release configuration. It cannot physically operate the user's Android phone, verify real-world device behaviour, or create the user's private production keystore. Those gates require the user's device and credentials.
+
+## Definition of complete
+
+GhostLeaf is complete only when:
+- all required browser workflows pass on the target phone;
+- security findings are either fixed and evidenced or explicitly accepted with documented residual risk;
+- automated tests cover key browser actions and security boundaries;
+- dependency versions and provenance are reproducible;
+- the production APK is signed with the user's release key and its certificate pin is verified;
+- the completion register and development log match the final source commit and artifact.

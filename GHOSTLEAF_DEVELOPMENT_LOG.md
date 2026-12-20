@@ -523,3 +523,16 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Added `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md` covering file upload, page dialogs, YouTube filters, fullscreen, PiP, UPI handoff, optional HTTP, Web Share, background audio, identity teardown, navigation gestures and protection controls.
 - Build success confirms compilation and automated tests, not physical-device playback or external-app behaviour.
 - Next: user/device acceptance testing against the checklist; fix any reproducible failures in grouped changes.
+
+## 2026-12-20 — Build #162 green; completion phase opened
+
+- Branch: `ghostleaf/security-hardening-audit`
+- Commit: `a1a420521bf479b80e62509a799f2999a081125e`
+- Workflow run: `50560720919` — build and sign-release jobs completed successfully; optional engine-check was skipped.
+- Build job passed source generation, uBlock Origin packaging/registration/dashboard integration, Probe/Rules integration, nested-scroll pull-to-refresh regression guard, generated request-filter runtime tests, Flutter analysis, 73 UI integration contracts, Dart tests, native Kotlin security-policy tests and split-ABI release APK compilation.
+- Artifact: `GhostLeaf-Test-162`, ID `17339665134`, expires 2027-01-19; archive SHA-256 `0dda04f16fe4c7686008a4fc5e2f0d6091f4b5de4b41bda06ecee979e6d74478`.
+- Signing qualification: the workflow's sign-release step explicitly copies DEBUG-signed APKs when `KEYSTORE_BASE64` is absent. A successful job is not evidence of production signing; inspect certificate output and configure the user's release keystore plus `RELEASE_CERT_SHA256` before production release.
+- User decision: retain uBlock Origin. No removal or replacement of uBO is authorized or planned.
+- Completion review: DNS rebinding for main Gecko sockets, identity/vault/download runtime stress tests, uBO runtime acceptance, complete dependency reproducibility, actual widget behaviour coverage, target-phone acceptance and production signing remain open or partially verified.
+- Created isolated branch `ghostleaf/completion-hardening-20261220` from the Build #162 commit. No application source or working browser behaviour was changed in this documentation checkpoint.
+- Next: add focused automated tests and resolve code-level security gaps in grouped, test-backed changes; then complete the physical-device checklist and production signing. Preserve YouTube ChoicePrompt MENU/MULTIPLE, pull-to-refresh, webpage long-press, Exit/Back and screenshot protection.
