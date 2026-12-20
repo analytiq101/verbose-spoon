@@ -10758,6 +10758,11 @@ android {
     defaultConfig {
         minSdk = 26
     }
+    androidResources {
+        // AAPT's default <dir>_* rule silently drops uBO's required _locales directory.
+        // Keep the other default exclusions but deliberately allow underscore directories.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
+    }
     packaging {
         jniLibs { useLegacyPackaging = true }
     }
@@ -14168,6 +14173,11 @@ android {
     }
     defaultConfig {
         minSdk = 26
+    }
+    androidResources {
+        // AAPT's default <dir>_* rule silently drops uBO's required _locales directory.
+        // Keep the other default exclusions but deliberately allow underscore directories.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
     packaging {
         jniLibs { useLegacyPackaging = true }
@@ -17693,6 +17703,11 @@ android {
     }
     defaultConfig {
         minSdk = 26
+    }
+    androidResources {
+        // AAPT's default <dir>_* rule silently drops uBO's required _locales directory.
+        // Keep the other default exclusions but deliberately allow underscore directories.
+        ignoreAssetsPattern = "!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~"
     }
     packaging {
         jniLibs { useLegacyPackaging = true }

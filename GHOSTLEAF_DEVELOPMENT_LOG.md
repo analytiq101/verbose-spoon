@@ -569,3 +569,12 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 
 
 - Guard review correction: changed the workflow's floating-selector rejection to a fixed-string match (`grep -Fq 'geckoview-omni:162.+'`) so it cannot be defeated by shell/regex escaping. The exact-version count check remains the primary assertion. This correction is included before the next CI validation.
+
+ 
+## uBlock Origin 1.77.4 packaging repair — 2026-12-20
+- Root cause found from Mozilla Bugzilla 1898002: GeckoView reports the same generic `Extension is invalid` error when required uBO localization assets are absent. The issue's follow-up identified Android AAPT's default `<dir>_*` ignore rule silently excluding `_locales`.
+- Keep uBlock Origin 1.77.4, its engine, and the existing manifest compatibility edits. Do not remove `webNavigation` based on speculation.
+- Generated Android Gradle config now overrides the AAPT ignore pattern while retaining the other default exclusions, so underscore asset directories (including `_locales`) are packaged.
+- Preparation step now requires `_locales/en/messages.json`; build workflow checks the file is present inside every split APK.
+- Fixed GeckoView exact-version guard to allow indentation while still requiring exactly one exact pinned dependency and rejecting floating selectors.
+- Verification status: patch prepared for one grouped CI run. Device installation test remains required; CI packaging checks alone do not prove runtime install success.

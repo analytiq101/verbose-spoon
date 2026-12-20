@@ -110,9 +110,17 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          expected='implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")'
-          count="$(grep -Fxc "$expected" android/app/build.gradle.kts)"
-          test "$count" = 1 || { echo "::error::Expected exactly one pinned GeckoView dependency; found $count"; exit 1; }
+          python3 - <<'PYGUARD'
+          from pathlib import Path
+          gradle_lines = Path("android/app/build.gradle.kts").read_text(encoding="utf-8").splitlines()
+          expected = 'implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")'
+          count = sum(line.strip() == expected for line in gradle_lines)
+          if count != 1:
+              raise SystemExit(f"Expected exactly one pinned GeckoView dependency; found {count}")
+          if "geckoview-omni:162.+" in "\n".join(gradle_lines):
+              raise SystemExit("Floating GeckoView version selector is forbidden.")
+          print("Exact tested GeckoView dependency pin verified.")
+          PYGUARD
           if grep -Fq 'geckoview-omni:162.+' android/app/build.gradle.kts; then
             echo '::error::Floating GeckoView version selector is forbidden.'
             exit 1
@@ -441,6 +449,18 @@ jobs:
           --obfuscate --split-debug-info=build/symbols
           --build-name="${{ steps.ver.outputs.name }}" --build-number="${{ steps.ver.outputs.number }}"
           --dart-define=EXPECTED_CERT_SHA256="${{ vars.RELEASE_CERT_SHA256 }}"
+      - name: Verify uBlock Origin localization assets survive APK packaging
+        shell: bash
+        run: |
+          set -euo pipefail
+          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
+            test -f "$apk" || { echo "::error::No split APK found"; exit 1; }
+            unzip -Z1 "$apk" | grep -Fx 'assets/ublock/_locales/en/messages.json' >/dev/null || {
+              echo "::error::uBO localization file _locales/en/messages.json is missing from $apk"
+              exit 1
+            }
+          done
+          echo 'PASS: uBlock Origin localization files are present in every split APK.'
       - name: Collect pre-sign APKs
         run: |
           mkdir -p unsigned

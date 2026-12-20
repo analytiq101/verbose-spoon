@@ -62,11 +62,18 @@ with zipfile.ZipFile(XPI) as archive:
         encoding="utf-8",
     )
 
-    # Verify the packaged Firefox UI pages and network engine are present.
-    for required_file in ("background.html", "js/vapi.js", "js/contentscript.js", "dashboard.html"):
+    # GeckoView requires the localization files; AAPT otherwise drops _locales by default.
+    for required_file in (
+        "background.html",
+        "js/vapi.js",
+        "js/contentscript.js",
+        "dashboard.html",
+        "_locales/en/messages.json",
+    ):
         if not (DEST / required_file).is_file():
             raise SystemExit(f"uBO package is incomplete; missing {required_file}")
 
 print(f"Prepared uBlock Origin {EXPECTED_VERSION} ({EXPECTED_ID}) for GeckoView.")
-print("Removed only unsupported manifest UI hooks and optional permissions: commands, sidebar_action, menus, privacy, publicSuffix.")
+print("Removed unsupported optional manifest UI hooks and permissions: commands, sidebar_action, menus, privacy, publicSuffix.")
+print("PASS: _locales/en/messages.json is present for GeckoView runtime localization.")
 print("PASS: network filtering permissions and core files are present.")
