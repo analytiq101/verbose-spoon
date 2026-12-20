@@ -547,3 +547,11 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - CI status: no workflow run was returned for this API-created push commit. The tests are added but **not yet executed**; do not mark them green. The branch workflow has a manual-dispatch option, but this connector does not expose a workflow-dispatch action.
 - No browser runtime code, uBO integration, YouTube ChoicePrompt, refresh behaviour, webpage long-press implementation, Exit/Back lifecycle or screenshot protection was changed.
 - Next: run the existing GhostLeaf workflow once against this commit, fix any widget-test/build issues, then continue security/dependency hardening in a single grouped batch.
+
+
+## 2026-12-20 — Dependency-resolution evidence capture added
+
+- Updated `.github/workflows/build.yml` to capture the generated `pubspec.lock`, `flutter pub deps --json`, Android `releaseRuntimeClasspath` dependency report and the resolved GeckoView artifact line.
+- The workflow uploads these files as `GhostLeaf-Dependency-Audit-<run>` so the exact GeckoView 162.x patch can be verified before replacing the dynamic `162.+` selector. This does not guess or prematurely pin a version.
+- This workflow change has not yet been exercised; the dependency artifact and lockfile are not yet verified or committed as release inputs.
+- Keep uBO 1.77.4 and its packaging/dashboard integration unchanged.

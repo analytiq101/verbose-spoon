@@ -61,7 +61,7 @@ Status meanings:
 | Web Share API | Implemented; CI passed | Share success, cancellation and chooser failure tests |
 | Background audio | Foreground media service implemented; CI passed | Home/screen-off, controls, focus and identity teardown phone tests |
 | Automated UI behaviour | Static contracts plus three new BookmarksScreen widget tests (empty state, open-result navigation, delete-and-refresh) added; test execution pending | Expand coverage to Home/Search/Tabs/More and execute the new tests in CI |
-| Dependency reproducibility | Partial | Commit complete Pub lockfile; exact GeckoView version/provenance; Gradle transitive verification metadata and plugin provenance |
+| Dependency reproducibility | Improved evidence capture added; still open | Run workflow to collect `pubspec.lock`, Pub dependency graph and resolved GeckoView version artifact; then pin the verified GeckoView release and commit reproducible lock/verification metadata |
 | Production signing | Not verified as production | User-controlled release keystore, protected secrets, certificate SHA-256 repository variable and verified signed APK |
 | Branch reconciliation | Open; deliberately isolated | Explicit reviewed migration plan; preserve GhostLeaf and LeafShield history |
 
