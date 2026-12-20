@@ -1,7 +1,9 @@
 import { createHash, verify as verifySignature } from "node:crypto";
 
-const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+const SEMVER = /^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$/;
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const MAX_PAYLOAD_BYTES = 8_000_000;
+const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
 function parseVersion(value) {
   if (typeof value !== "string" || !SEMVER.test(value)) return null;
@@ -24,7 +26,7 @@ function normalizeDomains(domains) {
   }
   const normalized = domains.map((item) => {
     if (typeof item !== "string") throw new TypeError("Domain entries must be strings");
-    const domain = item.trim().toLowerCase().replace(/\.$/, "");
+    const domain = item.trim().toLowerCase().replace(/\\.$/, "");
     if (!DOMAIN.test(domain)) throw new TypeError("Invalid domain entry");
     return domain;
   });
@@ -45,7 +47,8 @@ export function verifySignedUpdate({
   currentVersion,
   now = Date.now()
 }) {
-  if (typeof payload !== "string" || !payload.length || payload.length > 8_000_000) {
+  if (typeof payload !== "string" || !payload.length ||
+      Buffer.byteLength(payload, "utf8") > MAX_PAYLOAD_BYTES) {
     throw new TypeError("Invalid update payload");
   }
   if (typeof signature !== "string" || !signature.length) {
@@ -54,12 +57,11 @@ export function verifySignedUpdate({
   if (typeof publicKeyPem !== "string" || !publicKeyPem.includes("BEGIN PUBLIC KEY")) {
     throw new TypeError("A pinned public key is required");
   }
+  if (!BASE64.test(signature)) throw new TypeError("Invalid signature encoding");
 
-  let signatureBytes;
-  try {
-    signatureBytes = Buffer.from(signature, "base64");
-  } catch {
-    throw new TypeError("Invalid signature encoding");
+  const signatureBytes = Buffer.from(signature, "base64");
+  if (signatureBytes.toString("base64") !== signature) {
+    throw new TypeError("Non-canonical signature encoding");
   }
   if (signatureBytes.length !== 64) throw new TypeError("Invalid Ed25519 signature length");
   if (!verifySignature(null, Buffer.from(payload, "utf8"), publicKeyPem, signatureBytes)) {
