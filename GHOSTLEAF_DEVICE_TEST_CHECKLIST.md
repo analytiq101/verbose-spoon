@@ -1,8 +1,8 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
-**Build to test:** #162  
+**Build to test:** #194  
 **Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50678568088
-**Artifact:** GhostLeaf-Test-162 (ID 17387363202; expires 2027-01-19)
+**Artifact:** GhostLeaf-Test-194 (ID 17387363202; expires 2027-01-19)
 **Source commit:** `07059c01e6a4f875a7adba19b0d16622c57bb53c`
 
 **Signing warning:** the sign-release workflow can produce DEBUG-signed test APKs when no production keystore is configured. Verify the APK certificate before treating it as a production-signed build.  
@@ -66,6 +66,7 @@ This checklist is for behaviour that CI cannot prove. Mark each item only after 
 - [ ] Long-press an image; verify Copy image address and Share image link work, and no file is written directly to public Downloads.
 - [ ] Start a pinch/zoom gesture at the top of a page and confirm it does not trigger pull-to-refresh.
 - [ ] Rapidly lock then unlock an identity; confirm it does not become stuck or report unlocked while its key is still being evicted.
+- [ ] For a PIN-locked identity, submit five incorrect PIN attempts and confirm lockout starts; verify repeated attempts do not bypass the wait and the remaining wait survives an app restart.
 - [ ] Verify all settings and buttons perform their advertised action.
 
 ## Record results

@@ -1996,6 +1996,7 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
         val spec = PBEKeySpec(pin.toCharArray(), salt, rounds, 256)
         return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
     }
+    @Synchronized
     fun setLock(id: String, method: String, pin: String?, autoLock: Boolean, lockSeconds: Int, reauth: Boolean) {
         val i = open(id)
         if (method !in METHODS) throw NativeError("BAD_METHOD", "Unknown lock method")
@@ -2060,8 +2061,10 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
         }
     }
     /** Checks a PIN with exponential lockout after five wrong attempts. Returns normally only on success. */
+    @Synchronized
     fun verifyPin(id: String, pin: String) {
         val i = get(id)
+        if (locking.contains(id)) throw NativeError("LOCKING", "This identity is still being secured. Try again in a moment.")
         if (i.lockMethod != "pin") throw NativeError("BAD_METHOD", "This identity does not use a PIN")
         val now = System.currentTimeMillis()
         if (now < i.pinNext) throw NativeError("LOCKOUT", "Too many attempts. Try again in ${(i.pinNext - now) / 1000 + 1}s")

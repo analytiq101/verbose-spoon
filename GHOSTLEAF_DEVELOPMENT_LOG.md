@@ -658,3 +658,14 @@ Build #192 stopped because the static check expected candidate API and request-p
 
 - The complete source, regression-contract, audit-register and device-checklist batch is committed as `9cc857f4fbde42fa8bbde29c03a0ad75a158775b`.
 - This documentation checkpoint requests the single final CI run for that complete batch; no individual-fix workflows are being started.
+
+
+## 2026-12-21 — Builds #195/#196 verified; final concurrency audit batch
+
+- Build #195: run [50679724514](https://github.com/analytiq101/verbose-spoon/actions/runs/50679724514), source commit 9cc857f4fbde42fa8bbde29c03a0ad75a158775b; build and sign-release jobs succeeded. Flutter analysis, UI contracts, Dart tests, native Kotlin tests, split-ABI APK compilation and artifact uploads passed. Artifact GhostLeaf-Test-195 (ID 17387393117).
+- Build #196: run [50679751009](https://github.com/analytiq101/verbose-spoon/actions/runs/50679751009), documentation-only commit 76d6b4260ea7f9a31814a3e201a21b992fcb48e7; the same build/test/signing stages succeeded and GhostLeaf-Test-196 (ID 17388172749) was uploaded. This duplicated the #195 application source verification; no application source changed between those builds.
+- Both signing jobs explicitly reported that no production keystore was configured and retained Flutter DEBUG signatures. These are test APKs, not production-signed releases. The optional engine-check job was skipped in both runs.
+- Deeper review confirmed GL-SEC-015: setLock() mutated PIN and lock configuration outside the shared IdentityManager synchronization boundary. GL-SEC-016: concurrent verifyPin() calls could race failed-attempt and lockout state.
+- Grouped remediation: serialize the full setLock() transaction; serialize verifyPin() and reject it while key eviction is pending; add generated-source regression contracts for both findings. Corrected the device checklist's stale Build #162 label to Build #194 and added PIN-lockout acceptance coverage.
+- Review of the existing DNS/SSRF, vault, download cleanup, WebExtension message and UI action paths found no additional confirmed source defect in this pass. Existing runtime/device limitations remain open in the security audit.
+- No workflow was started during this audit or fix preparation. The grouped changes are prepared in one commit; run exactly one final workflow after the full batch is committed.

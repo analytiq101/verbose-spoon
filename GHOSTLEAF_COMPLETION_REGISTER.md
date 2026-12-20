@@ -207,3 +207,14 @@ GhostLeaf is complete only when:
 - Artifact: `GhostLeaf-Test-194`, ID `17387363202`. Treat as a test APK; a successful signing job does not prove use of the user's production keystore.
 - Grouped code-review findings: origin-redacted Fast downloads could fetch the wrong resource and were not identity-bound; the webpage image DownloadManager action bypassed the encrypted vault; identity lock/unlock could race asynchronous key eviction; pull-to-refresh did not explicitly cancel a multi-touch pinch gesture.
 - The grouped patch removes the unsafe download paths, serializes identity lock completion, and adds the multi-touch gesture guard. One final CI run is required before this batch is considered verified.
+
+
+## 2026-12-21 — Final grouped concurrency hardening batch prepared
+
+- Verified Builds #195 and #196: both build/test/sign-release workflows completed successfully, including Dart analysis/tests, UI contracts, native Kotlin tests, split-ABI APK compilation and artifact uploads. #196 was a documentation-only duplicate of #195's application source.
+- Both APKs are DEBUG-signed test artifacts because no production keystore was configured; neither is a production release. Optional engine-check was skipped.
+- Added confirmed findings GL-SEC-015 (unsynchronized lock configuration) and GL-SEC-016 (concurrent PIN lockout counter race) to the security audit.
+- Batch remediation serializes setLock() and verifyPin() on the IdentityManager monitor, rejects PIN verification during pending key eviction, and adds generated-source regression contracts.
+- Corrected the physical-device checklist to Build #194 / GhostLeaf-Test-194 and added PIN lockout acceptance.
+- No additional confirmed source defects were found in the reviewed DNS/SSRF, vault, download cleanup, WebExtension message and UI action paths. Device/runtime, process-death, DNS-rebinding, supply-chain and production-signing evidence remains outstanding.
+- No workflow was run for an individual fix. One final grouped workflow remains pending after this batch is committed.

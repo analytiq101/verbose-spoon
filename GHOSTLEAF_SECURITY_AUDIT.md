@@ -30,6 +30,8 @@ Review the complete generated-source pipeline and the source it emits: Android m
 | GL-SEC-003 | High | Identity lock closed/deactivated sessions but left the decrypted per-identity key in a reusable in-memory cache; cached bytes were not zeroed and key retrieval had no lock gate. | Cache now stores zeroable byte arrays, clears them on lock/forget, and refuses retrieval while locked. Lock persistence is ordered before key eviction; deferred tab persistence skips locked identities. Automated source contracts added. Runtime and crash-recovery tests remain required. |
 | GL-SEC-013 | Medium | The identity-lock callback persisted tabs and evicted the key asynchronously after the identity was already reported locked; a fast unlock could race the pending key eviction. | Added a per-identity lock-in-progress gate. Unlock is rejected until tab persistence and key eviction complete; lock-all also enters the same transaction. Stress testing remains required. |
 | GL-SEC-014 | High | The Fast (public) download path fetched an origin-redacted URL rather than the original file URL and did not bind the direct task to its identity. The webpage image menu also used Android DownloadManager, bypassing GhostLeaf's encrypted vault, size/risk checks and cancellation controls. | Removed the Fast (public) path and direct system image downloader. Accepted downloads now stream the original Gecko response into the encrypted vault; start failures mark the task failed and release/cancel the token. Image menu now copies/shares the address instead of bypassing browser download controls. Device verification remains required. |
+| GL-SEC-015 | Medium | setLock() changed PIN material and lock configuration outside the same synchronization boundary used by lock() and markUnlocked(). Concurrent configuration and lock/unlock operations could observe or persist a mixed lock state. | Serialized the complete setLock() transaction on the IdentityManager monitor shared with lock/unlock operations, including PIN material, flags, key state and database writes. Runtime concurrency testing remains required. |
+| GL-SEC-016 | Medium | verifyPin() was callable concurrently on the IO executor while mutating pinFails, pinNext and legacy PIN-hash migration state without synchronization. Concurrent guesses could lose counter increments and weaken the five-failure exponential lockout. | Serialized PIN verification and its persistence; reject verification while an identity's lock transaction is still evicting its key. Add concurrency regression coverage and retain device/runtime stress testing. |
 
 ## Open review items
 
@@ -38,7 +40,7 @@ These are not declared vulnerabilities or fixes yet; they require deeper code re
 1. DNS rebinding and hostnames resolving to private/local IP addresses after navigation checks.
 2. Download response size enforcement, cancellation races, cache cleanup and identity ownership.
 3. Vault corruption/tamper behavior, atomic metadata updates, key invalidation and recovery.
-4. Identity lock/unlock lifecycle across app backgrounding, process death and concurrent operations (a lock-in-progress gate is now implemented; stress and crash-recovery tests remain open).
+4. Identity lock/unlock lifecycle across app backgrounding, process death and concurrent operations (the lock-in-progress gate, serialized lock configuration and serialized PIN lockout are implemented; stress and crash-recovery tests remain open).
 5. WebExtension message validation, native-port lifetime and trust boundaries between content scripts and native code.
 6. uBlock Origin runtime installation, private-session behaviour, filter-list updates and user-facing dashboard access.
 7. Android release signing, dependency provenance, generated-source reproducibility and supply-chain checks.
@@ -224,3 +226,16 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Finding: the “Fast (public)” path used `safeDownloadDisplayOrigin`, which intentionally strips the resource path, query, fragment and non-default port. The direct Dart downloader therefore fetched an origin URL rather than the original resource. That direct task also did not carry its originating identity ID, so identity teardown could not reliably cancel it. Separately, the webpage long-press image downloader called Android's system DownloadManager directly, writing outside GhostLeaf's encrypted vault and bypassing the browser's size/risk/cancellation lifecycle.
 - Remediation: removed the origin-only Fast path; accepted downloads now use the original Gecko `WebResponse` token, preserving the exact response and identity ownership. A failed native start now marks the Dart task failed, clears token ownership and attempts native cancellation. Removed the system DownloadManager image action and replaced it with Copy image address and Share image link (text/plain).
 - Verification: source-contract checks added. Test successful/cancelled downloads, lock an identity during transfer, and verify no public Downloads file or plaintext staging remains on the target phone.
+
+
+## GL-SEC-015 — Identity lock configuration race (medium; source remediation added)
+
+- Finding: setLock() changed PIN salt/hash, failed-attempt state, lock method, locked/auto-lock flags and key availability while only a smaller inner block was synchronized. lock() and markUnlocked() use the same IdentityManager monitor, so concurrent configuration could race a lock/unlock transition and persist a mixed configuration.
+- Remediation: synchronized the complete setLock() transaction on the IdentityManager monitor. PIN material, lock flags, key state and permanent-identity persistence now execute under the same monitor as lock/unlock operations.
+- Verification: added a generated-source regression contract. Runtime concurrent configuration/lock/unlock and process-death tests remain required.
+
+## GL-SEC-016 — Concurrent PIN lockout counter race (medium; source remediation added)
+
+- Finding: verifyPin() runs on the IO executor and was not synchronized. Parallel attempts could race updates to pinFails, pinNext and PIN-hash migration state, losing failed-attempt increments before the five-attempt lockout threshold.
+- Remediation: synchronized the complete verification and persistence transaction; reject attempts while the identity lock transaction is still completing key eviction. A correct PIN cannot clear lockout state during an in-progress lock.
+- Verification: added a generated-source regression contract. Parallel wrong-PIN attempts, lockout escalation and process-restart persistence still require runtime stress testing.

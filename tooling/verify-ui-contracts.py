@@ -201,6 +201,19 @@ check("identity unlock cannot race pending tab persistence and key eviction",
       "fun completeLock(id: String)" in source and
       source.index("ids.keys.lock(identityId)") < source.index("ids.completeLock(identityId)"))
 
+check("identity lock configuration is serialized with lock and unlock operations",
+      "@Synchronized\n    fun setLock(" in source and
+      "@Synchronized\n    fun lock(" in source and
+      "db.updatePin(i)" in source and
+      "keys.unlock(id)" in source)
+check("PIN verification serializes lockout counters and rejects an in-progress identity lock",
+      "@Synchronized\n    fun verifyPin(" in source and
+      'if (locking.contains(id)) throw NativeError("LOCKING"' in source and
+      "i.pinFails += 1" in source and
+      "i.pinNext = now + wait" in source and
+      "db.updatePin(i)" in source)
+
+
 # Vault and download safety contracts.
 check("vault index corruption fails closed instead of appearing empty",
       "Vault index is corrupt or cannot be authenticated; refusing to replace it" in source
