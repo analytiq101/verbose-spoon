@@ -620,3 +620,8 @@ Hardened download teardown after identifying a race between active downloads and
 ## 2026-12-20 — Build #188 success and Probe privacy hardening started
 
 Build #188 passed native source-contract checks, Dart analysis/tests, native Kotlin tests, split-ABI APK build and signed test artifact publication (`GhostLeaf-Test-188`). Native Gecko download cleanup now waits up to five seconds for active workers and aborts destructive identity operations if cleanup times out. Dart-managed downloads are cancelled before native Quick Panic/Erase Everything. Next implementation batch addresses previously identified Probe weaknesses: mixed-origin evidence aggregation, plaintext SharedPreferences evidence, identity lock/deletion lifecycle, explicit learned-rule dismissal and stale rules UI. Evidence is being made memory-only, confidence is evaluated per origin, and explicit allow/block actions suppress re-promotion. Build #189 pending.
+
+
+## 2026-12-20 — Probe CI contract path correction
+
+Build #189 stopped at the new static contract step because the workflow inspected `Browser.kt` for Probe logic that is generated into `Tabs.kt`. Corrected the CI check to use the actual generated file. No Dart or native compilation/tests ran in #189; the Probe implementation remains unverified until Build #190.

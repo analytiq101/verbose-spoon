@@ -171,3 +171,9 @@ GhostLeaf is complete only when:
 - Build #188 passed: native download cleanup latch, five-second completion barrier, fail-closed Quick Panic/Erase Everything timeout handling, and cancellation-before-destruction ordering. Signed test artifact: `GhostLeaf-Test-188` (artifact ID `17370049250`).
 - Probe implementation batch now starts from already-collected findings: remove plaintext `ghostleaf_learning` SharedPreferences evidence; use per-origin request-type evidence; require an unlocked, existing, non-temporary identity; clear ephemeral evidence on lock and filter config on identity deletion; make auto-promotion reversible; suppress re-promotion after explicit allow/block and refresh the rules UI.
 - Added pure Kotlin confidence tests for mixed evidence, shared CDNs, suspicious tracker signals and distinct-origin beacon evidence. Build #189 will verify this batch; device testing remains pending.
+
+
+## 2026-12-20 — Probe CI contract correction
+
+- Build #189 stopped at the static source-contract step before Dart/native tests. The check looked for TabManager's Probe implementation in `Browser.kt`; it is generated in `Tabs.kt`. This was a CI path assertion error, not a compiler or runtime test failure.
+- Corrected the workflow to inspect `Tabs.kt` for per-origin evidence, identity/unlock gating and deletion cleanup. Build #190 will re-run the full verification.
