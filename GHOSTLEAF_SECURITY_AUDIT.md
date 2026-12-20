@@ -89,8 +89,8 @@ The branch now uses the Gecko WebExtensions DNS API with asynchronous blocking r
 ## GL-SEC-010 — Build supply-chain reproducibility (open, partially remediated)
 
 - Finding: the generated Android scaffold used Gradle 9.6.0 without distributionSha256Sum, and the Gradle wrapper JAR was inherited from the Flutter scaffold without a separate integrity check. Pub dependencies were resolved from semver ranges without a committed pubspec.lock, and GeckoView uses the dynamic 162.+ selector.
-- Remediation in this branch: the workflow now pins the official Gradle 9.6.0 binary distribution SHA-256. The wrapper JAR remains supplied by the pinned Flutter 3.50.0 scaffold; a separate Gradle wrapper JAR download endpoint returned 404, so its checksum is not claimed as verified. Direct Dart dependencies shared_preferences 2.5.6 and flutter_lints 4.0.0 are exact-version pins.
-- Remaining open: generate and commit a complete pubspec.lock; pin GeckoView to the exact tested 162.x release; add Gradle dependency verification metadata for all transitive artifacts; verify Android Gradle Plugin and Maven plugin artifacts. Until then, dependency resolution is not fully reproducible.
+- Remediation in this branch: the generated wrapper now pins the Gradle 9.9.4 binary distribution SHA-256; Gradle 9.6.0 is no longer used. The wrapper JAR remains supplied by the pinned Flutter 3.50.0 scaffold; its checksum is not independently verified. Direct Dart dependencies shared_preferences 2.5.6 and flutter_lints 4.0.0 are exact-version pins. Build #171 captured a generated pubspec.lock and resolved GeckoView version as CI evidence; the lockfile is not yet committed. The GeckoView dependency is now pinned to the exact Build #171 resolution, 162.0.20261214154921, and the workflow asserts that exactly one such dependency is generated.
+- Remaining open: commit and enforce the captured pubspec.lock; add reviewed Gradle dependency verification metadata for transitive artifacts; verify Android Gradle Plugin and Maven plugin artifacts. Until those steps are complete, dependency resolution is not fully reproducible.
 
 
 ## Build #130 workflow-script correction
@@ -173,3 +173,13 @@ The task I/O guard is the project's custom _Mutex with a run() method, not a syn
 2. Add a reproducible dependency lock/verification path for Flutter and Gradle transitive dependencies. Current workflow pins Gradle distribution checksum and two direct Dart dependencies, but does not yet establish full dependency reproducibility.
 3. Perform on-device checks for DNS rebinding and Tor remote DNS, identity isolation/lock recovery, vault corruption and interrupted writes, download cancellation and plaintext cleanup, uBlock filter updates/private browsing/dashboard access, and YouTube filter-menu interaction.
 4. Keep the security status as partially verified until these checks have evidence. Do not label GhostLeaf fully secure based only on CI.
+
+
+## 2026-12-20 — GL-SEC-010 supply-chain follow-up: GeckoView pin
+
+- Build #171 (run 50570466164, commit 70923c4cbc39d01298eca37ef8f4741d88bcbc48) completed successfully and its dependency-audit artifact recorded the resolved GeckoView version as 162.0.20261214154921.
+- The artifact identity and version were cross-checked against the Mozilla Maven repository's published coordinates. The generated Android dependency is now pinned to org.mozilla.geckoview:geckoview-omni:162.0.20261214154921 in all three generated Gradle templates; the floating 162.+ selector is removed.
+- Added a CI guard requiring exactly one generated dependency with that exact coordinate and rejecting the floating 162.+ selector.
+- The Gradle wrapper is now pinned to 9.9.4 with its distribution SHA-256; Build #171 confirmed the wrapper and build succeed. The Gradle setup action is pinned to v6.5.0, and Build #171 logs contained neither the Node.js 20 deprecation warning nor the old Gradle 9.6.0 warning.
+- Still open: independently reviewed checksum/verification metadata for GeckoView and all transitive Maven artifacts; commit and enforce the captured pubspec.lock; verify Android Gradle Plugin and Maven plugin provenance. The GeckoView exact-version pin is a reproducibility improvement, not a claim that the artifact is independently signed or fully verified.
+- Verification of this pinning change is pending the next CI run. uBlock Origin 1.77.4 and browser runtime code are unchanged.
