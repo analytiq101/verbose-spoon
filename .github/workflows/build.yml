@@ -113,7 +113,7 @@ jobs:
           expected='implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")'
           count="$(grep -Fxc "$expected" android/app/build.gradle.kts)"
           test "$count" = 1 || { echo "::error::Expected exactly one pinned GeckoView dependency; found $count"; exit 1; }
-          if grep -Eq 'geckoview-omni:162\\.\\+' android/app/build.gradle.kts; then
+          if grep -Fq 'geckoview-omni:162.+' android/app/build.gradle.kts; then
             echo '::error::Floating GeckoView version selector is forbidden.'
             exit 1
           fi
