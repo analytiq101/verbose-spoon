@@ -10601,7 +10601,8 @@ void main() {
         {'advertising', 'analytics', 'social', 'attribution'});
     final all = kTrackerRuleCategories.values.expand((v) => v).toList();
     expect(all.length, all.toSet().length);
-    expect(all.toSet(), kTrackerDomains.toSet());
+    expect(kTrackerDomains.toSet().intersection(kAdultContentDomains.toSet()), isEmpty);
+    expect(all.toSet(), {...kTrackerDomains, ...kAdultContentDomains});
     expect(kTrackerRuleCategories['advertising'], contains('doubleclick.net'));
     expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
     expect(kTrackerRuleCategories['social'], contains('facebook.net'));
@@ -14019,7 +14020,8 @@ void main() {
         {'advertising', 'analytics', 'social', 'attribution'});
     final all = kTrackerRuleCategories.values.expand((v) => v).toList();
     expect(all.length, all.toSet().length);
-    expect(all.toSet(), kTrackerDomains.toSet());
+    expect(kTrackerDomains.toSet().intersection(kAdultContentDomains.toSet()), isEmpty);
+    expect(all.toSet(), {...kTrackerDomains, ...kAdultContentDomains});
     expect(kTrackerRuleCategories['advertising'], contains('doubleclick.net'));
     expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
     expect(kTrackerRuleCategories['social'], contains('facebook.net'));
@@ -17436,7 +17438,8 @@ void main() {
         {'advertising', 'analytics', 'social', 'attribution'});
     final all = kTrackerRuleCategories.values.expand((v) => v).toList();
     expect(all.length, all.toSet().length);
-    expect(all.toSet(), kTrackerDomains.toSet());
+    expect(kTrackerDomains.toSet().intersection(kAdultContentDomains.toSet()), isEmpty);
+    expect(all.toSet(), {...kTrackerDomains, ...kAdultContentDomains});
     expect(kTrackerRuleCategories['advertising'], contains('doubleclick.net'));
     expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
     expect(kTrackerRuleCategories['social'], contains('facebook.net'));

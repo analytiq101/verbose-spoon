@@ -213,7 +213,7 @@ jobs:
               if len(hosts) != len(set(hosts)):
                   raise SystemExit(f'Duplicate host rule in category: {key}')
               categories[key] = sorted(hosts)
-          expected = {'advertising', 'analytics', 'social', 'attribution'}
+          expected = {'advertising', 'analytics', 'social', 'attribution', 'adult_content'}
           if set(categories) != expected:
               raise SystemExit(f'Rule categories mismatch: {sorted(categories)}')
           flattened = [host for group in categories.values() for host in group]

@@ -135,3 +135,13 @@ GhostLeaf is complete only when:
 - Change batch: pinned the three generated GeckoView dependency templates to the exact version resolved by Build #171 (`162.0.20261214154921`); added a workflow guard requiring exactly one matching dependency and rejecting `162.+`; updated the security audit and completion register.
 - uBlock Origin 1.77.4, YouTube ChoicePrompt, pull-to-refresh, webpage long-press, Exit/Back and screenshot-protection source were not intentionally changed.
 - CI for the pinning batch is pending. Do not mark this checkpoint green until its build and tests pass.
+
+
+## 2026-12-20 — LeafShield NSFW implementation started
+
+- Audit paused by user instruction; work switched to implementation.
+- Added a GhostLeaf-owned `adult_content` category with a curated initial seed of 28 domains. No third-party filter text, list download, mirror or external feed is included.
+- Category is identity-scoped, follows the existing default-enabled filter-category policy, and is exposed as `Adult websites` in the Security Centre.
+- Native top-level navigation and the built-in WebExtension request filter receive the adult-domain rules. Matching is exact-domain and subdomain-aware, not substring-based.
+- Added regression tests for adult-domain matching and navigation blocking; workflow registry validation updated for the fifth category.
+- Scope limitation: curated seed only; not a comprehensive or independently verified adult-domain catalogue. CI verification is pending.

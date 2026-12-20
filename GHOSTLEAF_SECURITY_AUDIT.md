@@ -204,3 +204,8 @@ Any future add-on manager must be separately designed, permission-reviewed and t
 
 Verification: pending the next grouped CI run. Device acceptance of the no-uBO build
 is still required. The GhostLeaf-owned ad/tracker blocker remains planned work.
+
+
+## 2026-12-20 — Audit paused; implementation handoff
+
+The user instructed that the ongoing audit stop and implementation begin from collected findings. Do not continue adding speculative audit findings unless implementation exposes a concrete defect. The initial LeafShield NSFW work is recorded in the completion register; it is an original curated seed and is not copied from third-party filter feeds.
