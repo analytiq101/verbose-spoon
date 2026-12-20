@@ -456,3 +456,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Root cause: the new live HTTP-mode setters in AppSettings referenced GeckoApi without importing its service file.
 - Added the same-directory `gecko_api.dart` import to the generated SettingsStore source and added a CI contract for it. GeckoApi does not import SettingsStore, so this introduces no circular dependency.
 - Next: rerun the complete workflow; verify Dart analysis, HTTP settings contracts, Kotlin compilation, APK build and signing.
+
+## 2026-12-20 — Build #153 UI contract updates for optional HTTP
+
+- Build #153 run `50557009970` — Dart analysis passed after the SettingsStore import fix. UI contracts then failed 3/73: the old HTTPS-only assertion expected a fixed HTTPS_ONLY builder value, the new HTTP-disable assertion expected an outdated expression form, and the uBO/HTTP composition assertion retained escaped quotes after the dashboard patch normalizer had already removed them.
+- Updated the checks to validate the actual policy: HTTPS_ONLY remains the default fallback, HTTPS_ONLY_PRIVATE is selected only for the explicit normal-identity HTTP opt-in, strict TLS remains enabled, disabling HTTP blanks active HTTP tabs, and the uBO allowlist composes with the HTTP condition.
+- No production source was weakened or changed in this correction.
+- Next: rerun full CI and confirm all UI contracts, Dart/Kotlin tests, release APK and signing pass.

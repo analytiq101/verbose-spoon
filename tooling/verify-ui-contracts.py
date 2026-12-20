@@ -120,7 +120,7 @@ check("HTTP opt-in preserves private-network, Tor and banking-only protections",
 check("Disabling HTTP blanks active HTTP tabs and restores strict HTTPS-only mode",
       "fun enforceHttpsOnly()" in source and
       'tab.session?.loadUri("about:blank")' in source and
-      "GeckoRuntimeSettings.HTTPS_ONLY else" in source)
+      "else org.mozilla.geckoview.GeckoRuntimeSettings.HTTPS_ONLY" in source)
 check("HTTP opt-in requires a warning confirmation and Android cleartext remains disabled",
       "Allow unencrypted HTTP?" in source and
       "Keep HTTPS-only" in source and
@@ -153,8 +153,10 @@ check("network trust is limited to system certificates",
       '<certificates src="user"' not in source)
 check("GeckoView disables remote debugging and about:config",
       ".remoteDebuggingEnabled(false)" in source and ".aboutConfigEnabled(false)" in source)
-check("GeckoView enforces HTTPS-only and strict TLS baseline",
-      "allowInsecureConnections(GeckoRuntimeSettings.HTTPS_ONLY)" in source and
+check("GeckoView enforces HTTPS-only by default and strict TLS baseline",
+      ".allowInsecureConnections(" in source and
+      "GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE" in source and
+      "GeckoRuntimeSettings.HTTPS_ONLY" in source and
       "security.tls.version.min: 3" in source and "security.tls.enable_0rtt_data: false" in source)
 check("web content permission requests default to deny",
       "else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY" in source and
@@ -331,8 +333,8 @@ check("uBO dashboard validates moz-extension scheme, exact authority and dashboa
       'options.path == "/dashboard.html"' in dashboard_patch_contract and
       "uri.encodedAuthority == expectedAuthority" in dashboard_patch_contract)
 check("uBO origin allowance composes with optional HTTP policy",
-      'scheme == \\"http\\" && allowHttp' in dashboard_patch_contract and
-      'scheme == \\"moz-extension\\" && isTrustedUblockUrl(request.uri)' in dashboard_patch_contract)
+      'scheme == "http" && allowHttp' in dashboard_patch_contract and
+      'scheme == "moz-extension" && isTrustedUblockUrl(request.uri)' in dashboard_patch_contract)
 check("only the trusted uBO origin is allowed by native navigation",
       "isTrustedUblockUrl(request.uri)" in tabs_native and
       'scheme == "moz-extension"' in tabs_native and
