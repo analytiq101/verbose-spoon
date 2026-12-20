@@ -20,6 +20,9 @@ cat > android/app/src/main/AndroidManifest.xml <<'GHOSTLEAF_EOF'
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="GhostLeaf"
         android:name="${applicationName}"
@@ -60,6 +63,11 @@ cat > android/app/src/main/AndroidManifest.xml <<'GHOSTLEAF_EOF'
             android:name=".ShareChooserReceiver"
             android:enabled="true"
             android:exported="false" />
+        <service
+            android:name=".MediaPlaybackService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
         <meta-data android:name="flutterEmbedding" android:value="2" />
     </application>
     <queries>
@@ -2891,6 +2899,301 @@ class ShareChooserReceiver : BroadcastReceiver() {
     }
 }
 GHOSTLEAF_EOF
+cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/MediaPlaybackService.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.media.MediaMetadata
+import android.media.PlaybackState
+import android.media.session.MediaSession
+import android.os.Build
+import android.os.IBinder
+import android.content.pm.ServiceInfo
+import org.mozilla.geckoview.GeckoSession
+
+/** Keeps ordinary-identity Gecko media alive when the browser Activity is backgrounded. */
+object MediaPlaybackController {
+    @Volatile var owner: GeckoSession? = null
+        private set
+    @Volatile var geckoMedia: org.mozilla.geckoview.MediaSession? = null
+        private set
+    @Volatile var title: String = "GhostLeaf audio"
+        private set
+    @Volatile var artist: String = ""
+        private set
+    @Volatile var album: String = ""
+        private set
+    @Volatile var playing: Boolean = false
+        private set
+    @Volatile var positionMs: Long = 0L
+        private set
+    @Volatile var durationMs: Long = 0L
+        private set
+    @Volatile var playbackRate: Float = 1f
+        private set
+    var service: MediaPlaybackService? = null
+
+    fun bind(session: GeckoSession, media: org.mozilla.geckoview.MediaSession, allowBackground: Boolean) {
+        owner = session
+        geckoMedia = media
+        if (!allowBackground) playing = false
+    }
+
+    fun start(context: Context, session: GeckoSession, media: org.mozilla.geckoview.MediaSession, allowBackground: Boolean) {
+        if (owner != null && owner !== session) {
+            try { geckoMedia?.pause() } catch (_: Exception) { }
+        }
+        bind(session, media, allowBackground)
+        playing = true
+        if (!allowBackground) return
+        try {
+            val intent = Intent(context, MediaPlaybackService::class.java).setAction(MediaPlaybackService.ACTION_UPDATE)
+            if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent) else context.startService(intent)
+        } catch (_: Exception) {
+            // Gecko playback may continue even if Android refuses a foreground-service start.
+        }
+    }
+
+    fun pause(context: Context, session: GeckoSession) {
+        if (owner !== session) return
+        playing = false
+        service?.refreshNotification()
+    }
+
+    fun updateMetadata(session: GeckoSession, meta: org.mozilla.geckoview.MediaSession.Metadata) {
+        if (owner !== session) return
+        title = meta.title?.take(160)?.ifBlank { "GhostLeaf audio" } ?: "GhostLeaf audio"
+        artist = meta.artist?.take(160).orEmpty()
+        album = meta.album?.take(160).orEmpty()
+        service?.refreshNotification()
+    }
+
+    fun updatePosition(session: GeckoSession, state: org.mozilla.geckoview.MediaSession.PositionState) {
+        if (owner !== session) return
+        positionMs = if (state.position.isFinite()) (state.position * 1000.0).toLong().coerceAtLeast(0L) else 0L
+        durationMs = if (state.duration.isFinite()) (state.duration * 1000.0).toLong().coerceAtLeast(0L) else 0L
+        playbackRate = if (state.playbackRate.isFinite()) state.playbackRate.toFloat() else 1f
+        service?.refreshPlaybackState()
+    }
+
+    fun stopFor(context: Context, session: GeckoSession) {
+        if (owner !== session) return
+        owner = null
+        geckoMedia = null
+        playing = false
+        positionMs = 0L
+        durationMs = 0L
+        title = "GhostLeaf audio"
+        artist = ""
+        album = ""
+        service?.stopPlayback()
+        try { context.stopService(Intent(context, MediaPlaybackService::class.java)) } catch (_: Exception) { }
+    }
+}
+
+class MediaPlaybackService : Service() {
+    companion object {
+        const val ACTION_UPDATE = "com.ghostleaf.ghostleaf.MEDIA_UPDATE"
+        const val ACTION_PLAY = "com.ghostleaf.ghostleaf.MEDIA_PLAY"
+        const val ACTION_PAUSE = "com.ghostleaf.ghostleaf.MEDIA_PAUSE"
+        const val ACTION_STOP = "com.ghostleaf.ghostleaf.MEDIA_STOP"
+        private const val CHANNEL_ID = "ghostleaf_media_playback"
+        private const val NOTIFICATION_ID = 7201
+    }
+
+    private lateinit var systemSession: MediaSession
+    private lateinit var audioManager: AudioManager
+    private var focusRequest: AudioFocusRequest? = null
+    private var foreground = false
+
+    private val focusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        val gecko = MediaPlaybackController.geckoMedia ?: return@OnAudioFocusChangeListener
+        val signal = when (change) {
+            AudioManager.AUDIOFOCUS_GAIN -> org.mozilla.geckoview.MediaSession.SYSTEM_AUDIO_FOCUS_GAIN
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> org.mozilla.geckoview.MediaSession.SYSTEM_AUDIO_FOCUS_TRANSIENT_LOSS
+            AudioManager.AUDIOFOCUS_LOSS -> org.mozilla.geckoview.MediaSession.SYSTEM_AUDIO_FOCUS_PERMANENT_LOSS
+            else -> null
+        }
+        if (signal != null) gecko.notifySystemAudioFocusChange(signal)
+    }
+
+    override fun onCreate() {
+        super.onCreate()
+        audioManager = getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        createChannel()
+        systemSession = MediaSession(this, "GhostLeaf media").apply {
+            setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { MediaPlaybackController.geckoMedia?.play() }
+                override fun onPause() { MediaPlaybackController.geckoMedia?.pause() }
+                override fun onStop() {
+                    val source = MediaPlaybackController.owner
+                    if (source != null) {
+                        try { MediaPlaybackController.geckoMedia?.stop() } catch (_: Exception) { }
+                        MediaPlaybackController.stopFor(this@MediaPlaybackService, source)
+                    }
+                }
+                override fun onSeekTo(pos: Long) {
+                    MediaPlaybackController.geckoMedia?.seekTo(pos / 1000.0, false)
+                }
+            })
+            val openApp = PendingIntent.getActivity(
+                this@MediaPlaybackService, 7201,
+                Intent(this@MediaPlaybackService, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+            )
+            setSessionActivity(openApp)
+            isActive = true
+        }
+        MediaPlaybackController.service = this
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_PLAY -> MediaPlaybackController.geckoMedia?.play()
+            ACTION_PAUSE -> MediaPlaybackController.geckoMedia?.pause()
+            ACTION_STOP -> {
+                val source = MediaPlaybackController.owner
+                if (source != null) {
+                    try { MediaPlaybackController.geckoMedia?.stop() } catch (_: Exception) { }
+                    MediaPlaybackController.stopFor(this, source)
+                }
+            }
+        }
+        if (MediaPlaybackController.geckoMedia == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val notification = buildNotification()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+        foreground = true
+        refreshPlaybackState()
+        updateAudioFocus()
+        return START_NOT_STICKY
+    }
+
+    private fun createChannel() {
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(
+            NotificationChannel(CHANNEL_ID, "Background media", NotificationManager.IMPORTANCE_LOW).apply {
+                setShowBadge(false)
+                setSound(null, null)
+            }
+        )
+    }
+
+    private fun actionPendingIntent(action: String, request: Int): PendingIntent {
+        val intent = Intent(this, MediaPlaybackService::class.java).setAction(action)
+        return PendingIntent.getService(
+            this, request, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
+
+    private fun buildNotification(): Notification {
+        val isPlaying = MediaPlaybackController.playing
+        val toggleAction = if (isPlaying) ACTION_PAUSE else ACTION_PLAY
+        val toggleIcon = if (isPlaying) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play
+        val toggleTitle = if (isPlaying) "Pause" else "Play"
+        val content = MediaPlaybackController.artist.ifBlank { MediaPlaybackController.album.ifBlank { "Background playback" } }
+        return Notification.Builder(this, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(MediaPlaybackController.title)
+            .setContentText(content)
+            .setCategory(Notification.CATEGORY_TRANSPORT)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOnlyAlertOnce(true)
+            .setOngoing(isPlaying)
+            .setStyle(
+                Notification.MediaStyle()
+                    .setMediaSession(systemSession.sessionToken)
+                    .setShowActionsInCompactView(0, 1)
+            )
+            .addAction(Notification.Action.Builder(toggleIcon, toggleTitle, actionPendingIntent(toggleAction, 1)).build())
+            .addAction(Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "Stop", actionPendingIntent(ACTION_STOP, 2)).build())
+            .build()
+    }
+
+    fun refreshNotification() {
+        if (!foreground) return
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.notify(NOTIFICATION_ID, buildNotification())
+        refreshPlaybackState()
+        updateAudioFocus()
+    }
+
+    fun refreshPlaybackState() {
+        if (!::systemSession.isInitialized) return
+        val isPlaying = MediaPlaybackController.playing
+        systemSession.setMetadata(
+            MediaMetadata.Builder()
+                .putString(MediaMetadata.METADATA_KEY_TITLE, MediaPlaybackController.title)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, MediaPlaybackController.artist)
+                .putString(MediaMetadata.METADATA_KEY_ALBUM, MediaPlaybackController.album)
+                .putLong(MediaMetadata.METADATA_KEY_DURATION, MediaPlaybackController.durationMs)
+                .build()
+        )
+        val actions = PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+            PlaybackState.ACTION_STOP or PlaybackState.ACTION_SEEK_TO
+        systemSession.setPlaybackState(
+            PlaybackState.Builder().setActions(actions).setState(
+                if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                MediaPlaybackController.positionMs,
+                if (isPlaying) MediaPlaybackController.playbackRate else 0f,
+            ).build()
+        )
+    }
+
+    private fun updateAudioFocus() {
+        if (MediaPlaybackController.playing) {
+            if (focusRequest == null) {
+                val attributes = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                focusRequest = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(attributes)
+                    .setOnAudioFocusChangeListener(focusListener)
+                    .build()
+            }
+            focusRequest?.let { audioManager.requestAudioFocus(it) }
+        } else {
+            focusRequest?.let { audioManager.abandonAudioFocusRequest(it) }
+            focusRequest = null
+        }
+    }
+
+    fun stopPlayback() {
+        updateAudioFocus()
+        if (foreground) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            foreground = false
+        }
+        stopSelf()
+    }
+
+    override fun onDestroy() {
+        updateAudioFocus()
+        systemSession.isActive = false
+        systemSession.release()
+        if (MediaPlaybackController.service === this) MediaPlaybackController.service = null
+        super.onDestroy()
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+}
+GHOSTLEAF_EOF
 mkdir -p "$(dirname android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Security.kt)"
 cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Security.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
@@ -3352,7 +3655,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             .usePrivateMode(i.temporary)
             .userAgentMode(if (tab.desktopMode) GeckoSessionSettings.USER_AGENT_MODE_DESKTOP else GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .viewportMode(if (tab.desktopMode) GeckoSessionSettings.VIEWPORT_MODE_DESKTOP else GeckoSessionSettings.VIEWPORT_MODE_MOBILE)
-            .suspendMediaWhenInactive(true)
+            .suspendMediaWhenInactive(i.temporary)
             .build()
         return GeckoSession(settings)
     }
@@ -3460,6 +3763,32 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
 
     @androidx.annotation.OptIn(markerClass = [org.mozilla.geckoview.ExperimentalGeckoViewApi::class])
     private fun wire(tab: TabRecord, s: GeckoSession, i: Identity) {
+        s.setMediaSessionDelegate(object : org.mozilla.geckoview.MediaSession.Delegate {
+            override fun onActivated(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
+                MediaPlaybackController.bind(session, mediaSession, !i.temporary)
+            }
+            override fun onPlay(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
+                MediaPlaybackController.start(ctx, session, mediaSession, !i.temporary)
+            }
+            override fun onPause(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
+                MediaPlaybackController.pause(ctx, session)
+            }
+            override fun onStop(session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession) {
+                MediaPlaybackController.stopFor(ctx, session)
+            }
+            override fun onMetadata(
+                session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession,
+                meta: org.mozilla.geckoview.MediaSession.Metadata,
+            ) {
+                MediaPlaybackController.updateMetadata(session, meta)
+            }
+            override fun onPositionState(
+                session: GeckoSession, mediaSession: org.mozilla.geckoview.MediaSession,
+                state: org.mozilla.geckoview.MediaSession.PositionState,
+            ) {
+                MediaPlaybackController.updatePosition(session, state)
+            }
+        })
         s.setPictureInPictureDelegate(object : org.mozilla.geckoview.PictureInPictureController.SessionPictureInPicture.Delegate {
             override fun onEnterPictureInPicture(session: GeckoSession, placementToken: String) {
                 if (placementToken.isBlank()) return
@@ -4000,6 +4329,7 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     fun deactivateIdentity(identityId: String) {
         for (t in tabsOf(identityId)) t.session?.let {
             PipSessionHolder.closeWindowFor(it)
+            MediaPlaybackController.stopFor(ctx, it)
             try { it.setActive(false) } catch (e: Exception) { }
         }
     }
@@ -4047,7 +4377,10 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         val t = tabs[tabId] ?: return
         if (t.identityId != identityId) return
         tabs.remove(tabId)
-        t.session?.let { PipSessionHolder.closeWindowFor(it) }
+        t.session?.let {
+            PipSessionHolder.closeWindowFor(it)
+            MediaPlaybackController.stopFor(ctx, it)
+        }
         try { t.session?.close() } catch (e: Exception) { }
         t.session = null
         if (selected[identityId] == tabId) {
@@ -4064,7 +4397,10 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     fun closeAllOf(identityId: String) {
         for (t in tabsOf(identityId)) {
             tabs.remove(t.id)
-            t.session?.let { PipSessionHolder.closeWindowFor(it) }
+            t.session?.let {
+                PipSessionHolder.closeWindowFor(it)
+                MediaPlaybackController.stopFor(ctx, it)
+            }
             try { t.session?.close() } catch (e: Exception) { }
             t.session = null
         }

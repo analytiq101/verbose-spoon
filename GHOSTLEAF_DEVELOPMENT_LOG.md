@@ -488,3 +488,16 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Added a contract ensuring the mirror is present in generated Gradle configuration.
 - No production browser behaviour changed in this infrastructure fix.
 - Next: run the grouped build and confirm the Robolectric dependency resolves from the mirror, then complete Kotlin tests and release APK signing.
+
+## 2026-12-20 — Build #158 green; background audio service implementation
+
+- Build #158 run `50558609812` — Gradle caching and Maven Central mirror worked. Source generation, uBlock Origin preparation/registration/dashboard integration, Probe/Rules integration, request-filter runtime checks, Flutter analysis, all UI contracts, Dart tests, native Kotlin security-policy tests, split-ABI release APK build, signing, checksums and artifact uploads all passed. The optional `engine-check` job was skipped.
+- Verified build commit: `e3c50e4a781f54de3f0190adfc3b10ba0079559f`.
+- Added Gecko `MediaSession.Delegate` integration and an Android media-playback foreground service with a media notification, play/pause/stop controls, lock-screen media session, metadata/position updates and system audio-focus routing.
+- Normal identities now use `suspendMediaWhenInactive(false)`, allowing media to continue when GeckoSession is inactive; private/temporary identities keep `suspendMediaWhenInactive(true)` and do not start the background service.
+- Closing a tab or deactivating/locking its identity stops its background media service. Switching tabs within the same identity continues to preserve the active media session.
+- Added the Android mediaPlayback foreground-service permissions and non-exported service declaration. Notification visibility depends on Android's notification permission; foreground playback itself can continue if notification display is denied.
+- Added static contracts for normal/private session media policy, service type, notification controls, audio focus and identity teardown.
+- Verification pending Build #159 and physical-device tests. Test audio continuing after Home/app switch and screen-off, notification transport controls, headset/system audio focus, tab switching, identity switching/locking, private identity suspension and process/service teardown.
+- Remaining device-verification items: file picker URI permissions, UPI handler selection, fullscreen/orientation, PiP entry/exit, optional HTTP behaviour, Web Share chooser results and background audio.
+- Next: run the grouped build and inspect all everyday features for final device test checklist.

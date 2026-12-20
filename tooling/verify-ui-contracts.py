@@ -369,6 +369,23 @@ check("background tab URL opens use the identity-aware HTTP policy",
 check("Gradle includes a Maven Central mirror before the Mozilla repository",
       "maven-central.storage-download.googleapis.com/maven2/" in source and
       "maven.mozilla.org/maven2/" in source)
+media_service = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/MediaPlaybackService.kt").read_text(encoding="utf-8")
+check("normal identities keep media active in the background; private identities suspend when inactive",
+      ".suspendMediaWhenInactive(i.temporary)" in tabs_native and
+      "MediaPlaybackController.start(ctx, session, mediaSession, !i.temporary)" in tabs_native)
+check("background audio uses a protected media-playback foreground service",
+      'android:foregroundServiceType="mediaPlayback"' in source and
+      "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" in source and
+      'android:exported="false"' in source and
+      "startForeground(NOTIFICATION_ID" in media_service)
+check("media notification exposes play/pause/stop and routes audio focus to Gecko",
+      "ACTION_PLAY" in media_service and "ACTION_PAUSE" in media_service and
+      "ACTION_STOP" in media_service and
+      "notifySystemAudioFocusChange" in media_service and
+      "MediaSession.Delegate" in tabs_native)
+check("closing or locking a tab identity stops its background media service",
+      "MediaPlaybackController.stopFor(ctx, it)" in tabs_native and
+      "fun stopFor(context: Context, session: GeckoSession)" in media_service)
 
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
