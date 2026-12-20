@@ -24,7 +24,7 @@ The list is not a substitute for SafeSearch, platform-level parental controls, o
 
 `update.mjs` verifies an Ed25519-signed JSON payload before an update is accepted. The signature covers the exact UTF-8 payload bytes; do not parse and re-serialize the payload before verification. The verifier enforces the list ID, strictly increasing semantic version, future expiry, domain syntax, uniqueness, and a maximum payload/domain count.
 
-The caller must supply the public key pinned by the application. No production key is embedded in this repository yet. This module does not download updates, persist versions, rotate keys, or atomically install a new list. Those responsibilities must be implemented by the host application before remote updates are enabled.
+The caller must supply the public key pinned by the application. No production key is embedded in this repository yet. `store.mjs` adds a Node reference adapter that atomically replaces one active-state record, rejects stale versions, and fails closed on corrupt state. It is not the Android production storage adapter. The host must pass only the verifier's result to activation, use app-private storage excluded from backup where possible, and preserve the active list if verification or persistence fails. Local-file state alone cannot prevent rollback by a rooted attacker or restoration of an older device image. Production Android integration still needs a platform-specific adapter and a reviewed key-pinning/rotation design.
 
 Run all Node tests with:
 
