@@ -361,6 +361,11 @@ check("Flutter Settings opens the uBO dashboard and reports failures",
 check("uBO installer keeps private-browsing support and reports empty install results",
       "setAllowedInPrivateBrowsing(e, true)" in installer and
       "uBlock Origin installation returned no extension" in installer)
+background_tabs_patch = Path("tooling/patch-probe-rules-ui-and-background-tabs.py").read_text(encoding="utf-8")
+check("background tab URL opens use the identity-aware HTTP policy",
+      "val identity = ids.open(identityId)" in background_tabs_patch and
+      "safeUrl(url, identity)" in background_tabs_patch and
+      "private fun safeUrl(u: String, identity: Identity)" in tabs_native)
 
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:

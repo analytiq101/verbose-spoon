@@ -260,9 +260,9 @@ replace_once(tabs,
         val t = owned(identityId, tabId)''',
 '''    /** Open a webpage-menu destination without changing the currently selected tab. */
     fun openBackground(identityId: String, url: String?): TabRecord {
-        ids.open(identityId)
+        val identity = ids.open(identityId)
         if (count(identityId) >= maxTabsPerIdentity) throw NativeError("LIMIT", "Too many tabs in this identity")
-        val u = if (url.isNullOrBlank()) "" else safeUrl(url)
+        val u = if (url.isNullOrBlank()) "" else safeUrl(url, identity)
         val t = TabRecord(UUID.randomUUID().toString(), identityId)
         t.url = u
         t.backgroundPreload = true

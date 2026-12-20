@@ -473,3 +473,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Added CI contracts for the Gecko SharePrompt, Android chooser callback and success/abort/failure outcomes.
 - Background audio remains unverified: source inspection confirms tab switching does not deactivate other Gecko sessions and app backgrounding does not explicitly deactivate normal identities, but GeckoView may deactivate the view-backed session when Android detaches its surface. Device playback testing is still required; do not claim full background audio support yet.
 - Next: wait for Maven rate limiting to clear, then run a grouped CI build including Web Share and HTTP opt-in. After that, investigate whether a media playback foreground service is required for reliable background audio.
+
+## 2026-12-20 — Build #156 HTTP compile fix
+
+- Build #156 run `50557668287` — Gradle dependency caching prevented the earlier Maven 429; source generation, uBlock dashboard integration, all UI contracts, Flutter analysis and all Dart tests passed. Native Kotlin compilation then failed in generated `Tabs.kt`: the Probe/background-tab patch still called the old `safeUrl(url)` signature after HTTP validation became identity-aware.
+- Updated `patch-probe-rules-ui-and-background-tabs.py` to retain the identity returned by `ids.open(identityId)` and pass it to `safeUrl(url, identity)`. This ensures background tabs obey the same normal/private identity HTTP policy as foreground tabs.
+- Added a source contract for the background-tab URL validation path.
+- Next: rerun the grouped build; confirm Kotlin compilation, native tests, release APK, signing and checksums.
