@@ -606,3 +606,7 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Added a UI contract asserting activation cannot steal media ownership and actual playback start still binds the session.
 - YouTube ads: current request filtering is primarily hostname-based. Known third-party ad hosts are covered, but YouTube can deliver in-stream ads through shared first-party media infrastructure. Blocking the entire shared media host would also break ordinary video. A targeted URL-pattern/request-type policy needs real observed request evidence before it can safely be enabled.
 - Verification: pending one grouped CI run and user device playback test. No claim of YouTube ad blocking is made yet.
+
+## 2026-12-20 — Build #186 success and LeafShield source-of-truth extraction
+
+Build #186 completed successfully. The generated request-filter runtime, Dart analysis, UI integration contracts, Dart tests, native Kotlin security-policy tests, split-ABI APK build and artifact upload passed. The `pre-sign-apks` artifact was published (ID 17370845207). The first-party NSFW domain seed is being separated into `leafshield/nsfw-domains.txt` and injected by the generator after strict syntax/uniqueness checks, making that file the source of truth rather than duplicated inline rules. Follow-up CI adds explicit adult-category toggle tests, download-offer URL redaction tests and static source-contract checks for session cap and identity lock teardown. Device testing remains pending.

@@ -531,6 +531,16 @@ internal object CrashDiagnostics {
  * Streams a download out of the Gecko session that started it, so the request carries that identity's own
  * cookies and nothing else ever sees them. The file lands in app cache and is then sealed into the vault by Dart.
  */
+internal fun safeDownloadDisplayOrigin(raw: String): String {
+    return try {
+        val uri = java.net.URI(raw)
+        val scheme = uri.scheme?.lowercase()
+        val host = uri.host?.takeIf { it.isNotBlank() }
+        if ((scheme == "https" || scheme == "http") && host != null && uri.rawUserInfo == null) "$scheme://$host" else ""
+    } catch (_: Exception) {
+        ""
+    }
+}
 class GeckoDownloads(private val ctx: Context) {
     private class Offer(val identityId: String, val response: WebResponse, val created: Long)
     private class Job(val identityId: String, val response: WebResponse) {
@@ -559,7 +569,7 @@ class GeckoDownloads(private val ctx: Context) {
         offers[token] = Offer(identityId, r, System.currentTimeMillis())
         val len = header(r.headers, "content-length")?.toLongOrNull() ?: -1L
         EventHub.emit("download", mapOf(
-            "identityId" to identityId, "tabId" to tabId, "token" to token, "url" to r.uri,
+            "identityId" to identityId, "tabId" to tabId, "token" to token, "url" to safeDownloadDisplayOrigin(r.uri),
             "name" to fileName(r), "mime" to (header(r.headers, "content-type")?.substringBefore(';')?.trim() ?: ""), "length" to len,
         ))
         Io.main.postDelayed({ drop(token) }, 120_000)
@@ -1717,6 +1727,32 @@ class IdentityDb(ctx: Context, private val keys: KeyVault) :
     }
     fun clearEvents() {
         writableDatabase.delete("security_events", null, null)
+    }
+}
+GHOSTLEAF_EOF
+mkdir -p "android/app/src/test/kotlin/com/ghostleaf/ghostleaf"
+cat > android/app/src/test/kotlin/com/ghostleaf/ghostleaf/DownloadPrivacyTest.kt <<'GHOSTLEAF_EOF'
+package com.ghostleaf.ghostleaf
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class DownloadPrivacyTest {
+    @Test fun stripsPathQueryAndFragmentFromDownloadOffer() {
+        assertEquals(
+            "https://example.com",
+            safeDownloadDisplayOrigin("https://example.com/private/file.zip?token=secret#download")
+        )
+    }
+
+    @Test fun preservesHttpSchemeForExistingConfirmationUi() {
+        assertEquals("http://example.com", safeDownloadDisplayOrigin("http://example.com/file"))
+    }
+
+    @Test fun rejectsNonWebSchemesAndMalformedOrigins() {
+        assertEquals("", safeDownloadDisplayOrigin("file:///data/local/tmp/file"))
+        assertEquals("", safeDownloadDisplayOrigin("javascript:alert(1)"))
+        assertEquals("", safeDownloadDisplayOrigin("https:///missing-host"))
     }
 }
 GHOSTLEAF_EOF
@@ -5087,7 +5123,7 @@ const Map<String, List<String>> kTrackerRuleCategories = {
     'appsflyer.com', 'app.adjust.com', 'api.branch.io', 'kochava.com', 'singular.net', 'flurry.com',
   ],
   'adult_content': [
-    'pornhub.com', 'xvideos.com', 'xnxx.com', 'xhamster.com', 'redtube.com', 'youporn.com', 'tube8.com', 'spankbang.com', 'eporner.com', 'tnaflix.com', 'beeg.com', 'drtuber.com', 'nuvid.com', 'sunporno.com', 'hclips.com', 'motherless.com', 'chaturbate.com', 'stripchat.com', 'livejasmin.com', 'myfreecams.com', 'cam4.com', 'bangbros.com', 'brazzers.com', 'realitykings.com', 'naughtyamerica.com', 'digitalplayground.com', 'evilangel.com', 'teamskeet.com'
+    // LEAFSHIELD_NSFW_DOMAINS
   ],
 };
 final List<String> kTrackerDomains = List.unmodifiable(
@@ -5338,6 +5374,32 @@ class SecurityShield {
   }
 }
 GHOSTLEAF_EOF
+python3 - <<'PYNSFW'
+from pathlib import Path
+import re
+
+rules_path = Path('leafshield/nsfw-domains.txt')
+source_path = Path('lib/security/security_shield.dart')
+if not rules_path.is_file():
+    raise SystemExit('Missing first-party LeafShield NSFW seed: ' + str(rules_path))
+domains = []
+for line_number, raw in enumerate(rules_path.read_text(encoding='utf-8').splitlines(), 1):
+    line = raw.strip().lower()
+    if not line or line.startswith('#'):
+        continue
+    if not re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}', line):
+        raise SystemExit(f'Invalid domain in {rules_path}:{line_number}: {raw!r}')
+    domains.append(line)
+if len(domains) < 20 or len(domains) != len(set(domains)):
+    raise SystemExit('LeafShield NSFW seed must contain at least 20 unique domains')
+source = source_path.read_text(encoding='utf-8')
+marker = "  'adult_content': [\n    // LEAFSHIELD_NSFW_DOMAINS\n  ],"
+if source.count(marker) != 1:
+    raise SystemExit('Expected exactly one LeafShield NSFW generation marker')
+replacement = "  'adult_content': [\n    " + ', '.join(repr(domain) for domain in domains) + "\n  ],"
+source_path.write_text(source.replace(marker, replacement), encoding='utf-8')
+print(f'Generated LeafShield NSFW category from {len(domains)} first-party domains')
+PYNSFW
 mkdir -p "$(dirname lib/security/threat_heuristics.dart)"
 cat > lib/security/threat_heuristics.dart <<'GHOSTLEAF_EOF'
 import 'security_shield.dart';

@@ -145,3 +145,13 @@ GhostLeaf is complete only when:
 - Native top-level navigation and the built-in WebExtension request filter receive the adult-domain rules. Matching is exact-domain and subdomain-aware, not substring-based.
 - Added regression tests for adult-domain matching and navigation blocking; workflow registry validation updated for the fifth category.
 - Scope limitation: curated seed only; not a comprehensive or independently verified adult-domain catalogue. CI verification is pending.
+
+
+## 2026-12-20 — Build #186 verified; LeafShield source split
+
+- Build #186 completed successfully: generated request-filter runtime, Dart analysis, UI integration contracts, Dart tests, native Kotlin tests, split-ABI APK build and artifact uploads all passed.
+- APK artifact: `pre-sign-apks` (artifact ID `17370845207`); dependency audit artifact ID `17370560420`; debug-symbols artifact ID `17369968907`.
+- Extracted the 28-domain first-party NSFW seed into `leafshield/nsfw-domains.txt` as the single source of truth. `tooling/generate-source.sh` validates domain syntax, uniqueness and minimum size before injecting it into the GhostLeaf filter registry.
+- Added per-tab runtime tests for adult-site category enabled/disabled behavior and native unit tests proving download-offer URLs expose only scheme and host (no path, query or fragment).
+- Added CI source-contract checks for session-cap eviction, media/PiP teardown, identity lock cleanup and download URL redaction.
+- Device acceptance has not yet been performed; APK build success is not a substitute for on-device verification.
