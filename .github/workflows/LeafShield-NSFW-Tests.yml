@@ -1,0 +1,39 @@
+name: LeafShield NSFW Tests
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - leafshield/nsfw-v1
+    paths:
+      - 'LEAFSHIELD/nsfw/**'
+      - '.github/workflows/LeafShield-NSFW-Tests.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: leafshield-nsfw-tests
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout LeafShield NSFW source
+        uses: actions/checkout@v4
+        with:
+          ref: leafshield/nsfw-v1
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validate module syntax
+        run: node --check LEAFSHIELD/nsfw/index.mjs
+
+      - name: Run NSFW regression tests
+        run: node --test LEAFSHIELD/nsfw/tests/*.test.mjs

@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "list_id": "leafshield-nsfw-core",
+  "list_version": "1.0.0",
+  "generated_at": "2026-12-20",
+  "maintainer": "LeafShield",
+  "data_origin": "independently curated seed; no third-party filter-list text copied",
+  "domains": [
+    "pornhub.com",
+    "xvideos.com",
+    "xnxx.com",
+    "xhamster.com",
+    "redtube.com",
+    "youporn.com",
+    "tube8.com",
+    "spankbang.com",
+    "eporner.com",
+    "tnaflix.com",
+    "beeg.com",
+    "drtuber.com",
+    "nuvid.com",
+    "sunporno.com",
+    "hclips.com",
+    "motherless.com",
+    "chaturbate.com",
+    "stripchat.com",
+    "livejasmin.com",
+    "myfreecams.com",
+    "cam4.com",
+    "bangbros.com",
+    "brazzers.com",
+    "realitykings.com",
+    "naughtyamerica.com",
+    "digitalplayground.com",
+    "evilangel.com",
+    "teamskeet.com"
+  ],
+  "notes": [
+    "This is a small initial seed, not a complete adult-domain catalogue.",
+    "Domain ownership and content can change; review entries before release.",
+    "The list blocks exact domains and their subdomains only."
+  ]
+}
