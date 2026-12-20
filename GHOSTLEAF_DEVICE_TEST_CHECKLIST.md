@@ -1,7 +1,11 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
-**Build to test:** #161  
-**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50559983036  
+**Build to test:** #162  
+**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50560720919
+**Artifact:** GhostLeaf-Test-162 (ID 17339665134; expires 2027-01-19)
+**Source commit:** `a1a420521bf479b80e62509a799f2999a081125e`
+
+**Signing warning:** the sign-release workflow can produce DEBUG-signed test APKs when no production keystore is configured. Verify the APK certificate before treating it as a production-signed build.  
 **Target device:** Android 13 (Motorola Edge 20 Fusion)
 
 This checklist is for behaviour that CI cannot prove. Mark each item only after testing it on the phone. A successful APK build is not a substitute for these checks.
