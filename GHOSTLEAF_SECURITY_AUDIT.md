@@ -183,3 +183,24 @@ The task I/O guard is the project's custom _Mutex with a run() method, not a syn
 - The Gradle wrapper is now pinned to 9.9.4 with its distribution SHA-256; Build #171 confirmed the wrapper and build succeed. The Gradle setup action is pinned to v6.5.0, and Build #171 logs contained neither the Node.js 20 deprecation warning nor the old Gradle 9.6.0 warning.
 - Still open: independently reviewed checksum/verification metadata for GeckoView and all transitive Maven artifacts; commit and enforce the captured pubspec.lock; verify Android Gradle Plugin and Maven plugin provenance. The GeckoView exact-version pin is a reproducibility improvement, not a claim that the artifact is independently signed or fully verified.
 - Verification of this pinning change is pending the next CI run. uBlock Origin 1.77.4 and browser runtime code are unchanged.
+
+
+## 2026-12-20 — uBlock Origin removal decision
+
+The Build #180 device test showed a startup banner stating that uBlock Origin started,
+but its dashboard URL failed strict origin validation and was disabled. The user also
+reported that this build crashed during use and explicitly requested removal of uBO.
+The bundled XPI download/preparation, runtime registration, dashboard-origin exception,
+Settings entry point and APK localization check have therefore been removed from the
+active build pipeline. GhostLeaf-owned request filtering remains separate and is not
+replaced by a third-party extension.
+
+GeckoView's documented `WebExtensionController.install(String)` API can download a
+Mozilla-signed remote XPI, verify its signature and manifest, and request an embedder
+permission prompt. This establishes technical feasibility for a future optional,
+user-initiated add-on flow; it does not mean that flow is implemented or that the
+current uBO integration is safe. Do not silently reintroduce automatic installation.
+Any future add-on manager must be separately designed, permission-reviewed and tested.
+
+Verification: pending the next grouped CI run. Device acceptance of the no-uBO build
+is still required. The GhostLeaf-owned ad/tracker blocker remains planned work.

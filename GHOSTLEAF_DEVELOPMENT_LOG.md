@@ -585,3 +585,14 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - The security guard incorrectly expected one declaration and stopped CI before uBO packaging.
 - Corrected the guard to require exactly three exact pinned declarations and continue rejecting the floating `162.+` selector.
 - No dependency version or browser runtime code changed in this correction.
+
+
+## 2026-12-20 — uBlock Origin removed from the active build
+
+- User-reported device issue: startup banner said uBlock Origin started but its dashboard URL failed strict origin validation and was disabled; user also reported an app crash.
+- Decision: remove bundled uBO 1.77.4 rather than continue patching the failing dashboard integration.
+- Removed from workflow: signed XPI download/checksum, package preparation, built-in extension registration, dashboard integration patch, and APK localization assertion.
+- Removed uBO-specific UI/native contracts and obsolete preparation scripts; updated third-party notices and security audit.
+- Preserved: GeckoView version pin, GhostLeaf-owned filtering/request runtime, Probe/Rules features, YouTube ChoicePrompt handler and browser UI architecture.
+- GeckoView does support downloading a Mozilla-signed remote XPI through WebExtensionController.install(String), with an embedder permission prompt. This is a possible future optional add-on manager, not part of this removal commit.
+- Verification: pending grouped CI run. Do not mark device acceptance complete until the new APK is installed and exercised on the target phone.

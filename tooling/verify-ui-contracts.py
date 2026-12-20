@@ -172,12 +172,9 @@ check("GeckoView enforces HTTPS-only by default and strict TLS baseline",
 check("web content permission requests default to deny",
       "else GeckoSession.PermissionDelegate.ContentPermission.VALUE_DENY" in source and
       "callback.reject()" in source)
-check("uBlock Origin install handles an empty extension result",
-      "uBlock Origin installation returned no extension" in
-      Path("tooling/install-ublock-origin.py").read_text(encoding="utf-8"))
-check("uBlock Origin remains allowed in private browsing",
-      "setAllowedInPrivateBrowsing(e, true)" in
-      Path("tooling/install-ublock-origin.py").read_text(encoding="utf-8"))
+check("third-party uBlock Origin integration is absent from generated browser source",
+      "ublock" not in source.lower() and
+      not Path("android/app/src/main/assets/ublock").exists())
 
 # Identity key cache must be explicitly zeroed and gated while an identity is locked.
 check("identity data keys are zeroed and inaccessible while locked",
@@ -321,46 +318,16 @@ check("Exit saves app foreground state before closing Android activity",
       "GeckoApi.appState(foreground: false)" in exit_body
       and "SystemNavigator.pop()" in exit_body)
 
-# The bundled uBlock Origin dashboard is reachable only through its verified extension origin.
-dashboard_patch = Path("tooling/patch-ublock-dashboard.py").read_text(encoding="utf-8")
-installer = Path("tooling/install-ublock-origin.py").read_text(encoding="utf-8")
-preparer = Path("tooling/prepare-ublock-origin.py").read_text(encoding="utf-8")
-tabs_native = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt").read_text(encoding="utf-8")
-core_native = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Core.kt").read_text(encoding="utf-8")
-dart_api = Path("lib/services/gecko_api.dart").read_text(encoding="utf-8")
-screens_dart = Path("lib/ui/screens.dart").read_text(encoding="utf-8")
-check("uBO package manifest pins dashboard.html as its in-tab options page",
-      'options_ui.get("page") != "dashboard.html"' in preparer and
-      'options_ui.get("open_in_tab") is not True' in preparer)
-# The patch script stores generated Kotlin inside Python string literals, so
-# normalize escaped quotes before checking the generated Kotlin contract.
-dashboard_patch_contract = dashboard_patch.replace(chr(92) + '"', '"')
-check("uBO dashboard waits for GeckoView onReady and exact extension ID",
-      "onReady(extension: WebExtension)" in dashboard_patch_contract and
-      'extension.id != "uBlock0@raymondhill.net"' in dashboard_patch_contract)
-check("uBO dashboard validates moz-extension scheme, exact authority and dashboard path",
-      'base.scheme == "moz-extension"' in dashboard_patch_contract and
-      'options.encodedAuthority == authority' in dashboard_patch_contract and
-      'options.path == "/dashboard.html"' in dashboard_patch_contract and
-      "uri.encodedAuthority == expectedAuthority" in dashboard_patch_contract)
-check("uBO origin allowance composes with optional HTTP policy",
-      'scheme == "http" && allowHttp' in dashboard_patch_contract and
-      'scheme == "moz-extension" && isTrustedUblockUrl(request.uri)' in dashboard_patch_contract)
-check("only the trusted uBO origin is allowed by native navigation",
-      "isTrustedUblockUrl(request.uri)" in tabs_native and
-      'scheme == "moz-extension"' in tabs_native and
-      'if (scheme == "moz-extension") ""' in tabs_native)
-check("uBO dashboard opening is identity-scoped and not routed through generic URL input",
-      "fun openUblockDashboard(identityId: String)" in tabs_native and
-      '"ublockDashboard" ->' in core_native and
-      "ids.open(identityId)" in tabs_native)
-check("Flutter Settings opens the uBO dashboard and reports failures",
-      "openUblockDashboard(String identityId)" in dart_api and
-      "title: Text('uBlock Origin dashboard')" in screens_dart and
-      "Could not open uBlock Origin dashboard" in screens_dart)
-check("uBO installer keeps private-browsing support and reports empty install results",
-      "setAllowedInPrivateBrowsing(e, true)" in installer and
-      "uBlock Origin installation returned no extension" in installer)
+# GhostLeaf is intentionally independent of third-party extension packages.
+check("uBlock Origin installer, dashboard patch and package preparer are absent",
+      not Path("tooling/install-ublock-origin.py").exists() and
+      not Path("tooling/patch-ublock-dashboard.py").exists() and
+      not Path("tooling/prepare-ublock-origin.py").exists())
+check("uBlock Origin dashboard hooks are absent from generated browser source",
+      "ublock" not in tabs_native.lower() and
+      "ublock" not in core_native.lower() and
+      "ublock" not in dart_api.lower() and
+      "ublock" not in screens_dart.lower())
 background_tabs_patch = Path("tooling/patch-probe-rules-ui-and-background-tabs.py").read_text(encoding="utf-8")
 check("background tab URL opens use the identity-aware HTTP policy",
       "val identity = ids.open(identityId)" in background_tabs_patch and

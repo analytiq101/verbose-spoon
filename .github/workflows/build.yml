@@ -129,23 +129,6 @@ jobs:
             exit 1
           fi
           echo 'Exact tested GeckoView dependency pin verified.'
-      - name: Prepare pinned uBlock Origin for GeckoView
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl --fail --location --retry 3 \
-            https://github.com/gorhill/uBlock/releases/download/1.77.4/uBlock0_1.77.4.firefox.signed.xpi \
-            --output /tmp/uBlock0_1.77.4.firefox.signed.xpi
-          echo "5ffd52b863d5a02a639423e90252f7a7f8866c5599e360970f4d1f69dfc4b74a  /tmp/uBlock0_1.77.4.firefox.signed.xpi" | sha256sum --check
-          python3 tooling/prepare-ublock-origin.py /tmp/uBlock0_1.77.4.firefox.signed.xpi
-          curl --fail --location --retry 3 \
-            https://raw.githubusercontent.com/gorhill/uBlock/1.77.4/LICENSE.txt \
-            --output android/app/src/main/assets/ublock/LICENSE.txt
-          test -s android/app/src/main/assets/ublock/LICENSE.txt
-      - name: Register uBlock Origin with GeckoView
-        run: python3 tooling/install-ublock-origin.py
-      - name: Add verified uBlock Origin dashboard integration
-        run: python3 tooling/patch-ublock-dashboard.py
       - name: Patch generated settings-store compatibility issues
         run: python3 tooling/patch-generated-settings.py
       - name: Apply Probe and Rules stage integration
@@ -452,18 +435,6 @@ jobs:
           --obfuscate --split-debug-info=build/symbols
           --build-name="${{ steps.ver.outputs.name }}" --build-number="${{ steps.ver.outputs.number }}"
           --dart-define=EXPECTED_CERT_SHA256="${{ vars.RELEASE_CERT_SHA256 }}"
-      - name: Verify uBlock Origin localization assets survive APK packaging
-        shell: bash
-        run: |
-          set -euo pipefail
-          for apk in build/app/outputs/flutter-apk/app-*-release.apk; do
-            test -f "$apk" || { echo "::error::No split APK found"; exit 1; }
-            unzip -Z1 "$apk" | grep -Fx 'assets/ublock/_locales/en/messages.json' >/dev/null || {
-              echo "::error::uBO localization file _locales/en/messages.json is missing from $apk"
-              exit 1
-            }
-          done
-          echo 'PASS: uBlock Origin localization files are present in every split APK.'
       - name: Collect pre-sign APKs
         run: |
           mkdir -p unsigned
