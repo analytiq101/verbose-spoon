@@ -269,7 +269,7 @@ GHOSTLEAF_EOF
 cat > android/app/src/main/assets/ghostleaf/background.js <<'GHOSTLEAF_EOF'
 'use strict';
 const ruleCategories = GHOSTLEAF_RULES_BY_CATEGORY || {};
-const categoryNames = ['advertising', 'analytics', 'social', 'attribution'];
+const categoryNames = ['advertising', 'analytics', 'social', 'attribution', 'adult_content'];
 const tabConfigs = new Map();
 function normalizeHost(value) {
   const host = String(value || '').trim().toLowerCase().replace(/\.$/, '');
@@ -3714,6 +3714,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     /** Frees a permanent identity's session; the tab keeps its saved state and reopens on demand. */
     private fun suspend(t: TabRecord) {
         val s = t.session ?: return
+        PipSessionHolder.closeWindowFor(s)
+        MediaPlaybackController.stopFor(ctx, s)
         t.session = null
         t.port = null
         t.loading = false
@@ -3723,7 +3725,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private fun enforceCap(keep: TabRecord) {
         val live = tabs.values.filter { it.session != null }
         if (live.size <= maxLive) return
-        val victims = live.filter { it !== keep && selected[it.identityId] != it.id && ids.find(it.identityId)?.temporary == false }
+        // Selected tabs in other identities remain selected and reopen lazily after eviction.
+        val victims = live.filter { it !== keep }
             .sortedBy { it.lastUsed }
         var extra = live.size - maxLive
         for (v in victims) {
@@ -4428,16 +4431,18 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     }
     private fun onIdentityLocked(identityId: String) {
         val identity = ids.find(identityId)
-        val rows = if (identity != null && !identity.temporary && loaded.contains(identityId)) {
+        val wasLoaded = identity != null && !identity.temporary && loaded.contains(identityId)
+        val rows = if (wasLoaded) {
             tabsOf(identityId).map { TabRow(it.id, it.url, it.title, it.pinned, selected[identityId] == it.id, it.state) }
         } else emptyList()
         persistPending.remove(identityId)
-        deactivateIdentity(identityId)
+        // Close every GeckoSession and stop media/PiP before invalidating the identity key.
+        closeAllOf(identityId)
         Io.run {
             try {
-                if (identity != null && !identity.temporary && loaded.contains(identityId)) {
-                    ids.db.replaceTabs(identity, rows)
-                }
+                if (identity != null && wasLoaded) ids.db.replaceTabs(identity, rows)
+            } catch (e: Exception) {
+                ids.db.logEvent("identity_lock_persist_failed", identityId, e.javaClass.simpleName)
             } finally {
                 ids.keys.lock(identityId)
             }
@@ -5081,9 +5086,13 @@ const Map<String, List<String>> kTrackerRuleCategories = {
   'attribution': [
     'appsflyer.com', 'app.adjust.com', 'api.branch.io', 'kochava.com', 'singular.net', 'flurry.com',
   ],
+  'adult_content': [
+    'pornhub.com', 'xvideos.com', 'xnxx.com', 'xhamster.com', 'redtube.com', 'youporn.com', 'tube8.com', 'spankbang.com', 'eporner.com', 'tnaflix.com', 'beeg.com', 'drtuber.com', 'nuvid.com', 'sunporno.com', 'hclips.com', 'motherless.com', 'chaturbate.com', 'stripchat.com', 'livejasmin.com', 'myfreecams.com', 'cam4.com', 'bangbros.com', 'brazzers.com', 'realitykings.com', 'naughtyamerica.com', 'digitalplayground.com', 'evilangel.com', 'teamskeet.com'
+  ],
 };
 final List<String> kTrackerDomains = List.unmodifiable(
-    kTrackerRuleCategories.values.expand((domains) => domains));
+    kTrackerRuleCategories.entries.where((entry) => entry.key != 'adult_content').expand((entry) => entry.value));
+final List<String> kAdultContentDomains = List.unmodifiable(kTrackerRuleCategories['adult_content'] ?? const <String>[]);
 const Set<String> kTrackingParamNames = {
   'gclid', 'gclsrc', 'dclid', 'gbraid', 'wbraid', 'gad_source', 'gad_campaignid', 'fbclid',
   'igshid', 'igsh', 'msclkid', 'yclid', 'twclid', 'ttclid', 'li_fat_id', 'mc_eid', 'mc_cid',
@@ -5201,6 +5210,10 @@ class SecurityShield {
     final h = _clean(host);
     return kTrackerDomains.any((d) => h == d || h.endsWith('.$d'));
   }
+  static bool isAdultContentHost(String host) {
+    final h = _clean(host);
+    return kAdultContentDomains.any((d) => h == d || h.endsWith('.$d'));
+  }
   static bool isIpLiteral(String host) {
     final h = _clean(host);
     return h.contains(':') || _parseLegacyIPv4(h) != null;
@@ -5229,6 +5242,7 @@ class SecurityShield {
     final host = targetUri.host;
     if (targetUri.userInfo.isNotEmpty) return const NavigationDecision(false, 'Blocked URL with embedded credentials');
     if (isPrivateOrLocalHost(host)) return NavigationDecision(false, 'Blocked local/private host: $host');
+    if (isAdultContentHost(host)) return NavigationDecision(false, 'Blocked adult-content domain: $host');
     if (isTrackerOrAdHost(host)) return NavigationDecision(false, 'Blocked tracker/ad domain: $host');
     if (domainLockEnabled &&
         !hasUserGesture &&
@@ -7259,7 +7273,7 @@ class AppSettings extends ChangeNotifier {
         : <String, dynamic>{};
     return <String, Object?>{
       'categories': <String, bool>{
-        for (final key in const ['advertising', 'analytics', 'social', 'attribution'])
+        for (final key in const ['advertising', 'analytics', 'social', 'attribution', 'adult_content'])
           key: stored[key] != false,
       },
       'allow': saved['allow'] is List ? List<String>.from((saved['allow'] as List).whereType<String>()) : <String>[],
@@ -7320,7 +7334,7 @@ class AppSettings extends ChangeNotifier {
   List<String> filterExceptions(String identityId, String action) =>
       List<String>.from(_filterConfig(identityId)[action] as List);
   Future<void> setFilterCategory(String identityId, String category, bool enabled) async {
-    const valid = {'advertising', 'analytics', 'social', 'attribution'};
+    const valid = {'advertising', 'analytics', 'social', 'attribution', 'adult_content'};
     if (!valid.contains(category)) throw ArgumentError('Unknown filter category');
     final config = _filterConfig(identityId);
     final categories = Map<String, bool>.from(config['categories'] as Map);
@@ -9780,10 +9794,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ('analytics', 'Analytics'),
             ('social', 'Social widgets'),
             ('attribution', 'Attribution'),
+            ('adult_content', 'Adult websites'),
           ])
             SwitchListTile(
               title: Text(entry.$2),
-              subtitle: const Text('Block this category of tracker hosts'),
+              subtitle: Text(entry.$1 == 'adult_content' ? 'Block known adult and pornographic website domains' : 'Block this category of tracker hosts'),
               value: s.filterCategories(widget.identityId)[entry.$1] ?? true,
               onChanged: (v) => _setFilterCategory(entry.$1, v),
             ),
@@ -9822,8 +9837,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ListTile(
             leading: Icon(Icons.block, color: kGreen),
-            title: Text('Network tracker blocking'),
-            subtitle: Text('GhostLeaf-owned advertising, analytics, social and attribution rules. Categories and website exceptions are configured per identity above.'),
+            title: Text('Network tracker and adult-site blocking'),
+            subtitle: Text('GhostLeaf-owned advertising, analytics, social, attribution and adult-site rules. Categories and website exceptions are configured per identity above.'),
           ),
           ListTile(
             leading: Icon(Icons.extension, color: kGreen),
@@ -10598,7 +10613,7 @@ void main() {
   });
   test('rule registry has stable, disjoint categories', () {
     expect(kTrackerRuleCategories.keys.toSet(),
-        {'advertising', 'analytics', 'social', 'attribution'});
+        {'advertising', 'analytics', 'social', 'attribution', 'adult_content'});
     final all = kTrackerRuleCategories.values.expand((v) => v).toList();
     expect(all.length, all.toSet().length);
     expect(kTrackerDomains.toSet().intersection(kAdultContentDomains.toSet()), isEmpty);
@@ -10607,6 +10622,11 @@ void main() {
     expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
     expect(kTrackerRuleCategories['social'], contains('facebook.net'));
     expect(kTrackerRuleCategories['attribution'], contains('appsflyer.com'));
+    expect(kAdultContentDomains, contains('pornhub.com'));
+    expect(kAdultContentDomains.length, greaterThanOrEqualTo(20));
+    expect(SecurityShield.isAdultContentHost('www.pornhub.com'), isTrue);
+    expect(SecurityShield.isAdultContentHost('notpornhub.com'), isFalse);
+    expect(SecurityShield.isAdultContentHost('example.com'), isFalse);
   });
   test('baseDomain handles multi-label suffixes', () {
     expect(SecurityShield.baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
@@ -10621,6 +10641,11 @@ void main() {
       for (final u in ['http://example.com', 'javascript:alert(1)', 'file:///etc/passwd', 'intent://x#Intent;end']) {
         expect(eval(u).allow, isFalse, reason: u);
       }
+    });
+    test('blocks known adult domains and their subdomains', () {
+      expect(eval('https://pornhub.com/').allow, isFalse);
+      expect(eval('https://www.xvideos.com/').allow, isFalse);
+      expect(eval('https://notpornhub.com/', gesture: true).allow, isTrue);
     });
     test('blocks credentials in URL', () => expect(eval('https://example.com@evil.com/').allow, isFalse));
     test('lock blocks automatic cross-site redirect only', () {
@@ -13233,10 +13258,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ('analytics', 'Analytics'),
             ('social', 'Social widgets'),
             ('attribution', 'Attribution'),
+            ('adult_content', 'Adult websites'),
           ])
             SwitchListTile(
               title: Text(entry.$2),
-              subtitle: const Text('Block this category of tracker hosts'),
+              subtitle: Text(entry.$1 == 'adult_content' ? 'Block known adult and pornographic website domains' : 'Block this category of tracker hosts'),
               value: s.filterCategories(widget.identityId)[entry.$1] ?? true,
               onChanged: (v) => _setFilterCategory(entry.$1, v),
             ),
@@ -13275,8 +13301,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ListTile(
             leading: Icon(Icons.block, color: kGreen),
-            title: Text('Network tracker blocking'),
-            subtitle: Text('GhostLeaf-owned advertising, analytics, social and attribution rules. Categories and website exceptions are configured per identity above.'),
+            title: Text('Network tracker and adult-site blocking'),
+            subtitle: Text('GhostLeaf-owned advertising, analytics, social, attribution and adult-site rules. Categories and website exceptions are configured per identity above.'),
           ),
           ListTile(
             leading: Icon(Icons.extension, color: kGreen),
@@ -14017,7 +14043,7 @@ void main() {
   });
   test('rule registry has stable, disjoint categories', () {
     expect(kTrackerRuleCategories.keys.toSet(),
-        {'advertising', 'analytics', 'social', 'attribution'});
+        {'advertising', 'analytics', 'social', 'attribution', 'adult_content'});
     final all = kTrackerRuleCategories.values.expand((v) => v).toList();
     expect(all.length, all.toSet().length);
     expect(kTrackerDomains.toSet().intersection(kAdultContentDomains.toSet()), isEmpty);
@@ -14026,6 +14052,11 @@ void main() {
     expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
     expect(kTrackerRuleCategories['social'], contains('facebook.net'));
     expect(kTrackerRuleCategories['attribution'], contains('appsflyer.com'));
+    expect(kAdultContentDomains, contains('pornhub.com'));
+    expect(kAdultContentDomains.length, greaterThanOrEqualTo(20));
+    expect(SecurityShield.isAdultContentHost('www.pornhub.com'), isTrue);
+    expect(SecurityShield.isAdultContentHost('notpornhub.com'), isFalse);
+    expect(SecurityShield.isAdultContentHost('example.com'), isFalse);
   });
   test('baseDomain handles multi-label suffixes', () {
     expect(SecurityShield.baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
@@ -14040,6 +14071,11 @@ void main() {
       for (final u in ['http://example.com', 'javascript:alert(1)', 'file:///etc/passwd', 'intent://x#Intent;end']) {
         expect(eval(u).allow, isFalse, reason: u);
       }
+    });
+    test('blocks known adult domains and their subdomains', () {
+      expect(eval('https://pornhub.com/').allow, isFalse);
+      expect(eval('https://www.xvideos.com/').allow, isFalse);
+      expect(eval('https://notpornhub.com/', gesture: true).allow, isTrue);
     });
     test('blocks credentials in URL', () => expect(eval('https://example.com@evil.com/').allow, isFalse));
     test('lock blocks automatic cross-site redirect only', () {
@@ -16651,10 +16687,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             ('analytics', 'Analytics'),
             ('social', 'Social widgets'),
             ('attribution', 'Attribution'),
+            ('adult_content', 'Adult websites'),
           ])
             SwitchListTile(
               title: Text(entry.$2),
-              subtitle: const Text('Block this category of tracker hosts'),
+              subtitle: Text(entry.$1 == 'adult_content' ? 'Block known adult and pornographic website domains' : 'Block this category of tracker hosts'),
               value: s.filterCategories(widget.identityId)[entry.$1] ?? true,
               onChanged: (v) => _setFilterCategory(entry.$1, v),
             ),
@@ -16693,8 +16730,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           ListTile(
             leading: Icon(Icons.block, color: kGreen),
-            title: Text('Network tracker blocking'),
-            subtitle: Text('GhostLeaf-owned advertising, analytics, social and attribution rules. Categories and website exceptions are configured per identity above.'),
+            title: Text('Network tracker and adult-site blocking'),
+            subtitle: Text('GhostLeaf-owned advertising, analytics, social, attribution and adult-site rules. Categories and website exceptions are configured per identity above.'),
           ),
           ListTile(
             leading: Icon(Icons.extension, color: kGreen),
@@ -17435,7 +17472,7 @@ void main() {
   });
   test('rule registry has stable, disjoint categories', () {
     expect(kTrackerRuleCategories.keys.toSet(),
-        {'advertising', 'analytics', 'social', 'attribution'});
+        {'advertising', 'analytics', 'social', 'attribution', 'adult_content'});
     final all = kTrackerRuleCategories.values.expand((v) => v).toList();
     expect(all.length, all.toSet().length);
     expect(kTrackerDomains.toSet().intersection(kAdultContentDomains.toSet()), isEmpty);
@@ -17444,6 +17481,11 @@ void main() {
     expect(kTrackerRuleCategories['analytics'], contains('google-analytics.com'));
     expect(kTrackerRuleCategories['social'], contains('facebook.net'));
     expect(kTrackerRuleCategories['attribution'], contains('appsflyer.com'));
+    expect(kAdultContentDomains, contains('pornhub.com'));
+    expect(kAdultContentDomains.length, greaterThanOrEqualTo(20));
+    expect(SecurityShield.isAdultContentHost('www.pornhub.com'), isTrue);
+    expect(SecurityShield.isAdultContentHost('notpornhub.com'), isFalse);
+    expect(SecurityShield.isAdultContentHost('example.com'), isFalse);
   });
   test('baseDomain handles multi-label suffixes', () {
     expect(SecurityShield.baseDomain('www.bbc.co.uk'), 'bbc.co.uk');
@@ -17458,6 +17500,11 @@ void main() {
       for (final u in ['http://example.com', 'javascript:alert(1)', 'file:///etc/passwd', 'intent://x#Intent;end']) {
         expect(eval(u).allow, isFalse, reason: u);
       }
+    });
+    test('blocks known adult domains and their subdomains', () {
+      expect(eval('https://pornhub.com/').allow, isFalse);
+      expect(eval('https://www.xvideos.com/').allow, isFalse);
+      expect(eval('https://notpornhub.com/', gesture: true).allow, isTrue);
     });
     test('blocks credentials in URL', () => expect(eval('https://example.com@evil.com/').allow, isFalse));
     test('lock blocks automatic cross-site redirect only', () {
