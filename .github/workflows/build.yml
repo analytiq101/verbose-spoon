@@ -106,6 +106,18 @@ jobs:
       - name: Generate GhostLeaf source and hardened Android config
         shell: bash
         run: bash tooling/generate-source.sh
+      - name: Verify exact GeckoView dependency pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected='implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")'
+          count="$(grep -Fxc "$expected" android/app/build.gradle.kts)"
+          test "$count" = 1 || { echo "::error::Expected exactly one pinned GeckoView dependency; found $count"; exit 1; }
+          if grep -Eq 'geckoview-omni:162\\.\\+' android/app/build.gradle.kts; then
+            echo '::error::Floating GeckoView version selector is forbidden.'
+            exit 1
+          fi
+          echo 'Exact tested GeckoView dependency pin verified.'
       - name: Prepare pinned uBlock Origin for GeckoView
         shell: bash
         run: |
