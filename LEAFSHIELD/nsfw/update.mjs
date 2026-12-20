@@ -1,7 +1,7 @@
 import { createHash, verify as verifySignature } from "node:crypto";
 
-const SEMVER = /^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$/;
-const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+const DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const MAX_PAYLOAD_BYTES = 8_000_000;
 const BASE64 = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
@@ -26,7 +26,7 @@ function normalizeDomains(domains) {
   }
   const normalized = domains.map((item) => {
     if (typeof item !== "string") throw new TypeError("Domain entries must be strings");
-    const domain = item.trim().toLowerCase().replace(/\\.$/, "");
+    const domain = item.trim().toLowerCase().replace(/\.$/, "");
     if (!DOMAIN.test(domain)) throw new TypeError("Invalid domain entry");
     return domain;
   });
@@ -36,10 +36,7 @@ function normalizeDomains(domains) {
   return normalized.sort();
 }
 
-/**
- * Verify an Ed25519-signed JSON update. The signature covers the exact UTF-8
- * payload string; callers must not parse/re-serialize it before verification.
- */
+/** Verify an Ed25519 signature over the exact UTF-8 payload bytes. */
 export function verifySignedUpdate({
   payload,
   signature,
