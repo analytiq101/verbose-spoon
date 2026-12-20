@@ -5,6 +5,11 @@ import re
 import sys
 
 source = Path("tooling/generate-source.sh").read_text(encoding="utf-8")
+# Generated source files are created by the preceding workflow step.
+tabs_native = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt").read_text(encoding="utf-8")
+core_native = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Core.kt").read_text(encoding="utf-8")
+dart_api = Path("lib/services/gecko_api.dart").read_text(encoding="utf-8")
+screens_dart = Path("lib/ui/screens.dart").read_text(encoding="utf-8")
 checks = []
 
 def check(name, condition):
