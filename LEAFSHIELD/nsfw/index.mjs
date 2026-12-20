@@ -2,12 +2,6 @@ import manifest from "./domains.json" with { type: "json" };
 
 const DOMAIN_RE = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)(?:\.(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?))+$/;
 
-export const NSFW_LIST_ID = manifest.list_id;
-export const NSFW_LIST_VERSION = manifest.list_version;
-export const ADULT_DOMAINS = Object.freeze([...new Set(
-  manifest.domains.map((value) => String(value).trim().toLowerCase().replace(/\.$/, ""))
-)].sort());
-
 function parseCandidate(value) {
   if (typeof value !== "string" || value.trim() === "") return null;
   const raw = value.trim();
@@ -30,12 +24,35 @@ export function normalizeHostname(value) {
   return DOMAIN_RE.test(ascii) ? ascii : null;
 }
 
+/** Strictly validate a list of bare DNS hostnames; URLs and ports are not entries. */
+export function normalizeDomainList(domains) {
+  if (!Array.isArray(domains) || domains.length < 1 || domains.length > 100000) {
+    throw new TypeError("Domain list must contain between 1 and 100000 entries");
+  }
+  const normalized = domains.map((entry) => {
+    if (typeof entry !== "string" || /[\/:@?#]/.test(entry)) {
+      throw new TypeError("Domain entries must be bare hostnames");
+    }
+    const host = normalizeHostname(entry);
+    if (!host) throw new TypeError(`Invalid domain entry: ${entry}`);
+    return host;
+  });
+  if (new Set(normalized).size !== normalized.length) {
+    throw new TypeError("Domain list contains duplicate entries");
+  }
+  return Object.freeze(normalized.sort());
+}
+
+export const NSFW_LIST_ID = manifest.list_id;
+export const NSFW_LIST_VERSION = manifest.list_version;
+export const ADULT_DOMAINS = normalizeDomainList(manifest.domains);
+
 export function isAdultDomain(value, domains = ADULT_DOMAINS) {
   const host = normalizeHostname(value);
   if (!host) return false;
-  for (const entry of domains) {
-    const domain = normalizeHostname(entry);
-    if (domain && (host === domain || host.endsWith(`.${domain}`))) return true;
+  const entries = normalizeDomainList(domains);
+  for (const domain of entries) {
+    if (host === domain || host.endsWith(`.${domain}`)) return true;
   }
   return false;
 }
@@ -44,10 +61,14 @@ export function evaluateUrl(value, options = {}) {
   const host = normalizeHostname(value);
   if (!host) return Object.freeze({ blocked: false, reason: "invalid-or-unsupported-url", host: null });
   const allowDomains = options.allowDomains ?? [];
-  if (isAdultDomain(host, allowDomains)) {
+  const blockDomains = options.blockDomains ?? ADULT_DOMAINS;
+  if (!Array.isArray(allowDomains) || !Array.isArray(blockDomains)) {
+    throw new TypeError("allowDomains and blockDomains must be arrays");
+  }
+  if (allowDomains.length && isAdultDomain(host, allowDomains)) {
     return Object.freeze({ blocked: false, reason: "explicit-exception", host });
   }
-  const blocked = isAdultDomain(host, options.blockDomains ?? ADULT_DOMAINS);
+  const blocked = isAdultDomain(host, blockDomains);
   return Object.freeze({
     blocked,
     reason: blocked ? "adult-domain-match" : "no-match",
