@@ -152,8 +152,6 @@ jobs:
               raise SystemExit('Probe evidence must be memory-only, not plaintext SharedPreferences')
           if 'probeQualifies(evidenceMap, signal)' not in tabs or 'ids.isLocked(tab.identityId)' not in tabs:
               raise SystemExit('Probe promotion must use per-origin evidence and require an unlocked identity')
-          if 'learningEvidence.entries' not in tabs or 'pathPatterns' not in tabs or 'queryKeys' not in tabs:
-              raise SystemExit('Probe candidate API must expose memory-only, bounded request-pattern evidence')
           if 'ids.onRemoved' not in tabs or 'clearLearningForIdentity' not in tabs:
               raise SystemExit('Probe evidence and identity filter settings must be cleared on identity deletion')
           if 'dismissedLearned' not in settings or not probe_test.is_file():
@@ -201,6 +199,21 @@ jobs:
         run: python3 tooling/patch-probe-rules-master-switch.py
       - name: Add privacy-safe request-pattern evidence to Probe
         run: python3 tooling/patch-probe-request-evidence.py
+      - name: Verify generated Probe evidence API
+        shell: bash
+        run: |
+          python3 - <<'PYPROBE'
+          from pathlib import Path
+          tabs = Path('android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt').read_text(encoding='utf-8')
+          if 'learningPrefs' in tabs or 'ghostleaf_learning' in tabs:
+              raise SystemExit('Probe evidence must not be persisted as plaintext SharedPreferences')
+          for required in ('learningEvidence.entries', 'pathPatterns', 'queryKeys', 'requestCount', 'probeCandidates'):
+              if required not in tabs:
+                  raise SystemExit('Generated Probe evidence API missing: ' + required)
+          if 'ids.isLocked(identityId)' not in tabs or 'identity.temporary' not in tabs:
+              raise SystemExit('Probe candidate API must require an unlocked, non-temporary identity')
+          print('Verified memory-only Probe candidates and bounded request-pattern evidence.')
+          PYPROBE
       - name: Keep background Gecko media sessions active on tab switches
         run: python3 tooling/patch-background-media-tab-switch.py
       - name: Remove obsolete learned-host helper

@@ -192,3 +192,10 @@ GhostLeaf is complete only when:
 - Updated `apply-probe-rules-integration.py` so the Probe candidate API reads the new in-memory `learningEvidence` map, derives origin/type summaries per origin, and returns no candidates for locked or temporary identities. It no longer references removed plaintext `learningPrefs`.
 - Updated manual custom-rule removal and upsert paths to add/remove `dismissedLearned`, preventing an explicitly removed Probe rule from being re-promoted and allowing intentional re-enable.
 - Build #192 will verify these changes and the bounded path-pattern/query-key evidence UI. #191 did not reach native tests or APK build.
+
+
+## 2026-12-20 — Probe verification ordering correction
+
+- Build #192 stopped at the early LeafShield/native contract step because it checked for `learningEvidence.entries`, `pathPatterns` and `queryKeys` before the later Probe integration scripts generate those fields.
+- Moved the candidate-API/request-pattern assertions to a dedicated step immediately after `patch-probe-request-evidence.py`. The early step continues to check the generator-owned identity gating, memory-only field and dismissal tests.
+- Build #193 will rerun the integrated Probe pipeline. #192 did not reach Dart/native tests or APK build.

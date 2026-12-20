@@ -635,3 +635,8 @@ Build #190 passed the corrected source-contract step but failed in `patch-probe-
 ## 2026-12-20 — Probe candidate API and dismissal follow-up
 
 Build #191 stopped at Dart analysis due a strict raw-type warning from the newly added custom-rule filter; changed the collection to a typed `List<Map<String, Object?>>`. The Probe integration script still read the removed plaintext learning preferences, so it is now aligned to the in-memory per-origin evidence map and enforces identity existence/unlock/temporary checks. Manual removal and upsert now maintain the `dismissedLearned` set so Probe promotion respects user choices. Build #192 pending.
+
+
+## 2026-12-20 — Probe CI verification ordering correction
+
+Build #192 stopped because the static check expected candidate API and request-pattern fields before the later Probe integration scripts had generated them. Moved those checks to immediately after the request-pattern patch step. The code generation and patch ordering remain unchanged; #193 will verify the completed pipeline.
