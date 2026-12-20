@@ -115,8 +115,11 @@ jobs:
           gradle_lines = Path("android/app/build.gradle.kts").read_text(encoding="utf-8").splitlines()
           expected = 'implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")'
           count = sum(line.strip() == expected for line in gradle_lines)
-          if count != 1:
-              raise SystemExit(f"Expected exactly one pinned GeckoView dependency; found {count}")
+          expected_count = 3  # The generator emits the same app dependency in three Android build variants.
+          if count != expected_count:
+              raise SystemExit(
+                  f"Expected exactly {expected_count} pinned GeckoView dependency declarations; found {count}"
+              )
           if "geckoview-omni:162.+" in "\n".join(gradle_lines):
               raise SystemExit("Floating GeckoView version selector is forbidden.")
           print("Exact tested GeckoView dependency pin verified.")

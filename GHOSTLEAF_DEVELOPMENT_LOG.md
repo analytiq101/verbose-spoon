@@ -578,3 +578,10 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Preparation step now requires `_locales/en/messages.json`; build workflow checks the file is present inside every split APK.
 - Fixed GeckoView exact-version guard to allow indentation while still requiring exactly one exact pinned dependency and rejecting floating selectors.
 - Verification status: patch prepared for one grouped CI run. Device installation test remains required; CI packaging checks alone do not prove runtime install success.
+
+ 
+## GeckoView dependency guard correction — 2026-12-20
+- Build #179 exposed that the source generator emits three Android build-variant Gradle blocks, each containing the same exact GeckoView pin.
+- The security guard incorrectly expected one declaration and stopped CI before uBO packaging.
+- Corrected the guard to require exactly three exact pinned declarations and continue rejecting the floating `162.+` selector.
+- No dependency version or browser runtime code changed in this correction.
