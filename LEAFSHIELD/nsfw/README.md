@@ -29,9 +29,3 @@ Do not treat this module's return value as a complete request-security policy. C
 ## Data and licensing
 
 The domain entries are a small manually curated factual seed, not copied filter rules or prose from an external list. This does not imply ownership of the listed domain names or any associated websites. Keep this provenance note with redistributed builds and review any future external feed separately for licence and attribution requirements.
-
-## Signed update verification
-
-`update.mjs` verifies an Ed25519-signed update envelope before returning a candidate domain list. The signature covers the exact UTF-8 payload bytes. The caller must pin the public key in trusted app configuration, persist the highest accepted version, and atomically activate the returned list only after verification. The verifier rejects expired, malformed, duplicate-domain, wrong-list and non-increasing-version updates.
-
-This is a verification primitive, not a network downloader or a complete update service. No public key is embedded here because a placeholder key would create false confidence. Key generation, secure pinning, rotation and Android persistence remain integration tasks.

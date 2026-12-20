@@ -2,7 +2,7 @@ import { createHash, verify } from "node:crypto";
 import { normalizeHostname } from "./index.mjs";
 
 const MAX_PAYLOAD_BYTES = 2 * 1024 * 1024;
-const SEMVER = /^(0|[1-9]\\d*)\\.(0|[1-9]\\d*)\\.(0|[1-9]\\d*)$/;
+const SEMVER = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
 
 function compareVersions(a, b) {
   const aa = a.match(SEMVER);
