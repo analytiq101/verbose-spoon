@@ -155,3 +155,11 @@ GhostLeaf is complete only when:
 - Added per-tab runtime tests for adult-site category enabled/disabled behavior and native unit tests proving download-offer URLs expose only scheme and host (no path, query or fragment).
 - Added CI source-contract checks for session-cap eviction, media/PiP teardown, identity lock cleanup and download URL redaction.
 - Device acceptance has not yet been performed; APK build success is not a substitute for on-device verification.
+
+
+## 2026-12-20 — Download cleanup hardening batch
+
+- Native Gecko download jobs now expose a completion latch. `dropAll()` cancels offers and active streams, waits up to five seconds for worker cleanup, and returns failure if any worker does not finish.
+- Quick Panic and Erase Everything now cancel Dart-managed downloads before invoking native identity destruction. Native destructive operations fail closed with `DOWNLOAD_CLEANUP_TIMEOUT` if active Gecko download cleanup does not complete.
+- App-exit cleanup records a timeout event rather than silently assuming all temporary files were removed.
+- Added CI source-contract checks for the cleanup barrier and the required UI call ordering. Build #187 is verifying this batch; device testing remains pending.

@@ -610,3 +610,8 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 ## 2026-12-20 — Build #186 success and LeafShield source-of-truth extraction
 
 Build #186 completed successfully. The generated request-filter runtime, Dart analysis, UI integration contracts, Dart tests, native Kotlin security-policy tests, split-ABI APK build and artifact upload passed. The `pre-sign-apks` artifact was published (ID 17370845207). The first-party NSFW domain seed is being separated into `leafshield/nsfw-domains.txt` and injected by the generator after strict syntax/uniqueness checks, making that file the source of truth rather than duplicated inline rules. Follow-up CI adds explicit adult-category toggle tests, download-offer URL redaction tests and static source-contract checks for session cap and identity lock teardown. Device testing remains pending.
+
+
+## 2026-12-20 — Download cancellation and destructive-wipe ordering
+
+Hardened download teardown after identifying a race between active downloads and identity/vault destruction. Native Gecko download jobs now signal completion through a latch; `dropAll()` closes active streams and waits up to five seconds. Quick Panic and Erase Everything await Dart `DownloadManager.cancelAll()` before calling native panic, and native panic aborts rather than proceeding if Gecko cleanup times out. App exit records timeout. CI includes source-contract checks for the wait barrier and UI ordering. Build #187 is running; device acceptance remains pending.

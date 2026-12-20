@@ -547,6 +547,7 @@ class GeckoDownloads(private val ctx: Context) {
         @Volatile var input: java.io.InputStream? = null
         @Volatile var output: java.io.OutputStream? = null
         @Volatile var cancelled: Boolean = false
+        val finished = java.util.concurrent.CountDownLatch(1)
     }
     private val offers = ConcurrentHashMap<String, Offer>()
     private val active = ConcurrentHashMap<String, Job>()
@@ -653,6 +654,7 @@ class GeckoDownloads(private val ctx: Context) {
                     job.output = null
                 }
                 active.remove(token, job)
+                job.finished.countDown()
             }
         }
     }
@@ -673,15 +675,23 @@ class GeckoDownloads(private val ctx: Context) {
             try { job.output?.close() } catch (e: Exception) { }
         }
     }
-    fun dropAll() {
+    fun dropAll(): Boolean {
         offers.keys.toList().forEach { drop(it) }
-        active.values.toList().forEach { job ->
+        val jobs = active.values.toList()
+        jobs.forEach { job ->
             synchronized(job) {
                 job.cancelled = true
                 try { job.input?.close() } catch (e: Exception) { }
                 try { job.output?.close() } catch (e: Exception) { }
             }
         }
+        val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
+        var clean = true
+        for (job in jobs) {
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0L || !job.finished.await(remaining, java.util.concurrent.TimeUnit.NANOSECONDS)) clean = false
+        }
+        return clean && active.isEmpty()
     }
 }
 /** Hosts one GeckoView. The tab it shows is chosen by the creation params, and ownership is checked natively. */
@@ -1097,7 +1107,7 @@ class Core(private val act: FragmentActivity) {
         when (mode) {
             "everything" -> {
                 if (confirm != "WIPE EVERYTHING") throw NativeError("CONFIRM", "Type WIPE EVERYTHING to confirm")
-                downloads.dropAll()
+                if (!downloads.dropAll()) throw NativeError("DOWNLOAD_CLEANUP_TIMEOUT", "Active downloads did not finish cleanup; erase everything was stopped")
                 for (i in ids.all()) ids.destroy(i, "panic: wipe everything")
                 db.clearEvents()
                 ids.load()
@@ -1105,7 +1115,7 @@ class Core(private val act: FragmentActivity) {
             }
             else -> {
                 val n = ids.all().count { it.temporary }
-                downloads.dropAll()
+                if (!downloads.dropAll()) throw NativeError("DOWNLOAD_CLEANUP_TIMEOUT", "Active downloads did not finish cleanup; Quick Panic was stopped")
                 ids.destroyTemporary(null, "panic")
                 tabs.releaseAllPermanent()
                 ids.lockAll()
@@ -1132,7 +1142,7 @@ class Core(private val act: FragmentActivity) {
         tabs.persistAll()
         if (finishing) {
             ids.destroyTemporary(null, "app exit")
-            downloads.dropAll()
+            if (!downloads.dropAll()) db.logEvent("download_cleanup_timeout", null, "app exit")
         }
     }
 }
@@ -8287,8 +8297,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         _toast('Quick Panic cancelled: device authentication was not completed.');
         return;
       }
-      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
       await _downloads.cancelAll();
+      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
       _stats.bump(wipe: 1);
       await _c.refreshIdentities();
       final current = _c.activeId;
@@ -9164,8 +9174,8 @@ class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
         _say(context, 'Quick Panic cancelled: device authentication was not completed.');
         return;
       }
-      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
       await widget.controller.downloads.cancelAll();
+      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
       await widget.controller.refreshIdentities();
       await widget.controller.loadTabs();
       unawaited(_load());
@@ -9180,6 +9190,7 @@ class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
         : 'Deletes every identity, including permanent ones, with all their logins, tabs, bookmarks and history. This cannot be undone.', 'WIPE EVERYTHING');
     if (typed == null) return;
     try {
+      await widget.controller.downloads.cancelAll();
       await GeckoApi.panic('everything', confirm: typed, wipeVault: widget.settings.panicWipesVault);
       await widget.controller.start();
       if (mounted) Navigator.pop(context);
@@ -11757,8 +11768,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         _toast('Quick Panic cancelled: device authentication was not completed.');
         return;
       }
-      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
       await _downloads.cancelAll();
+      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
       _stats.bump(wipe: 1);
       await _c.refreshIdentities();
       final current = _c.activeId;
@@ -12628,8 +12639,8 @@ class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
         _say(context, 'Quick Panic cancelled: device authentication was not completed.');
         return;
       }
-      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
       await widget.controller.downloads.cancelAll();
+      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
       await widget.controller.refreshIdentities();
       await widget.controller.loadTabs();
       unawaited(_load());
@@ -12644,6 +12655,7 @@ class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
         : 'Deletes every identity, including permanent ones, with all their logins, tabs, bookmarks and history. This cannot be undone.', 'WIPE EVERYTHING');
     if (typed == null) return;
     try {
+      await widget.controller.downloads.cancelAll();
       await GeckoApi.panic('everything', confirm: typed, wipeVault: widget.settings.panicWipesVault);
       await widget.controller.start();
       if (mounted) Navigator.pop(context);
@@ -15186,8 +15198,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         _toast('Quick Panic cancelled: device authentication was not completed.');
         return;
       }
-      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
       await _downloads.cancelAll();
+      await GeckoApi.panic('quick', wipeVault: _s.panicWipesVault);
       _stats.bump(wipe: 1);
       await _c.refreshIdentities();
       final current = _c.activeId;
@@ -16057,8 +16069,8 @@ class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
         _say(context, 'Quick Panic cancelled: device authentication was not completed.');
         return;
       }
-      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
       await widget.controller.downloads.cancelAll();
+      await GeckoApi.panic('quick', wipeVault: widget.settings.panicWipesVault);
       await widget.controller.refreshIdentities();
       await widget.controller.loadTabs();
       unawaited(_load());
@@ -16073,6 +16085,7 @@ class _SecurityCenterScreenState extends State<SecurityCenterScreen> {
         : 'Deletes every identity, including permanent ones, with all their logins, tabs, bookmarks and history. This cannot be undone.', 'WIPE EVERYTHING');
     if (typed == null) return;
     try {
+      await widget.controller.downloads.cancelAll();
       await GeckoApi.panic('everything', confirm: typed, wipeVault: widget.settings.panicWipesVault);
       await widget.controller.start();
       if (mounted) Navigator.pop(context);
