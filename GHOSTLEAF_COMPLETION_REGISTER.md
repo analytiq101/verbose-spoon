@@ -60,7 +60,7 @@ Status meanings:
 | HTTP opt-in | Implemented, default OFF; CI passed | Normal/private/Tor/Banking-only and local-IP phone tests |
 | Web Share API | Implemented; CI passed | Share success, cancellation and chooser failure tests |
 | Background audio | Foreground media service implemented; CI passed | Home/screen-off, controls, focus and identity teardown phone tests |
-| Automated UI behaviour | Static UI contracts and Dart/Kotlin tests exist | Add widget/integration tests for actual Home/Search/Bookmarks/Tabs/More flows and actions |
+| Automated UI behaviour | Static contracts plus three new BookmarksScreen widget tests (empty state, open-result navigation, delete-and-refresh) added; test execution pending | Expand coverage to Home/Search/Tabs/More and execute the new tests in CI |
 | Dependency reproducibility | Partial | Commit complete Pub lockfile; exact GeckoView version/provenance; Gradle transitive verification metadata and plugin provenance |
 | Production signing | Not verified as production | User-controlled release keystore, protected secrets, certificate SHA-256 repository variable and verified signed APK |
 | Branch reconciliation | Open; deliberately isolated | Explicit reviewed migration plan; preserve GhostLeaf and LeafShield history |
@@ -74,6 +74,12 @@ Status meanings:
 5. **uBO trust boundary:** verify extension installation, dashboard access, filter-list updates, private/temporary identity behaviour and extension listener ordering with GhostLeaf DNS policy.
 6. **GL-SEC-010 — supply chain:** Gradle distribution checksum and direct Dart dependency pins exist. Full Pub lockfile, exact GeckoView 162.x pin with provenance, Gradle dependency verification metadata, and Android Gradle/Maven plugin provenance are still open.
 7. **Release signing:** confirm production keystore use and certificate pinning. Never treat a DEBUG-signed test APK as a release.
+
+## Current completion-branch change
+
+- Added three Flutter widget tests for the real BookmarksScreen using a mocked native MethodChannel: identity-scoped empty state, returning the selected bookmark URL, and deleting a bookmark then reloading the list.
+- The test source is emitted by the single-file generator so future builds retain the tests.
+- These tests have **not yet run**. GitHub did not report a workflow run for the API-created commit; do not treat the new tests as passing until the workflow is run manually or an Actions run is observed.
 
 ## Execution order
 

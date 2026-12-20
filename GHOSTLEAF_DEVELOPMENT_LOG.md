@@ -536,3 +536,14 @@ Workflow correction: wrapper.properties line endings now use chr(10); previous s
 - Completion review: DNS rebinding for main Gecko sockets, identity/vault/download runtime stress tests, uBO runtime acceptance, complete dependency reproducibility, actual widget behaviour coverage, target-phone acceptance and production signing remain open or partially verified.
 - Created isolated branch `ghostleaf/completion-hardening-20261220` from the Build #162 commit. No application source or working browser behaviour was changed in this documentation checkpoint.
 - Next: add focused automated tests and resolve code-level security gaps in grouped, test-backed changes; then complete the physical-device checklist and production signing. Preserve YouTube ChoicePrompt MENU/MULTIPLE, pull-to-refresh, webpage long-press, Exit/Back and screenshot protection.
+
+
+## 2026-12-20 — Completion register and first behavioural UI tests
+
+- Added `GHOSTLEAF_COMPLETION_REGISTER.md` with the Build #162 verified baseline, task-by-task completion evidence, open security findings, release gates and definition of complete.
+- Updated `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md` to target Build #162 / run `50560720919`; retained all device-only checks and added the test-artifact signing warning.
+- Added three Flutter widget tests to the final generated-source section in `tooling/generate-source.sh` for BookmarksScreen: empty state and identity scoping; selected bookmark URL return; and delete followed by list refresh.
+- Commit `e4e8aacfa1e3c92496e8228643b350888f43aa23` contains the grouped register/checklist/development-log and widget-test changes on `ghostleaf/security-hardening-audit`.
+- CI status: no workflow run was returned for this API-created push commit. The tests are added but **not yet executed**; do not mark them green. The branch workflow has a manual-dispatch option, but this connector does not expose a workflow-dispatch action.
+- No browser runtime code, uBO integration, YouTube ChoicePrompt, refresh behaviour, webpage long-press implementation, Exit/Back lifecycle or screenshot protection was changed.
+- Next: run the existing GhostLeaf workflow once against this commit, fix any widget-test/build issues, then continue security/dependency hardening in a single grouped batch.
