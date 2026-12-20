@@ -16,6 +16,7 @@
 - Added `update.mjs`: Ed25519 signature verification over exact payload bytes, expiry validation, list identity validation, domain validation and monotonic semantic-version checks.
 - Added tests for valid signatures, tampering, rollback, expiry, invalid domains and missing pinned keys.
 - Corrected semantic-version validation after source inspection.
-- The signed-update batch has not yet received a confirmed CI run. Do not mark it green until the updated workflow executes.
+- CI run `50640412023` completed successfully after the signed-update tests and README update.
 - No production signing key or public-key pin is configured yet. No remote downloader or Android key-persistence integration is claimed.
 - The 28-domain seed remains incomplete and requires ongoing review.
+\n\n## 2026-12-20 — Update verifier hardening\n\n- Corrected payload size enforcement to measure UTF-8 bytes, not JavaScript character count.\n- Added strict canonical Base64 validation before Ed25519 signature verification.\n- Aligned update-domain validation with the browser-independent hostname matcher’s ASCII DNS-label rules.\n- Added regression tests for invalid Base64 and multi-byte UTF-8 payloads exceeding the byte cap.\n- CI verification for this hardening commit is pending; do not mark it green until Actions completes.\n
