@@ -25,4 +25,4 @@
 - Added strict bare-hostname list validation for bundled and caller-supplied allow/block lists.
 - Invalid custom list entries now raise a clear error instead of being silently skipped.
 - Added regression cases for IDN-to-ASCII normalization, ports, IPv6, invalid DNS labels, unsupported host forms and normalized duplicates.
-- Core suite passed on commit `f8a83f6b` (run `50641311306`); matcher hardening CI is pending.
+- Atomic activation suite passed on commit `f8a83f6b` (run `50641311306`). Matcher implementation and expanded regression tests passed on commit `2e22b9a2` (run `50641411256`).
