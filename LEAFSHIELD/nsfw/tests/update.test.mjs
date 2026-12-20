@@ -105,11 +105,12 @@ test("rejects duplicate, invalid and oversized domain lists", () => {
 
 test("rejects malformed signatures and oversized UTF-8 payloads", () => {
   const payload = makePayload();
+  const validSignature = signed(payload);
   assert.throws(() => verifySignedUpdate({
-    payload, signature: "abc", publicKeyPem, currentVersion: "1.0.0", now
-  }), /signature length/i);
+    payload, signature: "!" + validSignature, publicKeyPem, currentVersion: "1.0.0", now
+  }), /signature encoding/i);
   assert.throws(() => verifySignedUpdate({
-    payload: "x".repeat(8_000_001), signature: "abc", publicKeyPem,
+    payload: "é".repeat(4_000_001), signature: validSignature, publicKeyPem,
     currentVersion: "1.0.0", now
   }), /invalid update payload/i);
 });
