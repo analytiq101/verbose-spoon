@@ -702,3 +702,12 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Documentation audit found stale device-checklist references to Build #197 and Build #194, and stale completion-register wording implying uBO remains integrated. Corrected the checklist to #198 and recorded that uBO was intentionally removed; GhostLeaf-owned filtering is the active implementation.
 - No new application-source defect is declared by this documentation correction. No workflow was run for it.
 - Next: continue reviewing generated security-sensitive source and the remaining dependency, DNS/rebinding, vault, identity lifecycle and download edge cases; batch confirmed source fixes and regression tests before the next single CI run.
+
+
+## 2026-12-21 — Deeper vault and identity-database audit: GL-SEC-018 / GL-SEC-019
+
+- Source reviewed: `tooling/generate-source.sh`, including generated `KeyVault`, `IdentityDb`, `IdentityManager` and `VaultManager` implementations.
+- GL-SEC-018 confirmed: vault import's 1 MiB plaintext buffers and per-chunk decrypted arrays are not explicitly cleared; vault index plaintext is cleared only on the success path; identity DB plaintext arrays and PIN/HMAC derived arrays are also not consistently zeroized. Plan a scoped-buffer cleanup batch and tests for both normal and exceptional paths.
+- GL-SEC-019 confirmed: `IdentityDb.dec()` catches all exceptions and returns an empty string. This hides AES-GCM authentication failure or corrupted ciphertext as ordinary empty data. Plan fail-closed error propagation and tests proving a failed read does not mutate the stored row.
+- Both findings are source-review findings, not yet remediated or CI-verified. Build #198 does not cover them.
+- No workflow was started. Continue reviewing before preparing the next grouped application-source batch.

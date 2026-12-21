@@ -255,3 +255,20 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - GL-SEC-017 source-contract batch is now CI-verified; first-request ordering and failure/retry behaviour remain device/runtime checks.
 - **Architecture correction:** bundled uBlock Origin was intentionally removed from the active build after the user-reported dashboard failure and crash. Older uBO packaging/runtime references in this audit are historical. Current filtering is GhostLeaf-owned; no automatic third-party extension installation is part of this branch.
 - The physical-device checklist is updated to target Build #198. CI success does not close DNS rebinding, Tor remote-DNS, vault corruption/recovery, identity concurrency/process-death, download cleanup/TLS, UI acceptance or production signing.
+
+
+## GL-SEC-018 — Sensitive transient plaintext and key buffers are not consistently zeroized (medium; confirmed source finding)
+
+- Affected source: generated `VaultManager.importFile()`, `VaultManager.decryptTo()`, `VaultManager.readIndex()`, `KeyVault.hmacHex()`, `KeyVault.open()`, `IdentityDb.enc()/dec()` and `IdentityManager.sealPin()/hashPin()`.
+- Evidence: vault import allocates two 1 MiB plaintext buffers and does not clear them after encryption; vault decryption writes each plaintext chunk to the sink without clearing the returned byte array; the vault index plaintext buffer is cleared only on successful parsing; identity database decryption returns a plaintext byte array directly into an immutable String without clearing the byte array; PIN derivation and HMAC helpers leave intermediate derived-key arrays to garbage collection.
+- Impact: sensitive plaintext and derived key material can remain in process memory longer than necessary. This is a memory-hardening issue, not evidence that encrypted-at-rest data is exposed.
+- Planned remediation: keep references to vault import buffers and zero them in `finally`; zero each decrypted chunk after writing; clear index plaintext in a `finally` block; use scoped temporary arrays for DB encryption/decryption and PIN derivation, clearing them after use; clear HMAC derived key and input arrays where practical.
+- Required tests: generated Kotlin tests for import success/failure cleanup, decrypt sink success/failure cleanup and PIN derivation cleanup. Do not claim that Java immutable Strings or provider-internal key copies can be reliably zeroized.
+
+## GL-SEC-019 — Identity database authentication/decryption failures are silently converted to empty values (high; confirmed source finding)
+
+- Affected source: generated `IdentityDb.dec(i, col, b)`.
+- Evidence: the function catches every exception from `KeyVault.open()` and returns an empty string. Authentication-tag failure, ciphertext corruption, wrong key, locked identity or provider error can therefore appear as a legitimate empty URL/title/bookmark/history field.
+- Impact: tampering or data corruption is hidden from the caller and can silently produce incomplete or misleading identity data. This differs from the vault manager, which fails closed on unreadable authenticated data.
+- Planned remediation: preserve the decryption exception and surface a stable integrity/decryption error; do not replace authenticated-data failures with empty strings. Review call sites so an affected record is reported as unavailable without overwriting the encrypted source row.
+- Required tests: generated Kotlin tests for successful round-trip, modified ciphertext/tag rejection, wrong identity/AAD rejection and proof that failed reads do not rewrite or delete the original database row.

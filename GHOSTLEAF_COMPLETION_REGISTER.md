@@ -239,3 +239,10 @@ GhostLeaf is complete only when:
 - **uBlock Origin correction:** bundled uBO 1.77.4 was intentionally removed from the active build after the reported dashboard failure and crash. Any earlier table or execution-order wording in this register that says uBO is currently integrated or must be preserved is historical and superseded. The active build uses GhostLeaf-owned filtering; do not silently reintroduce uBO.
 - Current physical-device checklist target is Build #198 / `GhostLeaf-Test-198`; the prior #197/#194 references are superseded.
 - No further workflow was run for this documentation correction. Continue code review and accumulate any confirmed source fixes into one grouped batch before the next workflow.
+
+
+## 2026-12-21 — Additional source-review findings GL-SEC-018 / GL-SEC-019
+
+- GL-SEC-018 (medium): transient plaintext and derived-key arrays are not consistently zeroized in vault import/decrypt/index parsing, identity DB encryption/decryption and PIN/HMAC helper paths. Remediation and generated Kotlin tests are pending.
+- GL-SEC-019 (high): `IdentityDb.dec()` catches every decryption/authentication exception and returns `""`, masking corrupted or unauthenticated identity records as legitimate empty values. Remediation and tamper/AAD regression tests are pending.
+- These findings were identified after Build #198 and are not included in that build's verification. Do not start an individual-fix workflow. Continue the audit and include both fixes plus regression tests in the next complete grouped batch.
