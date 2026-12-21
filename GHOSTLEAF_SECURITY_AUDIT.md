@@ -272,3 +272,12 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Impact: tampering or data corruption is hidden from the caller and can silently produce incomplete or misleading identity data. This differs from the vault manager, which fails closed on unreadable authenticated data.
 - Planned remediation: preserve the decryption exception and surface a stable integrity/decryption error; do not replace authenticated-data failures with empty strings. Review call sites so an affected record is reported as unavailable without overwriting the encrypted source row.
 - Required tests: generated Kotlin tests for successful round-trip, modified ciphertext/tag rejection, wrong identity/AAD rejection and proof that failed reads do not rewrite or delete the original database row.
+
+
+## GL-SEC-020 — Clear Identity Data reports completion before cleanup is verified (high; confirmed source finding)
+
+- Affected source: generated `Core.clearIdentityData()` in `tooling/generate-source.sh`.
+- Evidence: `clearDataForSessionContext()` is called inside a try/catch that discards exceptions; the database history/tab deletion is dispatched with fire-and-forget `Io.run`; the MethodChannel call returns and emits the cleared event without awaiting the database work or receiving confirmation that Gecko storage cleanup completed. The shared `Io.run` executor also suppresses uncaught task exceptions.
+- Impact: the UI can report “Data cleared” even if Gecko storage deletion throws or the history/tab database cleanup fails. An immediate subsequent operation can race the asynchronous cleanup. The source itself documents that GeckoView's context-clear call has no completion result; identity deletion retains durable pending-wipe markers, but this clear-data path does not.
+- Planned remediation: make the DB cleanup an awaited result with explicit failure propagation; surface Gecko storage submission failures; retain a durable pending-clear marker and prevent reuse/navigation of the context until the cleanup policy is satisfied (or clearly report that full disk cleanup is pending). Avoid claiming successful erasure on a fire-and-forget request.
+- Required tests: force DB deletion failure and Gecko storage-clear submission failure; verify the UI receives failure rather than success; verify tab/history rows are not restored by a racing persistence task; verify pending cleanup survives process restart.

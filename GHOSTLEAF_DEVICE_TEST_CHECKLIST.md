@@ -67,6 +67,7 @@ This checklist is for behaviour that CI cannot prove. Mark each item only after 
 - [ ] Long-press webpage content; verify the webpage context menu appears (not merely the tab menu).
 - [ ] Save the current webpage to Bookmarks and reopen it.
 - [ ] Verify downloads, history, identity switching and the Probe/Rules master switch.
+- [ ] Clear one identity's browsing data; verify cookies/site storage, history and tabs are gone, bookmarks remain, and no old tab or session data reappears after restart.
 - [ ] Accept a file download and confirm it is stored in the encrypted vault; cancel another and verify it stops.
 - [ ] Lock an identity during a download and confirm its stream stops and partial plaintext staging is removed.
 - [ ] Long-press an image; verify Copy image address and Share image link work, and no file is written directly to public Downloads.

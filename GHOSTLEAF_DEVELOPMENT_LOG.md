@@ -711,3 +711,11 @@ Build #192 stopped because the static check expected candidate API and request-p
 - GL-SEC-019 confirmed: `IdentityDb.dec()` catches all exceptions and returns an empty string. This hides AES-GCM authentication failure or corrupted ciphertext as ordinary empty data. Plan fail-closed error propagation and tests proving a failed read does not mutate the stored row.
 - Both findings are source-review findings, not yet remediated or CI-verified. Build #198 does not cover them.
 - No workflow was started. Continue reviewing before preparing the next grouped application-source batch.
+
+
+## 2026-12-21 — Clear Identity Data cleanup audit: GL-SEC-020
+
+- Reviewed the native `clearIdentityData()` path and its Flutter caller.
+- Confirmed that Gecko session-context cleanup exceptions are swallowed, history/tab deletion runs asynchronously through `Io.run`, and the native method returns before that DB task completes. The Flutter caller then immediately reloads tabs and displays “Data cleared” on a successful MethodChannel return.
+- This can misreport an unsuccessful cleanup and permits races with pending tab persistence. Recorded as GL-SEC-020 (high) with remediation and regression-test requirements in the security audit.
+- No application source was changed and no workflow was run. Include this finding with GL-SEC-018 and GL-SEC-019 in the next grouped source/test batch.

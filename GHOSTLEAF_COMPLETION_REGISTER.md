@@ -246,3 +246,9 @@ GhostLeaf is complete only when:
 - GL-SEC-018 (medium): transient plaintext and derived-key arrays are not consistently zeroized in vault import/decrypt/index parsing, identity DB encryption/decryption and PIN/HMAC helper paths. Remediation and generated Kotlin tests are pending.
 - GL-SEC-019 (high): `IdentityDb.dec()` catches every decryption/authentication exception and returns `""`, masking corrupted or unauthenticated identity records as legitimate empty values. Remediation and tamper/AAD regression tests are pending.
 - These findings were identified after Build #198 and are not included in that build's verification. Do not start an individual-fix workflow. Continue the audit and include both fixes plus regression tests in the next complete grouped batch.
+
+
+## 2026-12-21 — Additional clear-data finding GL-SEC-020
+
+- GL-SEC-020 (high): Clear Identity Data discards Gecko storage-clear exceptions and launches history/tab database deletion without awaiting completion or propagating failure. The UI can report success without verified erasure.
+- Remediation and failure/race/process-restart tests are pending. This finding is not covered by Build #198.
