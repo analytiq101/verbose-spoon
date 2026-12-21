@@ -687,3 +687,18 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Tests/results: source-anchor validation passed during batch preparation. Full generated-source contracts, Dart/native tests, APK build and signing are pending the single grouped CI workflow.
 - Failure status: no workflow has been triggered for this batch; no build result is claimed.
 - Next task: commit the complete grouped batch once source and documentation consistency checks are complete, then inspect the single final workflow result and artifact.
+
+
+## 2026-12-21 — Build #198 verified; audit continuation checkpoint
+
+- Repository: `analytiq101/verbose-spoon`
+- Branch: `ghostleaf/security-hardening-audit`
+- Source commit: `a604e5fcbf03403b5931a3c876661d65afa4c47f`
+- Workflow: [Build #198 / run 50705334819](https://github.com/analytiq101/verbose-spoon/actions/runs/50705334819).
+- Build and sign-release jobs completed successfully. Generated source, native/LeafShield contracts, exact GeckoView pin, Probe/Rules stages, request-filter runtime, Flutter analysis, UI contracts, Dart tests, native Kotlin tests, split-ABI APK compilation and artifact upload passed.
+- Artifact: `GhostLeaf-Test-198`, ID `17397907993`. The signing workflow reported DEBUG signature fallback when no `KEYSTORE_BASE64` is configured; this is a test APK, not a production-signed release. Optional `engine-check` was skipped.
+- Dependency audit artifact: `GhostLeaf-Dependency-Audit-198`, ID `17397104884`.
+- The #198 result verifies the GL-SEC-017 startup barrier and HTTP/HTTPS content-script manifest source contracts in CI. GeckoView first-request installation ordering and HTTP page bridge behaviour still need phone verification.
+- Documentation audit found stale device-checklist references to Build #197 and Build #194, and stale completion-register wording implying uBO remains integrated. Corrected the checklist to #198 and recorded that uBO was intentionally removed; GhostLeaf-owned filtering is the active implementation.
+- No new application-source defect is declared by this documentation correction. No workflow was run for it.
+- Next: continue reviewing generated security-sensitive source and the remaining dependency, DNS/rebinding, vault, identity lifecycle and download edge cases; batch confirmed source fixes and regression tests before the next single CI run.

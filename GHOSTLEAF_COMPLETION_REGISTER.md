@@ -227,3 +227,15 @@ GhostLeaf is complete only when:
 - Grouped remediation: native boot now waits for built-in extension installation, coalesces concurrent boot requests, propagates installation failure, and permits a later retry. The content-script manifest now matches both HTTP and HTTPS pages so optional HTTP mode receives the page bridge and gesture integration.
 - Added generated-source regression contracts for the startup barrier and dual-scheme content-script match.
 - No individual-fix workflow was started. One grouped final workflow is required after this batch is committed. Device checks for first-request filtering and optional HTTP page tools remain required.
+
+
+## 2026-12-21 — Build #198 verified; current status correction
+
+- Build #198 completed successfully: run [50705334819](https://github.com/analytiq101/verbose-spoon/actions/runs/50705334819), source commit `a604e5fcbf03403b5931a3c876661d65afa4c47f`.
+- Build job passed: generated source, LeafShield/native security contracts, exact GeckoView pin, Probe/Rules integrations, request-filter runtime tests, Flutter analysis, UI contracts, Dart tests, native Kotlin tests and split-ABI APK compilation.
+- Sign-release job completed and uploaded `GhostLeaf-Test-198` (artifact ID `17397907993`). The workflow explicitly uses Flutter DEBUG signatures when `KEYSTORE_BASE64` is absent; this artifact is a test APK, not a production release. `engine-check` was skipped as expected for a push event.
+- Dependency audit artifact: `GhostLeaf-Dependency-Audit-198` (ID `17397104884`). Pre-sign APK artifact: `pre-sign-apks` (ID `17398391109`). Debug symbols: ID `17398625590`.
+- This Build #198 result supersedes the earlier pending-CI wording for the GL-SEC-017 startup barrier and HTTP content-script match batch. Runtime/device acceptance remains open.
+- **uBlock Origin correction:** bundled uBO 1.77.4 was intentionally removed from the active build after the reported dashboard failure and crash. Any earlier table or execution-order wording in this register that says uBO is currently integrated or must be preserved is historical and superseded. The active build uses GhostLeaf-owned filtering; do not silently reintroduce uBO.
+- Current physical-device checklist target is Build #198 / `GhostLeaf-Test-198`; the prior #197/#194 references are superseded.
+- No further workflow was run for this documentation correction. Continue code review and accumulate any confirmed source fixes into one grouped batch before the next workflow.

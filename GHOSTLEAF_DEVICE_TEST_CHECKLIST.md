@@ -1,9 +1,9 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
-**Build to test:** #197  
-**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50682016521
-**Artifact:** GhostLeaf-Test-197 (ID 17388891848; expires 2027-01-19)
-**Source commit:** `6a679f6905c15bd189d076d3d980d3a1bc92fe6c`
+**Build to test:** #198  
+**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50705334819
+**Artifact:** GhostLeaf-Test-198 (ID 17397907993; expires 2027-01-20)
+**Source commit:** `a604e5fcbf03403b5931a3c876661d65afa4c47f`
 
 **Signing warning:** the sign-release workflow can produce DEBUG-signed test APKs when no production keystore is configured. Verify the APK certificate before treating it as a production-signed build.  
 **Target device:** Android 13 (Motorola Edge 20 Fusion)
@@ -11,7 +11,7 @@
 This checklist is for behaviour that CI cannot prove. Mark each item only after testing it on the phone. A successful APK build is not a substitute for these checks.
 
 ## Install and baseline
-- [ ] Download the `GhostLeaf-Test-194` test APK artifact and install it; verify its certificate before treating it as a production build.
+- [ ] Download the `GhostLeaf-Test-198` test APK artifact and install it; verify its certificate before treating it as a production build.
 - [ ] Launch GhostLeaf; verify it opens the Home screen and does not unexpectedly restore an old page.
 - [ ] Verify Home, Bookmarks, Search, Tabs and More all respond.
 - [ ] Verify Exit closes the app and Home followed by Back behaves correctly.

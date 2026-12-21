@@ -246,3 +246,12 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Finding: TabManager.startRuntime() initiated asynchronous GeckoView built-in extension installation and returned immediately. Native boot then marked the browser started and exposed tabs before the extension installation callback completed. An early navigation could therefore run without GhostLeaf's own request-filter listener. Installation failure only emitted a warning and left browsing available with Gecko Enhanced Tracking Protection as a weaker fallback.
 - Remediation: startRuntime() now completes through a callback only after extension installation and private-browsing configuration succeed. Concurrent boot callers are coalesced and all wait for the same result. A failed or incomplete installation fails native boot instead of exposing an unfiltered browser; a later boot attempt can retry.
 - Verification: generated-source UI contract added. GeckoView installation timing, failure/retry and first-request ordering still require runtime/device confirmation.
+
+
+## 2026-12-21 — Build #198 verification and current architecture correction
+
+- Build #198 / run [50705334819](https://github.com/analytiq101/verbose-spoon/actions/runs/50705334819) passed the generated-source, request-filter runtime, Flutter analysis, UI contract, Dart, native Kotlin and split-ABI APK build stages. The sign-release job uploaded `GhostLeaf-Test-198` (artifact ID `17397907993`).
+- The artifact is DEBUG-signed because the workflow falls back to Flutter's debug signature when `KEYSTORE_BASE64` is absent. It is not a production release. The optional scheduled engine check was skipped.
+- GL-SEC-017 source-contract batch is now CI-verified; first-request ordering and failure/retry behaviour remain device/runtime checks.
+- **Architecture correction:** bundled uBlock Origin was intentionally removed from the active build after the user-reported dashboard failure and crash. Older uBO packaging/runtime references in this audit are historical. Current filtering is GhostLeaf-owned; no automatic third-party extension installation is part of this branch.
+- The physical-device checklist is updated to target Build #198. CI success does not close DNS rebinding, Tor remote-DNS, vault corruption/recovery, identity concurrency/process-death, download cleanup/TLS, UI acceptance or production signing.
