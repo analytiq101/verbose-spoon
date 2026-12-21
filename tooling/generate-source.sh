@@ -258,7 +258,7 @@ cat > android/app/src/main/assets/ghostleaf/manifest.json <<'GHOSTLEAF_EOF'
   "background": {"scripts": ["blocked_hosts.js", "background.js"]},
   "content_scripts": [
     {
-      "matches": ["https://*/*"],
+      "matches": ["http://*/*", "https://*/*"],
       "js": ["content.js"],
       "run_at": "document_start",
       "all_frames": false
@@ -875,6 +875,8 @@ class Core(private val act: FragmentActivity) {
     val tabs = TabManager(app, ids, downloads)
     init { tabs.activity = act }
     private var started = false
+    private var booting = false
+    private val bootWaiters = mutableListOf<Pair<MethodChannel.Result, () -> Unit>>()
     fun attach(engine: FlutterEngine) {
         val m = engine.dartExecutor.binaryMessenger
         EventChannel(m, "ghostleaf/events").setStreamHandler(EventHub)
@@ -885,24 +887,48 @@ class Core(private val act: FragmentActivity) {
         MethodChannel(m, "ghostleaf/privacy").setMethodCallHandler { c, r -> privacy(c, r) }
         MethodChannel(m, "ghostleaf/browser").setMethodCallHandler { c, r -> browser(c, r) }
     }
-    /** Idempotent. Loads identities, starts Gecko once and finishes wipes that an earlier crash left behind. */
+    /** Idempotent. All callers wait for Gecko and the built-in filter before any tab is exposed. */
     private fun boot(r: MethodChannel.Result, then: () -> Unit) {
         if (started) { then(); return }
+        bootWaiters.add(r to then)
+        if (booting) return
+        booting = true
+        fun finish(error: Exception?) {
+            booting = false
+            val waiters = bootWaiters.toList()
+            bootWaiters.clear()
+            if (error == null) started = true
+            for ((result, continuation) in waiters) {
+                if (error != null) {
+                    fail(result, error)
+                } else {
+                    try {
+                        continuation()
+                    } catch (failure: Exception) {
+                        fail(result, failure)
+                    }
+                }
+            }
+        }
         Io.run {
             try {
                 ids.load()
                 Io.ui {
-                    try {
-                        tabs.startRuntime()
-                        ids.finishPendingWipes()
-                        started = true
-                        then()
-                    } catch (e: Exception) {
-                        Reply.fail(r, "ENGINE", e.message ?: "The browser engine could not start")
+                    tabs.startRuntime { error ->
+                        if (error != null) {
+                            finish(NativeError("ENGINE", error))
+                        } else {
+                            try {
+                                ids.finishPendingWipes()
+                                finish(null)
+                            } catch (failure: Exception) {
+                                finish(failure)
+                            }
+                        }
                     }
                 }
-            } catch (e: Exception) {
-                Io.ui { Reply.fail(r, "NATIVE_ERROR", e.message ?: e.javaClass.simpleName) }
+            } catch (failure: Exception) {
+                Io.ui { finish(failure) }
             }
         }
     }
@@ -3424,6 +3450,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private val learningLock = Any()
     private val loaded: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
     private var extension: WebExtension? = null
+    private var runtimeStartInProgress = false
+    private val runtimeStartCallbacks = mutableListOf<(String?) -> Unit>()
     private val persistPending = HashSet<String>()
     var cosmetic = true
     val maxLive = 5
@@ -3539,23 +3567,62 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         ctx.getSharedPreferences("FlutterSharedPreferences", Context.MODE_PRIVATE)
             .edit().remove("flutter.filterConfig." + identityId).apply()
     }
-    fun startRuntime() {
-        val rt = GeckoHost.get(ctx)
-        if (extension != null) return
-        rt.webExtensionController.ensureBuiltIn("resource://android/assets/ghostleaf/", "ghostleaf@ghostleaf.app").accept(
-            { e ->
-                if (e != null) {
-                    extension = e
-                    rt.webExtensionController.setAllowedInPrivateBrowsing(e, true)
-                    for (t in tabs.values) attachExtension(t)
+    /**
+     * Completes only after the built-in request-filter extension is installed and
+     * private-session access is configured. Native boot must not expose tabs before
+     * this callback succeeds; otherwise initial requests can bypass GhostLeaf rules.
+     */
+    fun startRuntime(onReady: (String?) -> Unit) {
+        if (extension != null) {
+            onReady(null)
+            return
+        }
+        runtimeStartCallbacks.add(onReady)
+        if (runtimeStartInProgress) return
+        runtimeStartInProgress = true
+        fun finish(error: String?) {
+            runtimeStartInProgress = false
+            val callbacks = runtimeStartCallbacks.toList()
+            runtimeStartCallbacks.clear()
+            callbacks.forEach { callback -> runCatching { callback(error) } }
+        }
+        try {
+            val rt = GeckoHost.get(ctx)
+            rt.webExtensionController.ensureBuiltIn("resource://android/assets/ghostleaf/", "ghostleaf@ghostleaf.app").accept(
+                { e ->
+                    Io.ui {
+                        if (e == null) {
+                            val message = "GeckoView did not return the built-in filtering extension"
+                            EventHub.emit("securityDegraded", mapOf("message" to message))
+                            finish(message)
+                        } else {
+                            try {
+                                extension = e
+                                rt.webExtensionController.setAllowedInPrivateBrowsing(e, true)
+                                for (t in tabs.values) attachExtension(t)
+                                finish(null)
+                            } catch (failure: Exception) {
+                                extension = null
+                                val message = "Could not activate the built-in filtering extension: ${failure.message ?: failure.javaClass.simpleName}"
+                                EventHub.emit("securityDegraded", mapOf("message" to message))
+                                finish(message)
+                            }
+                        }
+                    }
+                },
+                { error ->
+                    Io.ui {
+                        val message = "Built-in tracker filter failed to install. Browsing startup was stopped. Details: ${error?.message ?: error?.javaClass?.simpleName ?: "unknown error"}"
+                        EventHub.emit("securityDegraded", mapOf("message" to message))
+                        finish(message)
+                    }
                 }
-            },
-            { error ->
-                EventHub.emit("securityDegraded", mapOf(
-                    "message" to "Built-in tracker filter failed to install. Gecko Enhanced Tracking Protection remains active. Details: ${error?.message ?: error?.javaClass?.simpleName ?: "unknown error"}"
-                ))
-            }
-        )
+            )
+        } catch (failure: Exception) {
+            val message = "Could not start the built-in filtering extension: ${failure.message ?: failure.javaClass.simpleName}"
+            EventHub.emit("securityDegraded", mapOf("message" to message))
+            finish(message)
+        }
     }
     private fun attachExtension(tab: TabRecord) {
         val ext = extension ?: return

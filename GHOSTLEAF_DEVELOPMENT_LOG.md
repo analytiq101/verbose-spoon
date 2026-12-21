@@ -669,3 +669,21 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Grouped remediation: serialize the full setLock() transaction; serialize verifyPin() and reject it while key eviction is pending; add generated-source regression contracts for both findings. Corrected the device checklist's stale Build #162 label to Build #194 and added PIN-lockout acceptance coverage.
 - Review of the existing DNS/SSRF, vault, download cleanup, WebExtension message and UI action paths found no additional confirmed source defect in this pass. Existing runtime/device limitations remain open in the security audit.
 - No workflow was started during this audit or fix preparation. The grouped changes are prepared in one commit; run exactly one final workflow after the full batch is committed.
+
+
+## 2026-12-21 — Grouped filter startup and HTTP bridge hardening
+
+- Repository: `analytiq101/verbose-spoon`
+- Branch: `ghostleaf/security-hardening-audit`
+- Previous verified checkpoint: Build #197, run `50682016521`, commit `6a679f6905c15bd189d076d3d980d3a1bc92fe6c`.
+- Build #197 artifact: `GhostLeaf-Test-197`, artifact ID `17388891848`; the signing log confirms Flutter DEBUG signatures because no production keystore was configured. Not a production-signed APK.
+- Files changed in this batch:
+  - `tooling/generate-source.sh`: await GeckoView built-in extension installation before native boot completes; coalesce concurrent boot requests; propagate install/activation failure instead of allowing an unfiltered startup; allow retry on a later boot; inject the built-in content script into optional HTTP pages as well as HTTPS.
+  - `tooling/verify-ui-contracts.py`: add regression contracts for the startup barrier and HTTP/HTTPS manifest coverage.
+  - `GHOSTLEAF_SECURITY_AUDIT.md`: record GL-SEC-017 and remaining runtime verification.
+  - `GHOSTLEAF_COMPLETION_REGISTER.md` and this log: record Build #197 and the grouped batch.
+  - `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md`: point physical acceptance at the latest test artifact.
+- Design decision: do not expose a ready browser until the first-party request-filter extension is installed and private-browsing access is configured. A missing extension is a startup error, not a silent downgrade.
+- Tests/results: source-anchor validation passed during batch preparation. Full generated-source contracts, Dart/native tests, APK build and signing are pending the single grouped CI workflow.
+- Failure status: no workflow has been triggered for this batch; no build result is claimed.
+- Next task: commit the complete grouped batch once source and documentation consistency checks are complete, then inspect the single final workflow result and artifact.

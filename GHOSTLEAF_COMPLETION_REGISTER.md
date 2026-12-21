@@ -218,3 +218,12 @@ GhostLeaf is complete only when:
 - Corrected the physical-device checklist to Build #194 / GhostLeaf-Test-194 and added PIN lockout acceptance.
 - No additional confirmed source defects were found in the reviewed DNS/SSRF, vault, download cleanup, WebExtension message and UI action paths. Device/runtime, process-death, DNS-rebinding, supply-chain and production-signing evidence remains outstanding.
 - No workflow was run for an individual fix. One final grouped workflow remains pending after this batch is committed.
+
+
+## 2026-12-21 — Grouped filtering-startup and HTTP bridge correction (pending final CI)
+
+- Latest preceding automated checkpoint: Build #197, run [50682016521](https://github.com/analytiq101/verbose-spoon/actions/runs/50682016521), commit `6a679f6905c15bd189d076d3d980d3a1bc92fe6c`; build and sign-release jobs passed. Artifact `GhostLeaf-Test-197`, ID `17388891848`, is a DEBUG-signed test artifact because no production keystore was configured; it is not a production release. The optional scheduled engine-check job was skipped.
+- New source finding GL-SEC-017: asynchronous built-in filter installation was not awaited by native boot. Boot could report ready before the GhostLeaf request-filter listener was active, and installation failure did not stop browsing.
+- Grouped remediation: native boot now waits for built-in extension installation, coalesces concurrent boot requests, propagates installation failure, and permits a later retry. The content-script manifest now matches both HTTP and HTTPS pages so optional HTTP mode receives the page bridge and gesture integration.
+- Added generated-source regression contracts for the startup barrier and dual-scheme content-script match.
+- No individual-fix workflow was started. One grouped final workflow is required after this batch is committed. Device checks for first-request filtering and optional HTTP page tools remain required.

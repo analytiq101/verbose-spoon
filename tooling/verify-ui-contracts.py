@@ -418,6 +418,16 @@ check("switching to private or another media identity stops the previous backgro
       "if (!allowBackground)" in media_service and
       "if (owner != null && owner !== session)" in media_service)
 
+check("built-in filter installation completes before native boot exposes tabs",
+      "fun startRuntime(onReady: (String?) -> Unit)" in source and
+      "tabs.startRuntime { error ->" in source and
+      "runtimeStartInProgress" in source and
+      "private var booting = false" in source and
+      "bootWaiters.add(r to then)" in source and
+      "Browsing startup was stopped" in source)
+check("built-in content bridge is injected into both optional HTTP and HTTPS pages",
+      '"matches": ["http://*/*", "https://*/*"]' in source)
+
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
     print(("PASS" if passed else "FAIL") + ": " + name)

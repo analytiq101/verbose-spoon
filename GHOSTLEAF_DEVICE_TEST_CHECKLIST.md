@@ -1,9 +1,9 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
-**Build to test:** #194  
-**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50678568088
-**Artifact:** GhostLeaf-Test-194 (ID 17387363202; expires 2027-01-19)
-**Source commit:** `07059c01e6a4f875a7adba19b0d16622c57bb53c`
+**Build to test:** #197  
+**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50682016521
+**Artifact:** GhostLeaf-Test-197 (ID 17388891848; expires 2027-01-19)
+**Source commit:** `6a679f6905c15bd189d076d3d980d3a1bc92fe6c`
 
 **Signing warning:** the sign-release workflow can produce DEBUG-signed test APKs when no production keystore is configured. Verify the APK certificate before treating it as a production-signed build.  
 **Target device:** Android 13 (Motorola Edge 20 Fusion)
@@ -55,6 +55,12 @@ This checklist is for behaviour that CI cannot prove. Mark each item only after 
 - [ ] Switch identity or lock the source identity; confirm its playback stops.
 - [ ] In a private identity, confirm playback suspends when the session becomes inactive.
 - [ ] Play audio in another app and verify GhostLeaf responds correctly to audio-focus changes.
+
+## Filtering startup and optional HTTP
+- [ ] Confirm the browser does not expose tabs until the built-in GhostLeaf request-filter extension is installed.
+- [ ] On a test build with extension installation unavailable, confirm startup fails closed and does not permit unfiltered browsing.
+- [ ] Enable optional HTTP mode for a normal identity; verify the page bridge, page tools and nested-scroll pull-to-refresh guard work on a public HTTP page.
+- [ ] Confirm temporary identities still reject HTTP navigation.
 
 ## Navigation, gestures and protection
 - [ ] Pull-to-refresh works on a normal page and does not steal vertical scrolling from nested page content.

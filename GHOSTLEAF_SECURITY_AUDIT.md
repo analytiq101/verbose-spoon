@@ -239,3 +239,10 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Finding: verifyPin() runs on the IO executor and was not synchronized. Parallel attempts could race updates to pinFails, pinNext and PIN-hash migration state, losing failed-attempt increments before the five-attempt lockout threshold.
 - Remediation: synchronized the complete verification and persistence transaction; reject attempts while the identity lock transaction is still completing key eviction. A correct PIN cannot clear lockout state during an in-progress lock.
 - Verification: added a generated-source regression contract. Parallel wrong-PIN attempts, lockout escalation and process-restart persistence still require runtime stress testing.
+
+
+## GL-SEC-017 — Built-in filtering startup race (medium; source remediation added)
+
+- Finding: TabManager.startRuntime() initiated asynchronous GeckoView built-in extension installation and returned immediately. Native boot then marked the browser started and exposed tabs before the extension installation callback completed. An early navigation could therefore run without GhostLeaf's own request-filter listener. Installation failure only emitted a warning and left browsing available with Gecko Enhanced Tracking Protection as a weaker fallback.
+- Remediation: startRuntime() now completes through a callback only after extension installation and private-browsing configuration succeed. Concurrent boot callers are coalesced and all wait for the same result. A failed or incomplete installation fails native boot instead of exposing an unfiltered browser; a later boot attempt can retry.
+- Verification: generated-source UI contract added. GeckoView installation timing, failure/retry and first-request ordering still require runtime/device confirmation.
