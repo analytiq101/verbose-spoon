@@ -1050,7 +1050,7 @@ class Core(private val act: FragmentActivity) {
             "close" -> Reply.ui(r) { tabs.owned(id, c.s("tabId")); tabs.closeTab(id, c.s("tabId")); null }
             "select" -> Reply.ui(r) { tabs.select(id, c.s("tabId")); null }
             "navigate" -> Reply.ui(r) { tabs.navigate(id, c.s("tabId"), c.s("url")); null }
-            "approveNavigationOnce" -> Reply.ui(r) { tabs.approveNavigationOnce(id, c.s("tabId"), c.s("url")); null }
+            "approveNavigationOnce" -> Reply.ui(r) { tabs.approveNavigationOnce(id, c.s("tabId")); null }
             "back" -> Reply.ui(r) { tabs.back(id, c.s("tabId")); null }
             "forward" -> Reply.ui(r) { tabs.forward(id, c.s("tabId")); null }
             "reload" -> Reply.ui(r) { tabs.reload(id, c.s("tabId")); null }
@@ -3587,6 +3587,9 @@ class TabRecord(val id: String, val identityId: String) {
     var dirty = false
     /** One exact URL approved by the user after the phishing interstitial; consumed once. */
     var approvedOnceUrl: String? = null
+    /** Full destination retained only in native memory while its warning dialog is open. */
+    var pendingApprovalUrl: String? = null
+    var pendingApprovalAtMs: Long = 0L
     val waiting = HashMap<String, (Map<String, Any?>) -> Unit>()
 }
 /**
@@ -4336,11 +4339,20 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                     ok = false
                     blockReason = "Domain Lock stopped an automatic cross-site navigation"
                 }
-                if (!ok) EventHub.emit("blockedNavigation", mapOf(
-                    "identityId" to tab.identityId, "tabId" to tab.id, "scheme" to scheme,
-                    "reason" to blockReason, "from" to sourceHost, "to" to targetHost,
-                    "redirect" to (request.isRedirect || (domainLock && automaticCrossSite) || blockReason.startsWith("Potential phishing site")),
-                ))
+                if (!ok) {
+                    val phishingBlocked = blockReason.startsWith("Potential phishing site")
+                    val domainLockBlocked = domainLock && automaticCrossSite
+                    if (phishingBlocked || domainLockBlocked) {
+                        // Keep full URLs out of event payloads: paths and query tokens stay native-only.
+                        tab.pendingApprovalUrl = request.uri
+                        tab.pendingApprovalAtMs = System.currentTimeMillis()
+                    }
+                    EventHub.emit("blockedNavigation", mapOf(
+                        "identityId" to tab.identityId, "tabId" to tab.id, "scheme" to scheme,
+                        "reason" to blockReason, "from" to sourceHost, "to" to targetHost,
+                        "redirect" to (request.isRedirect || domainLockBlocked || phishingBlocked),
+                    ))
+                }
                 return GeckoResult.fromValue(if (ok) AllowOrDeny.ALLOW else AllowOrDeny.DENY)
             }
             override fun onNewSession(session: GeckoSession, uri: String): GeckoResult<GeckoSession>? {
@@ -4855,10 +4867,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         ids.touch(identityId)
         changed(t)
     }
-    fun approveNavigationOnce(identityId: String, tabId: String, url: String) {
+    fun approveNavigationOnce(identityId: String, tabId: String) {
         val t = owned(identityId, tabId)
-        val identity = ids.open(identityId)
-        val u = safeUrl(url, identity)
+        ids.open(identityId)
+        val u = t.pendingApprovalUrl
+            ?: throw NativeError("NO_PENDING_NAVIGATION", "There is no blocked destination waiting for approval")
+        val age = System.currentTimeMillis() - t.pendingApprovalAtMs
+        t.pendingApprovalUrl = null
+        t.pendingApprovalAtMs = 0L
+        if (age !in 0..120_000L || u.length > 8192 || !u.startsWith("https://")) {
+            throw NativeError("STALE_NAVIGATION", "The blocked destination expired; try opening the link again")
+        }
         t.approvedOnceUrl = u
         navigate(identityId, tabId, u)
     }
@@ -7048,8 +7067,8 @@ class GeckoApi {
   static Future<void> selectTab(String identityId, String tabId) => _call(_tabs, 'select', {'identityId': identityId, 'tabId': tabId});
   static Future<void> navigate(String identityId, String tabId, String url) =>
       _call(_tabs, 'navigate', {'identityId': identityId, 'tabId': tabId, 'url': url});
-  static Future<void> approveNavigationOnce(String identityId, String tabId, String url) =>
-      _call(_tabs, 'approveNavigationOnce', {'identityId': identityId, 'tabId': tabId, 'url': url});
+  static Future<void> approveNavigationOnce(String identityId, String tabId) =>
+      _call(_tabs, 'approveNavigationOnce', {'identityId': identityId, 'tabId': tabId});
   static Future<void> back(String identityId, String tabId) => _call(_tabs, 'back', {'identityId': identityId, 'tabId': tabId});
   static Future<void> forward(String identityId, String tabId) => _call(_tabs, 'forward', {'identityId': identityId, 'tabId': tabId});
   static Future<void> reload(String identityId, String tabId) => _call(_tabs, 'reload', {'identityId': identityId, 'tabId': tabId});
@@ -7406,7 +7425,6 @@ class IdentityController extends ChangeNotifier {
         final reason = (e['reason'] ?? '').toString();
         final confirmable = reason.contains('Domain Lock') || reason.startsWith('Potential phishing site');
         if (e['redirect'] == true && confirmable &&
-            (e['url'] ?? '').toString().startsWith('https://') &&
             (e['identityId'] ?? '').toString() == activeId && (e['tabId'] ?? '').toString() == selectedTabId) {
           redirectWarning.value = Map<Object?, Object?>.from(e);
         } else {
@@ -8128,12 +8146,11 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   Future<void> _showRedirectWarning(Map<Object?, Object?> warning) async {
     final identityId = (warning['identityId'] ?? '').toString();
     final tabId = (warning['tabId'] ?? '').toString();
-    final destination = (warning['url'] ?? '').toString();
     final from = (warning['from'] ?? 'current site').toString();
-    final to = (warning['to'] ?? Uri.tryParse(destination)?.host ?? 'unknown site').toString();
+    final to = (warning['to'] ?? 'unknown site').toString();
     final reason = (warning['reason'] ?? '').toString();
     final phishing = reason.startsWith('Potential phishing site');
-    if (identityId.isEmpty || tabId.isEmpty || destination.isEmpty || !destination.startsWith('https://')) return;
+    if (identityId.isEmpty || tabId.isEmpty || to.isEmpty || to == 'unknown site') return;
     final choice = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -8172,11 +8189,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     );
     if (choice == true && mounted && _c.activeId == identityId && _c.selectedTabId == tabId) {
       try {
-        if (phishing) {
-          await GeckoApi.approveNavigationOnce(identityId, tabId, destination);
-        } else {
-          await GeckoApi.navigate(identityId, tabId, destination);
-        }
+        await GeckoApi.approveNavigationOnce(identityId, tabId);
         await _c.loadTabs();
       } on NativeFailure catch (e) {
         _toast(e.toString());

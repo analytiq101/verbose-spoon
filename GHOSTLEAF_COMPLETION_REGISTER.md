@@ -360,3 +360,8 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Added explicit UI disclosure that Android runtime permission requests remain denied by native platform policy; a saved GeckoView site-level allow cannot override Android-level denial. This avoids implying camera/microphone/location access is granted when the OS permission bridge rejects it.
 - Added static integration contracts for all three permission actions and the platform-denial disclosure. No workflow has been run for this source change; it is part of the larger four-area GhostLeaf batch.
 
+## 2026-12-23 — Phishing interstitial data-flow fix (source batch; CI pending)
+
+- Confirmed a real integration defect: the native blocked-navigation event intentionally omitted full URLs to prevent query/token leakage, but Flutter still required e['url'] before showing the phishing/Domain Lock warning. The one-time approval dialog was therefore unreachable for these events.
+- Fixed the data flow without reintroducing URL leakage: the exact blocked HTTPS destination is retained temporarily in the owning native tab record, with a two-minute expiry. Events continue to expose only source/destination hostnames. The UI now routes the warning using identity/tab IDs and hostnames; approval asks native code to consume the exact pending URL once. Native code validates age, HTTPS scheme and URL length, clears the pending slot, and preserves the existing one-time phishing bypass semantics.
+- Added static contracts for privacy-preserving warning routing, expiry, one-time consumption and absence of full URLs in the event payload. CI and device verification are pending; no workflow was started.
