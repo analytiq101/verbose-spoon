@@ -7407,9 +7407,15 @@ class IdentityController extends ChangeNotifier {
         }
         break;
       case 'fullScreen':
-        if ((e['identityId'] ?? '').toString() != activeId ||
-            (e['tabId'] ?? '').toString() != selectedTabId) return;
+        if ((e['identityId'] ?? '').toString() != activeId) return;
+        final eventTabId = (e['tabId'] ?? '').toString();
+        if (eventTabId.isEmpty || !tabs.any((tab) => tab.id == eventTabId)) return;
         final active = e['active'] == true;
+        // GeckoView may report fullscreen before Flutter's selected-tab state catches
+        // up. Accept entry for a real tab in the active identity, but never let a
+        // late exit event from an old tab close the currently selected tab's mode.
+        if (!active && eventTabId != selectedTabId) return;
+        if (active && selectedTabId != eventTabId) selectedTabId = eventTabId;
         if (fullScreen == active) return;
         fullScreen = active;
         notifyListeners();
@@ -15349,6 +15355,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     _urlCtl.selection = TextSelection(baseOffset: 0, extentOffset: _urlCtl.text.length);
   }
   Future<void> _showMoreSheet() async {
+    if (_c.fullScreen || !mounted) return;
+    var closeScheduled = false;
     final actions = <(String, IconData, String)>[
       ('newTab', Icons.add_box_outlined, 'New tab'),
       ('bookmark', Icons.bookmark_add_outlined, 'Bookmark this page'),
@@ -15373,7 +15381,16 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       context: context,
       isScrollControlled: true,
       backgroundColor: kBar,
-      builder: (ctx) => SafeArea(
+      builder: (ctx) => AnimatedBuilder(
+        animation: _c,
+        builder: (ctx, _) {
+          if (_c.fullScreen && !closeScheduled) {
+            closeScheduled = true;
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (ctx.mounted) Navigator.of(ctx).pop();
+            });
+          }
+          return SafeArea(
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 12),
           child: ConstrainedBox(
@@ -15427,6 +15444,8 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
             ]),
           ),
         ),
+          );
+        },
       ),
     );
   }

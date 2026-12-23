@@ -387,3 +387,11 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Flutter analysis found one remaining undefined `destination` reference in the Domain Lock “Open once” branch of the final generated BrowserScreen. The analysis step failed; UI contracts, Dart tests, native Kotlin tests and APK packaging were skipped. No APK was produced.
 - Corrected the warning handler so both phishing and Domain Lock consume the exact native pending HTTPS URL through the same two-argument approval API. No full URL is placed in the event or reconstructed in Flutter. The verifier now scopes this assertion to the final warning method.
 - One corrected consolidated workflow is required; no diagnostic or one-feature workflow is intended.
+
+
+## 2026-12-23 — YouTube fullscreen chrome and More-sheet dismissal fix (pending CI)
+
+- Device report: YouTube video playback entered its own fullscreen presentation, but GhostLeaf's address bar and bottom navigation remained visible. The More sheet also stayed open and accepted scroll gestures over the fullscreen video.
+- Source finding: native GeckoView fullscreen handling already hides Android system bars and Flutter already hides its browser chrome when the fullscreen event reaches the controller. The Dart event handler discarded the event unless its tab ID exactly matched Flutter's current selected-tab ID; this can lose a valid entry event during selected-tab state ordering. The More sheet was not observing fullscreen state and had no dismissal path while open.
+- Remediation: accept fullscreen entry only for an existing tab in the active identity, synchronize the selected tab to that event, and ignore stale exit events from a different tab. The More sheet now observes the controller and dismisses itself on fullscreen entry; opening More is also blocked while fullscreen is active. Existing fullscreen controls and UI design remain unchanged.
+- Verification: added generated-source regression contracts for event ordering and automatic More-sheet dismissal. Awaiting grouped CI. Device verification must confirm the address/bottom bars disappear, the More sheet closes, video controls remain usable, and exiting fullscreen restores normal browser chrome/orientation without lag.

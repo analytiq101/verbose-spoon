@@ -548,6 +548,16 @@ check("clear-data reports GeckoView request status without claiming verified era
 check("identity lock-time tab persistence shares the clear-data serialization lock",
       "withPersistenceLock(identityId)" in source and
       "persistenceEpoch(identityId) == epoch" in source[source.index("private fun onIdentityLocked"):source.index("fun releaseAllPermanent")])
+check("fullscreen entry is accepted for the active identity tab despite selected-tab event ordering",
+      "final eventTabId = (e['tabId'] ?? '').toString();" in source and
+      "if (active && selectedTabId != eventTabId) selectedTabId = eventTabId;" in source and
+      "if (!active && eventTabId != selectedTabId) return;" in source)
+check("More sheet closes automatically when GeckoView enters fullscreen",
+      "builder: (ctx) => AnimatedBuilder(" in browser_source and
+      "if (_c.fullScreen && !closeScheduled)" in browser_source and
+      "if (ctx.mounted) Navigator.of(ctx).pop();" in browser_source and
+      "if (_c.fullScreen || !mounted) return;" in browser_source)
+
 check("background and explicit exit await tab persistence before locking/closing",
       "fun persistAllAwaited(done: (Exception?) -> Unit)" in source and
       "tabs.persistAllAwaited { error ->" in source and
