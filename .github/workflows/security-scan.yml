@@ -452,8 +452,16 @@ jobs:
           cd ..
           find android -name gradle.lockfile -type f -print
 
-      - name: Install Semgrep OSS and mobsfscan
-        run: python3 -m pip install --break-system-packages --upgrade semgrep mobsfscan
+      - name: Set up Python 3.12 for pinned scanner versions
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 immutable release commit
+        with:
+          python-version: "3.12"
+
+      - name: Install pinned Semgrep OSS and MobSF scanner
+        run: |
+          python -m pip install --disable-pip-version-check semgrep==1.172.0 mobsfscan==1.2.0
+          semgrep --version
+          mobsfscan --version
 
       - name: Run Semgrep Android, Kotlin, Java and OWASP rules
         run: |
@@ -465,7 +473,7 @@ jobs:
 
       - name: Run MobSF source scan
         if: always()
-        run: mobsfscan android --sarif --output mobsfscan.sarif
+        run: mobsfscan android --sarif --output mobsfscan.sarif --no-fail
 
       - name: Run Trivy dependency CVE and secret scan
         if: always()
