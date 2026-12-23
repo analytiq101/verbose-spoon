@@ -113,3 +113,28 @@ The following source changes are pending one consolidated CI run. Do not install
 Important limitations: GeckoView exposes no completion callback for clearDataForSessionContext, so a successful request is not proof of physical on-disk erasure. Native identity/vault concurrency and process-death tests remain incomplete. Build #210 predates the grouped changes. Build #206 remains the latest device-confirmed APK.
 
 - [ ] Rapidly background and resume while tab persistence is still running; verify a stale background callback does not lock identities after the app is visible again.
+
+
+## Build #216 — CI passed; phone acceptance pending
+
+- Workflow: https://github.com/analytiq101/verbose-spoon/actions/runs/51249889949
+- Artifact: GhostLeaf-Test-216, ID 17627497670
+- Source commit: 3b3ce2a02a6d25994f6c75faf17c738442585f15
+- ARM64 SHA-256: eb6cd316c55aa4e3c11dbea6459cd577e96a7c083c5d68f9be86c2e37d698f8f
+- Signing: DEBUG-SIGNED testing APK; not a production release.
+
+- [ ] Install Build #216 ARM64 APK and confirm launch.
+- [ ] Re-test YouTube All and Any time filters; verify the choices open and apply.
+- [ ] Re-test pull-to-refresh and webpage-content long-press menu.
+- [ ] Verify password add/edit field is hidden by default and reveal/hide works.
+- [ ] Add, edit, delete a password and restart; verify the stored entries remain correct.
+- [ ] Clear one identity; verify tabs/history disappear while bookmarks and identity settings remain.
+- [ ] Repeat clear-data while tabs are closing/navigation is pending; confirm stale tabs/history do not reappear.
+- [ ] Set a PIN lock, restart, unlock; verify lock method and PIN persistence.
+- [ ] Exit from Home with tabs open; relaunch and verify tab persistence follows the configured restore behaviour.
+- [ ] Background and immediately resume; verify no delayed identity lock occurs after the app is visible again.
+- [ ] Enter fullscreen; verify sensor landscape and previous orientation restoration.
+- [ ] Confirm fullscreen entry/exit transition lag is resolved.
+- [ ] Verify screenshot protection remains ON by default and app-lock behaviour is correct.
+
+CI cannot verify physical storage erasure: GeckoView exposes no completion callback for clearDataForSessionContext. Build #216 has not yet been device-tested.

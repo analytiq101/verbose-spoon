@@ -294,35 +294,35 @@ The user instructed that the ongoing audit stop and implementation begin from co
 
 ## 2026-12-23 — Consolidated source audit: additional findings
 
-### GL-SEC-021 — Clear-data can race queued tab/history writes (medium; source remediation committed in the grouped batch; CI pending)
+### GL-SEC-021 — Clear-data can race queued tab/history writes (medium; source remediation CI-verified in Build #216; device acceptance pending)
 
 - Evidence: tab snapshots, page-stop history inserts and title updates were dispatched asynchronously. Closing tabs and clearing the database did not invalidate or serialize already queued writes, so a stale write could run after the clear and restore rows.
 - Remediation in the pending grouped source batch: per-identity persistence locks and generation epochs; clear-data gates new identity access, invalidates scheduled snapshots, closes sessions, serializes tab/history writes with the clear, and deletes history/tabs in one SQLite transaction. Lock-time tab persistence uses the same serialization lock.
-- CI and runtime verification are pending. A forced concurrency/process-death test is still required.
+- Build #216 passed source/UI contracts and Kotlin compilation; forced concurrency/process-death and phone acceptance remain required.
 
-### GL-SEC-022 — Lock/PIN configuration used two independent database updates (medium; source remediation committed in the grouped batch; CI pending)
+### GL-SEC-022 — Lock/PIN configuration used two independent database updates (medium; source remediation CI-verified in Build #216; device acceptance pending)
 
 - Evidence: setLock() and lockAll() wrote identity settings and PIN fields separately. A database failure between those writes could persist a new lock method with stale or missing PIN material; the in-memory identity could also remain partially mutated.
 - Remediation in the pending grouped source batch: updateLockState() writes all lock/PIN fields in one SQL row update; setLock() and lockAll() restore their prior in-memory state if persistence fails.
-- CI is pending. Failure injection against SQLite is not yet available, so this remains source-remediated, not runtime-proven.
+- Build #216 passed. Failure injection against SQLite is not yet available, so rollback remains source/compile-verified, not runtime-proven.
 
-### GL-SEC-023 — Additional PIN/HMAC and password-blob buffers were not zeroized (medium; source remediation committed in the grouped batch; CI pending)
+### GL-SEC-023 — Additional PIN/HMAC and password-blob buffers were not zeroized (medium; source remediation CI-verified in Build #216; device acceptance pending)
 
 - Evidence: PIN verification left comparison arrays to garbage collection; sealPin() left the peppered candidate array; hmacHex() left its final digest array; password-vault blobGet/blobPut left decrypted/encryption-input byte arrays uncleared.
 - Remediation in the pending grouped source batch: comparison candidates, pepper output, HMAC digest, and password blob plaintext byte arrays are cleared in finally blocks.
-- This does not claim immutable Dart/Kotlin Strings or provider-internal copies can be zeroized. CI is pending.
+- This does not claim immutable Dart/Kotlin Strings or provider-internal copies can be zeroized. Build #216 source contracts passed; device/provider-internal verification remains limited.
 
-### GL-SEC-024 — Password vault exposed passwords during editing and could overwrite damaged data (high; source remediation committed in the grouped batch; CI pending)
+### GL-SEC-024 — Password vault exposed passwords during editing and could overwrite damaged data (high; source remediation CI-verified in Build #216; device acceptance pending)
 
 - Evidence: the password TextField used the default visible-text mode. PasswordStore.ensureLoaded() swallowed malformed JSON and treated it as an empty list; upsert/remove mutated the in-memory list before encrypted persistence succeeded.
 - Remediation in the pending grouped source batch: password input is obscured by default with an explicit reveal control; malformed vault data is surfaced and mutations are disabled; saves/deletes persist a candidate list before committing it in memory; UI reports write failures.
-- Added four Dart regression tests for malformed data, failed save, failed delete and successful save. CI is pending.
+- Added four Dart regression tests for malformed data, failed save, failed delete and successful save; all four passed in Build #216. Phone UX acceptance remains pending.
 
-### GL-SEC-025 — App background/Exit did not await tab persistence (medium; source remediation committed in the grouped batch; CI pending)
+### GL-SEC-025 — App background/Exit did not await tab persistence (medium; source remediation CI-verified in Build #216; device acceptance pending)
 
 - Evidence: appState(false) and _exitApp() could return/close the Activity after persistAll() had merely queued asynchronous database writes.
 - Remediation in the pending grouped source batch: persistAllAwaited() serializes current tab snapshots and calls back only after writes finish; the native appState(false) response is delayed until persistence completes; explicit Exit remains open and reports an error if tab persistence fails.
-- A follow-up lifecycle generation guard now prevents a delayed background callback from locking identities after the app has resumed. CI and process-kill/device acceptance are pending.
+- A follow-up lifecycle generation guard now prevents a delayed background callback from locking identities after the app has resumed. Build #216 passed; process-kill/device acceptance remains pending.
 
 ### GL-SEC-026 — A session download already in final vault-import stage may finish after identity lock (review item; not yet classified as a defect)
 
@@ -380,3 +380,13 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Build #215 stopped before Dart/Kotlin tests because the updated UI verifier contained one unterminated Python string in the new TAB_PERSIST_FAILED contract.
 - Corrected the quoted string. The native callback now uses Reply.fail(result, errorCode, message) as required by the existing Reply helper.
 - No application source failure was reported by #215; the verifier syntax error prevented later build steps. The next workflow must pass the verifier and compile the Android sources.
+
+
+## 2026-12-23 — Build #216 verification checkpoint
+
+- Run: 51249889949; commit: 3b3ce2a02a6d25994f6c75faf17c738442585f15.
+- Passed: 106/106 UI contract checks, 88 Dart tests, native Kotlin security-policy test step, split-ABI APK build, signing/checksum and artifact upload.
+- Optional engine-check was skipped. Flutter analysis reported one non-fatal unawaited-futures info at generated browser_screen.dart:881; it did not fail analysis or the build.
+- Artifact GhostLeaf-Test-216 (ID 17627497670) contains three DEBUG-SIGNED testing APKs. ARM64 APK SHA-256: eb6cd316c55aa4e3c11dbea6459cd577e96a7c083c5d68f9be86c2e37d698f8f.
+- GL-SEC-021 through GL-SEC-025 and GL-SEC-030 are CI/source-contract verified, but device acceptance and deeper failure-injection/concurrency tests remain outstanding.
+- GL-SEC-020 remains partial: GeckoView storage cleanup completion and physical erasure cannot be verified through the available API.

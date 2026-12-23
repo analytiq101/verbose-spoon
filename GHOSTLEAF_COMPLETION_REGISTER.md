@@ -318,3 +318,37 @@ GhostLeaf is complete only when:
 - Build #215 / run 51249377928 passed the earlier source-generation and native checks but failed at tooling/verify-ui-contracts.py because of an unterminated Python string in the TAB_PERSIST_FAILED contract.
 - Corrected the missing quote. No Dart tests, Kotlin tests or APK build ran in #215.
 - The next workflow is the verification attempt for the corrected verifier and structured Reply.fail call.
+
+
+## Current checkpoint — Build #216 (2026-12-23)
+
+**Source commit:** 3b3ce2a02a6d25994f6c75faf17c738442585f15  
+**Workflow:** [Build #216 / run 51249889949](https://github.com/analytiq101/verbose-spoon/actions/runs/51249889949)  
+**Artifact:** GhostLeaf-Test-216 — ID 17627497670 — expires 2027-01-22  
+**APK version:** 2.1.0 (216)
+
+### CI results
+- UI contracts: 106/106 passed.
+- Dart tests: 88 passed.
+- Native Kotlin security-policy test step: passed.
+- Android split-ABI APK build: passed.
+- Sign/checksum and final artifact upload: passed.
+- Optional engine-check: skipped.
+- Flutter analysis: one non-fatal unawaited-futures info at generated browser_screen.dart:881; analysis did not fail.
+
+### Testing APK details
+- Artifact download: https://github.com/analytiq101/verbose-spoon/actions/runs/51249889949/artifacts/17627497670
+- ARM64 SHA-256: eb6cd316c55aa4e3c11dbea6459cd577e96a7c083c5d68f9be86c2e37d698f8f
+- ARMv7 SHA-256: 9555597525468ffe3dacc1b24ddeaaac40cb43138da836840f0477db680bc645
+- x86_64 SHA-256: 4dd9b02700ecf1edd655229927b448afb0a3920a558d048a30a58867ac3603a0
+- The APKs are DEBUG-SIGNED testing builds because no production keystore is configured. Do not distribute them as production releases.
+
+### Verification boundary
+- Latest phone-confirmed baseline remains Build #206 (pull-to-refresh, webpage long-press, YouTube filters and launch).
+- Build #216 has not yet been installed/tested on the phone.
+- GL-SEC-021 through GL-SEC-025 and GL-SEC-030 passed CI/source contracts and Kotlin compilation; device acceptance and deeper concurrency/failure-injection remain.
+- GL-SEC-020 remains partial because GeckoView storage-clear completion and physical erasure are not observable.
+- GL-SEC-026 through GL-SEC-029 remain open/review items.
+
+### Next task
+Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and complete the new Build #216 section of the device checklist. Do not call GhostLeaf complete until device acceptance and the remaining open audit items are addressed.

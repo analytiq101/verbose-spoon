@@ -788,3 +788,17 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Build #215 reached the expanded UI verifier and stopped on an unterminated Python string in the new TAB_PERSIST_FAILED source contract.
 - Corrected the missing quote. The app source callback uses the required Reply.fail(result, code, message) signature.
 - Dart tests and Kotlin compilation did not run in #215. No APK was produced; the next full workflow is required.
+
+
+## 2026-12-23 — Build #216 passed
+
+- Repository: analytiq101/verbose-spoon
+- Branch: ghostleaf/security-hardening-audit
+- Commit: 3b3ce2a02a6d25994f6c75faf17c738442585f15
+- Workflow: Build #216 / run 51249889949
+- Results: 106/106 UI contract checks; 88 Dart tests; native Kotlin security-policy test step passed; split-ABI APK build, sign/checksum and artifact upload succeeded.
+- Optional engine-check was skipped. Flutter analysis emitted one non-fatal unawaited-futures info at generated browser_screen.dart:881.
+- Artifact: GhostLeaf-Test-216, ID 17627497670, expires 2027-01-22. The artifact is DEBUG-SIGNED because no production keystore is configured.
+- ARM64 SHA-256: eb6cd316c55aa4e3c11dbea6459cd577e96a7c083c5d68f9be86c2e37d698f8f.
+- CI now verifies the grouped identity-lock, password-vault, clear-data serialization, buffer cleanup, lifecycle-generation and awaited-exit changes. Physical-device tests have not yet been completed.
+- Latest device-confirmed APK remains Build #206. Next checkpoint is install/test Build #216 on Android 13 and record the results in the device checklist.
