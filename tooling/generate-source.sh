@@ -1462,7 +1462,18 @@ val maximum = bool("maximumSecurity", true)
                 ))
             }
         }
-        val rt = GeckoRuntime.create(app, b.build())
+        // These process-boundary settings must be fixed before the sole GeckoRuntime starts.
+        b.fissionEnabled(true)
+        b.isolatedProcessEnabled(true)
+        val settings = b.build()
+        settings.setWebContentIsolationStrategy(
+            GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING
+        )
+        check(settings.getFissionEnabled() == true) { "Gecko Fission is required for site isolation" }
+        check(settings.getWebContentIsolationStrategy() ==
+            GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING) { "Strict site isolation could not be configured" }
+        check(settings.getIsolatedProcessEnabled()) { "Gecko content service isolation is required" }
+        val rt = GeckoRuntime.create(app, settings)
         runtime = rt
         return rt
     }
