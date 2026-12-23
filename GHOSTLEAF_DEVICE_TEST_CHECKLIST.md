@@ -1,9 +1,9 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
-**Build to test:** #198  
-**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/50705334819
-**Artifact:** GhostLeaf-Test-198 (ID 17397907993; expires 2027-01-20)
-**Source commit:** `a604e5fcbf03403b5931a3c876661d65afa4c47f`
+**Build to test:** #206  
+**Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/51237919189
+**Artifact:** GhostLeaf-Test-206 (ID 17622418608; expires 2027-01-22)
+**Source commit:** `6c0ebff410e3c0e54e7ab6ec29f93c8cf232922c`
 
 **Signing warning:** the sign-release workflow can produce DEBUG-signed test APKs when no production keystore is configured. Verify the APK certificate before treating it as a production-signed build.  
 **Target device:** Android 13 (Motorola Edge 20 Fusion)
@@ -11,8 +11,8 @@
 This checklist is for behaviour that CI cannot prove. Mark each item only after testing it on the phone. A successful APK build is not a substitute for these checks.
 
 ## Install and baseline
-- [ ] Download the `GhostLeaf-Test-198` test APK artifact and install it; verify its certificate before treating it as a production build.
-- [ ] Launch GhostLeaf; verify it opens the Home screen and does not unexpectedly restore an old page.
+- [x] Download/install the `GhostLeaf-Test-206` test APK artifact; it is DEBUG-signed, not a production build.
+- [x] Launch GhostLeaf; user confirms the app opens. Home-screen default and restore behaviour still need separate confirmation.
 - [ ] Verify Home, Bookmarks, Search, Tabs and More all respond.
 - [ ] Verify Exit closes the app and Home followed by Back behaves correctly.
 - [ ] Verify screenshot protection is ON by default and the protected screen cannot be captured.
@@ -63,8 +63,8 @@ This checklist is for behaviour that CI cannot prove. Mark each item only after 
 - [ ] Confirm temporary identities still reject HTTP navigation.
 
 ## Navigation, gestures and protection
-- [ ] Pull-to-refresh works on a normal page and does not steal vertical scrolling from nested page content.
-- [ ] Long-press webpage content; verify the webpage context menu appears (not merely the tab menu).
+- [x] Pull-to-refresh works on the tested page (user-confirmed). Nested-scroll behaviour remains to be checked.
+- [x] Long-press webpage content opens the webpage context menu (user-confirmed; not the tab menu).
 - [ ] Save the current webpage to Bookmarks and reopen it.
 - [ ] Verify downloads, history, identity switching and the Probe/Rules master switch.
 - [ ] Clear one identity's browsing data; verify cookies/site storage, history and tabs are gone, bookmarks remain, and no old tab or session data reappears after restart.
@@ -78,3 +78,9 @@ This checklist is for behaviour that CI cannot prove. Mark each item only after 
 
 ## Record results
 For any failure, record the page/site, identity type, exact steps, expected result, actual result and whether it is repeatable. Do not include passwords, payment details or private account information.
+
+
+## 2026-12-23 device result note
+- Build #206 installed and opened on Motorola Edge 20 Fusion / Android 13.
+- User-confirmed: pull-to-refresh and webpage-content long-press context menu both work.
+- These results do not imply that the remaining unchecked cases passed.
