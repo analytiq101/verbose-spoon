@@ -18910,3 +18910,20 @@ void main() {
   });
 }
 GHOSTLEAF_EOF
+
+
+# CVE-2026-102554 dependency pin and persistent app dependency locking.
+cat >> android/app/build.gradle.kts <<'GHOSTLEAF_DEPENDENCY_HARDENING'
+dependencies {
+    constraints {
+        implementation("com.google.guava:guava:33.7.2-android") {
+            version { strictly("33.7.2-android") }
+            because("CVE-2026-102554: require the patched Guava Android artifact")
+        }
+    }
+}
+
+dependencyLocking {
+    lockAllConfigurations()
+}
+GHOSTLEAF_DEPENDENCY_HARDENING

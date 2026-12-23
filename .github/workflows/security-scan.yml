@@ -13,7 +13,7 @@ name: GhostLeaf Android Security Scans
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
   actions: read
   security-events: write
 
@@ -26,7 +26,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v5.0.0
         with:
-          persist-credentials: false
+          persist-credentials: true
 
       - name: Set up Java 21
         uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961
@@ -437,20 +437,30 @@ jobs:
       - name: Resolve Flutter packages
         run: flutter pub get
 
-      - name: Enable Gradle locking and resolve dependencies
+      - name: Resolve and lock all Android configurations
         run: |
           set -euo pipefail
-          python3 - <<'PY'
-          from pathlib import Path
-          p = Path("android/app/build.gradle.kts")
-          s = p.read_text()
-          if "dependencyLocking {" not in s:
-              p.write_text(s + "\n\ndependencyLocking {\n    lockAllConfigurations()\n}\n")
-          PY
           cd android
           ./gradlew :app:dependencies --write-locks --no-daemon
           cd ..
-          find android -name gradle.lockfile -type f -print
+          test -s android/app/gradle.lockfile
+          grep -F 'com.google.guava:guava:33.7.2-android' android/app/gradle.lockfile
+
+      - name: Commit updated Android dependency lockfile
+        if: github.event_name == 'push' && github.ref == 'refs/heads/ghostleaf/security-hardening-audit'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          git add android/app/gradle.lockfile
+          if git diff --cached --quiet; then
+            echo "Android dependency lockfile is already current."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build: lock patched Android dependencies [skip ci]"
+          git push origin "HEAD:ghostleaf/security-hardening-audit"
 
       - name: Set up Python 3.12 for pinned scanner versions
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0 immutable release commit

@@ -74,7 +74,7 @@ jobs:
           import re
           settings = Path('android/settings.gradle.kts')
           text = settings.read_text()
-          text, n = re.subn(r'(id\(\"com\.android\.application\"\) version \")([0-9.]+)(\")', r'\g<1>9.4.0\g<3>', text)
+          text, n = re.subn(r'(id\(\"com\.android\.application\"\) version \")([0-9.]+)(\")', r'\g<1>9.5.0\g<3>', text)
           if n != 1:
               raise SystemExit(f'Expected one Android Gradle Plugin version in settings.gradle.kts; found {n}')
           settings.write_text(text)

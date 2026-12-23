@@ -457,3 +457,13 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Expected trade-off: more renderer processes and potentially higher memory use. GeckoView crash/kill recovery already suspends affected tabs, but device testing must verify process spawn, browsing, memory pressure, renderer crashes, and recovery on the target Android device.
 - No claim of successful compilation, runtime activation, or device acceptance until the next full workflow and on-device tests pass.
 - DNS rebinding remains unresolved: webRequest DNS preflight does not pin the address used by Gecko's actual socket. Do not represent this change as a DNS rebinding fix.
+
+
+## 2026-12-23 — Runtime dependency CVE remediation batch (pending CI verification)
+
+- Trivy's releaseRuntimeClasspath report traced Guava 33.3.1-android to androidx.media3:media3-common:1.11.1, transitively included by the pinned GeckoView runtime. Guava classes were also confirmed present in the test APK DEX.
+- Added a strict app dependency constraint for com.google.guava:guava:33.7.2-android, the patched Android variant for CVE-2026-102554. This changes only the vulnerable transitive Guava version; GeckoView and Media3 remain pinned.
+- Enabled Gradle dependency locking in the generated app build. The security workflow now resolves and commits android/app/gradle.lockfile on the hardening branch so subsequent builds use the recorded versions.
+- Updated the Android Gradle Plugin scaffold pin from 9.4.0 to stable 9.5.0 in both build and security workflows. Official AGP 9.5 notes support API 37 and require Gradle 9.6 minimum; this project uses API 37.2 and Gradle 9.9.4. The full build is the compatibility gate; revert the plugin-only change if generated Flutter/Android source fails to compile.
+- Earlier Trivy findings for BouncyCastle, Commons Lang and HttpClient were in androidLintTool, not the APK runtime. The AGP upgrade is intended to refresh lint tooling; re-check the regenerated lockfile and scanner output rather than suppressing these findings.
+- No browser UI, browsing behavior, or GeckoView version was changed. No CVE is marked resolved until the new APK and scan confirm the resolved versions and clean runtime CVE result.
