@@ -18927,3 +18927,18 @@ dependencyLocking {
     lockAllConfigurations()
 }
 GHOSTLEAF_DEPENDENCY_HARDENING
+
+cat >> android/app/build.gradle.kts <<'GHOSTLEAF_LINT_TOOLCHAIN_HARDENING'
+// Keep Android lint's build-only dependency graph patched as well as the shipped app runtime.
+configurations.matching { it.name == "androidLintTool" }.configureEach {
+    resolutionStrategy.eachDependency {
+        when (requested.group + ":" + requested.name) {
+            "com.google.guava:guava" -> useVersion("33.7.2-android")
+            "org.bouncycastle:bcprov-jdk18on" -> useVersion("1.85")
+            "org.bouncycastle:bcpkix-jdk18on" -> useVersion("1.85")
+            "org.apache.commons:commons-lang3" -> useVersion("3.18.0")
+            "org.apache.httpcomponents:httpclient" -> useVersion("4.5.13")
+        }
+    }
+}
+GHOSTLEAF_LINT_TOOLCHAIN_HARDENING

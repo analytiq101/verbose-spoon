@@ -445,6 +445,18 @@ jobs:
           cd ..
           test -s android/app/gradle.lockfile
           grep -F 'com.google.guava:guava:33.7.2-android' android/app/gradle.lockfile
+          for expected in \
+            'com.google.guava:guava:33.7.2-android=androidLintTool' \
+            'org.bouncycastle:bcprov-jdk18on:1.85=androidLintTool' \
+            'org.bouncycastle:bcpkix-jdk18on:1.85=androidLintTool' \
+            'org.apache.commons:commons-lang3:3.18.0=androidLintTool' \
+            'org.apache.httpcomponents:httpclient:4.5.13=androidLintTool'; do
+            grep -F "$expected" android/app/gradle.lockfile || { echo "::error::Unpatched Android lint tool dependency: $expected"; exit 1; }
+          done
+          if grep -E '^com.google.guava:guava:33.4.0-jre=|^org.bouncycastle:(bcprov|bcpkix)-jdk18on:1.80.2=|^org.apache.commons:commons-lang3:3.16.0=|^org.apache.httpcomponents:httpclient:4.5.6=' android/app/gradle.lockfile; then
+            echo '::error::Known vulnerable Android lint tool dependency remains locked.'
+            exit 1
+          fi
 
       - name: Commit updated Android dependency lockfile
         if: github.event_name == 'push' && github.ref == 'refs/heads/ghostleaf/security-hardening-audit'

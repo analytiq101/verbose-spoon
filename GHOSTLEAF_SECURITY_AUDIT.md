@@ -467,3 +467,15 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Updated the Android Gradle Plugin scaffold pin from 9.4.0 to stable 9.5.0 in both build and security workflows. Official AGP 9.5 notes support API 37 and require Gradle 9.6 minimum; this project uses API 37.2 and Gradle 9.9.4. The full build is the compatibility gate; revert the plugin-only change if generated Flutter/Android source fails to compile.
 - Earlier Trivy findings for BouncyCastle, Commons Lang and HttpClient were in androidLintTool, not the APK runtime. The AGP upgrade is intended to refresh lint tooling; re-check the regenerated lockfile and scanner output rather than suppressing these findings.
 - No browser UI, browsing behavior, or GeckoView version was changed. No CVE is marked resolved until the new APK and scan confirm the resolved versions and clean runtime CVE result.
+
+
+## 2026-12-23 — Build-tool dependency scan findings and remediation
+
+- Security workflow #9 completed successfully, but a successful workflow exit does not mean the scanners found zero issues.
+- Semgrep: 315 rules across 96 files, zero findings.
+- Trivy: seven dependency findings in the Gradle lockfile. Review of the lockfile shows all seven map only to the `androidLintTool` configuration, not `releaseRuntimeClasspath` or the shipped APK: Guava 33.4.0-jre (HIGH), BouncyCastle bcprov 1.80.2 (CRITICAL and two HIGH), BouncyCastle bcpkix 1.80.2 (MEDIUM), Commons Lang 3.16.0 (MEDIUM), and Apache HttpClient 4.5.6 (MEDIUM). The app runtime Guava entry is already pinned to 33.7.2-android.
+- Remediation batch: constrain only the build-time `androidLintTool` configuration to Guava 33.7.2-android, BouncyCastle 1.85, Commons Lang 3.18.0 and HttpClient 4.5.13. Do not change GeckoView or app runtime dependencies for these build-only findings.
+- Added a security-workflow lockfile assertion so the scan fails if the patched versions are not actually resolved and locked. Trivy remains enabled; findings are not suppressed.
+- MobSF analysed the DEBUG-SIGNED test APK. Its high findings include the expected debug certificate and a debug BuildConfig class inside GeckoView; this is not a production release assessment. It also reports minSdk 26 and the non-exported PiP activity's custom task affinity as warnings for review. The manifest's PiP activity is explicitly non-exported; do not remove its task affinity without checking PiP task behaviour on-device.
+- Semgrep reported zero findings; MobSF source heuristics include log/SQL pattern warnings that require source-level triage rather than treating every match as a confirmed vulnerability.
+- Still open: GeckoView's actual socket/DNS rebinding guarantee, real-device identity/download race stress, crash/process-death recovery, Gecko storage deletion completion (GeckoView exposes no completion callback), device regression acceptance, and production signing.

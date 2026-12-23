@@ -428,3 +428,15 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Fix: native download offers and starts are gated while panic cleanup snapshots and cancels jobs. The gate is reopened only after successful identity cleanup; failure and Activity teardown remain fail-closed.
 - Regression contract: verifies the gate is closed, offer/start admission is rejected, and successful panic reopens it.
 - Device stress testing with slow streams and concurrent offers remains required. Workflow: pending.
+
+
+## 2026-12-23 — Build #237 and Security Scan #9 verified; lint-tool CVE remediation queued
+
+- Repository: `analytiq101/verbose-spoon`; branch: `ghostleaf/security-hardening-audit`.
+- Build #237 / run [51339653407](https://github.com/analytiq101/verbose-spoon/actions/runs/51339653407) passed source generation, native/LeafShield contracts, GeckoView pin, generated request-filter runtime, Flutter analysis, UI contracts, Dart tests, Kotlin security-policy tests, split-ABI APK build and signing/artifact upload.
+- Security Scan #9 / run [51339653400](https://github.com/analytiq101/verbose-spoon/actions/runs/51339653400) passed all workflow steps. Semgrep ran 315 rules on 96 files with zero findings. Trivy and MobSF still reported findings; green workflow status is not a clean-scan claim.
+- Trivy's seven CVE records were traced in the committed lockfile exclusively to `androidLintTool`; the app runtime Guava dependency is already 33.7.2-android. A grouped source remediation now constrains the lint-only Guava, BouncyCastle, Commons Lang and Apache HttpClient versions and adds a lockfile assertion. Scanner findings are not suppressed.
+- MobSF's high APK findings include DEBUG signing (expected for this test artifact) and GeckoView's debug BuildConfig class. Production signing remains unconfigured. It also reports minSdk 26 and a custom affinity on the explicitly non-exported PiP activity for review.
+- Current verified branch head before this remediation: `c9a446f2de9b2f0a751cd38b3e839c63171b2da0`. Build/scan #237/#9 used source commit `6e3f2c32fbb6d41de3da71a4fe46f40b3cb1321f`; the dependency-lock bot then advanced the branch head.
+- Remaining material verification: actual Gecko socket DNS rebinding, device-level download/identity concurrency, crash/process-death recovery, GeckoView storage-clear completion limits, fullscreen transition on device, and production signing.
+- Next: one consolidated build and security scan for the lint-tool dependency remediation, then update the device acceptance record. No new product features are in scope.

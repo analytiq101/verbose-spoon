@@ -802,3 +802,13 @@ Build #192 stopped because the static check expected candidate API and request-p
 - ARM64 SHA-256: eb6cd316c55aa4e3c11dbea6459cd577e96a7c083c5d68f9be86c2e37d698f8f.
 - CI now verifies the grouped identity-lock, password-vault, clear-data serialization, buffer cleanup, lifecycle-generation and awaited-exit changes. Physical-device tests have not yet been completed.
 - Latest device-confirmed APK remains Build #206. Next checkpoint is install/test Build #216 on Android 13 and record the results in the device checklist.
+
+
+## 2026-12-23 — Trivy/MobSF report triage and build-tool dependency hardening
+
+- Latest verified runs inspected: Build #237 / 51339653407 and Security Scan #9 / 51339653400. Both workflows completed successfully; Build #237 produced the test APK and Scan #9 uploaded Semgrep, MobSF and Trivy reports.
+- Report review: Semgrep 315 rules / 96 files / 0 findings. Trivy produced seven CVE entries; all affected versions in the Gradle lockfile belonged to `androidLintTool`, not the APK runtime. Runtime Guava is 33.7.2-android. MobSF's high findings were debug signing (expected test certificate) and GeckoView's debug BuildConfig class; minSdk 26 and the non-exported PiP activity task affinity remain review notes.
+- Changed the generated Gradle configuration to constrain only `androidLintTool` to patched Guava 33.7.2-android, BouncyCastle 1.85, Commons Lang 3.18.0 and Apache HttpClient 4.5.13. Added lockfile assertions to the security workflow; no scanner rules or severities are suppressed.
+- No browser feature or browsing behaviour changed. The GeckoView version remains pinned at 162.0.20261214154921.
+- Verification pending: one consolidated build/security run must prove Gradle resolves and locks the patched lint-tool dependencies. Do not claim CVEs resolved before the lockfile and Trivy report confirm it.
+- Outstanding device/runtime work: DNS rebinding at Gecko's actual socket, download/identity race stress, crash/process-death recovery, GeckoView storage deletion completion, fullscreen transition acceptance, and production signing.
