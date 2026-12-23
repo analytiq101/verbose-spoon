@@ -225,6 +225,14 @@ check("network trust is limited to system certificates",
       '<certificates src="user"' not in source)
 check("GeckoView disables remote debugging and about:config",
       ".remoteDebuggingEnabled(false)" in source and ".aboutConfigEnabled(false)" in source)
+check("GeckoView explicitly requires Fission, per-site isolation and isolated content service",
+      "b.fissionEnabled(true)" in source and
+      "b.isolatedProcessEnabled(true)" in source and
+      "GeckoRuntimeSettings.STRATEGY_ISOLATE_EVERYTHING" in source and
+      "settings.getFissionEnabled() == true" in source and
+      "settings.getIsolatedProcessEnabled()" in source and
+      "GeckoRuntime.create(app, settings)" in source and
+      "GeckoRuntime.create(app, b.build())" not in source)
 check("GeckoView enforces HTTPS-only by default and strict TLS baseline",
       ".allowInsecureConnections(" in source and
       "GeckoRuntimeSettings.HTTPS_ONLY_PRIVATE" in source and
