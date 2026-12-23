@@ -2588,6 +2588,7 @@ class MainActivity : FlutterFragmentActivity() {
     private val worker = Executors.newSingleThreadExecutor()
     private lateinit var vault: VaultManager
     private var core: Core? = null
+    private var fullscreenRequestedOrientation: Int? = null
     private var pendingExportId: String? = null
     private var pendingExportResult: MethodChannel.Result? = null
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -2649,14 +2650,26 @@ class MainActivity : FlutterFragmentActivity() {
         startActivityForResult(intent, REQ_WEB_FILE)
     }
     fun setBrowserFullscreen(enabled: Boolean) {
+        if (enabled) {
+            if (fullscreenRequestedOrientation == null) {
+                fullscreenRequestedOrientation = requestedOrientation
+                requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        } else {
+            val previous = fullscreenRequestedOrientation
+            fullscreenRequestedOrientation = null
+            if (previous != null) requestedOrientation = previous
+        }
         if (android.os.Build.VERSION.SDK_INT >= 30) {
             val bars = android.view.WindowInsets.Type.statusBars() or android.view.WindowInsets.Type.navigationBars()
-            val controller = window.insetsController ?: return
-            if (enabled) {
-                controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                controller.hide(bars)
-            } else {
-                controller.show(bars)
+            val controller = window.insetsController
+            if (controller != null) {
+                if (enabled) {
+                    controller.systemBarsBehavior = android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                    controller.hide(bars)
+                } else {
+                    controller.show(bars)
+                }
             }
         } else {
             @Suppress("DEPRECATION")
@@ -7180,7 +7193,9 @@ class IdentityController extends ChangeNotifier {
       case 'fullScreen':
         if ((e['identityId'] ?? '').toString() != activeId ||
             (e['tabId'] ?? '').toString() != selectedTabId) return;
-        fullScreen = e['active'] == true;
+        final active = e['active'] == true;
+        if (fullScreen == active) return;
+        fullScreen = active;
         notifyListeners();
         break;
       case 'blocked':

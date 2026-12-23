@@ -84,3 +84,10 @@ For any failure, record the page/site, identity type, exact steps, expected resu
 - Build #206 installed and opened on Motorola Edge 20 Fusion / Android 13.
 - User-confirmed: pull-to-refresh and webpage-content long-press context menu both work.
 - These results do not imply that the remaining unchecked cases passed.
+
+
+## 2026-12-23 fullscreen follow-up
+- [x] YouTube “All” / “Any time” filter menus open and options respond correctly (user-confirmed on Build #206).
+- [ ] Verify fullscreen video enters landscape and restores the previous orientation on exit.
+- [ ] Confirm fullscreen entry/exit no longer causes a noticeable screen-transition hitch.
+- User clarified that the brief lag is in the screen transition, not a video playback freeze.

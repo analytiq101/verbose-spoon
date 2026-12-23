@@ -731,3 +731,12 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Remaining acceptance: YouTube “All” / “Any time” filter menu selection, Home/Back/Exit, screenshot protection, identity separation and lifecycle, file/dialog/UPI/HTTP/Web Share/background audio, clear-data persistence/erasure, downloads/vault, and other checklist cases. Do not mark these passed until explicitly tested.
 - Security limitation: GL-SEC-020 remains partial; GeckoView storage deletion completion and durable retry/physical erasure are not proven. Production signing is not configured.
 - Next task: continue review of remaining security/runtime gaps and finish the grouped device-acceptance checklist. Avoid an Actions run unless a meaningful grouped source change is ready.
+
+
+## 2026-12-23 — Fullscreen orientation and transition-stutter remediation
+
+- User clarified that the brief lag is a screen/UI transition hitch; video playback itself does not freeze.
+- Source finding: GeckoView fullscreen previously hid Android system bars but never requested landscape orientation. The Flutter fullscreen event also notified the entire IdentityController even when duplicate callbacks repeated the current state.
+- Grouped source changes: request sensor-based landscape on fullscreen entry; restore the exact prior Activity orientation on exit; keep orientation logic independent of a nullable WindowInsetsController; ignore duplicate fullscreen-state events to avoid unnecessary application-wide rebuilds.
+- Added UI contract checks for orientation save/restore, nullable insets handling, duplicate-event suppression and stable keyed GeckoView surface.
+- No workflow/build or physical-device validation is claimed yet. The fullscreen transition still requires a new APK test on the Motorola Edge 20 Fusion. If a visible hitch remains, profile Flutter layout/platform-view resize and Android window-insets timing before further changes.

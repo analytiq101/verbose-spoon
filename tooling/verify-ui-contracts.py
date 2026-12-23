@@ -96,6 +96,19 @@ check("Flutter hides browser chrome in fullscreen and Back exits page fullscreen
       "if (!_c.fullScreen) _bottomBar(a, t)" in source and
       "GeckoApi.exitFullScreen(a.id, t.id)" in source and
       '"exitFullScreen" -> Reply.ui' in source)
+check("fullscreen requests sensor landscape and restores the prior Activity orientation",
+      "private var fullscreenRequestedOrientation: Int? = null" in source and
+      "ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE" in source and
+      "if (previous != null) requestedOrientation = previous" in source)
+check("fullscreen orientation changes are not skipped when the insets controller is unavailable",
+      "val controller = window.insetsController" in source and
+      "window.insetsController ?: return" not in source)
+check("duplicate fullscreen callbacks do not trigger redundant app-wide rebuilds",
+      "final active = e['active'] == true;" in source and
+      "if (fullScreen == active) return;" in source)
+check("fullscreen preserves the same keyed GeckoView platform surface",
+      "ValueKey<String>('$identityId/$tabId')" in source and
+      "PlatformViewsService.initExpensiveAndroidView(" in source)
 check("Gecko PiP clones video into a dedicated Android PiP Activity",
       "onEnterPictureInPicture(session: GeckoSession, placementToken: String)" in source and
       "pictureInPictureToken(placementToken)" in source and
