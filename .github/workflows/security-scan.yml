@@ -1,0 +1,287 @@
+name: GhostLeaf Android Security Scans
+
+on:
+  push:
+    branches:
+      - ghostleaf/security-hardening-audit
+  pull_request:
+    branches:
+      - main
+  schedule:
+    # GitHub runs scheduled workflows from the default branch.
+    - cron: "0 2 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  security-events: write
+
+concurrency:
+  group: ghostleaf-security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  source-and-dependency-scans:
+    name: Semgrep + MobSF Source + Trivy
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v5.0.0
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # verified in GhostLeaf Build 226
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # verified in GhostLeaf Build 226
+        with:
+          flutter-version: "3.50.0"
+          channel: stable
+          cache: true
+
+      - name: Install pinned Android SDK platform
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          test -x "$SDKMANAGER"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
+          test -d "$ANDROID_HOME/platforms/android-37.2"
+          test -d "$ANDROID_HOME/build-tools/37.0.0"
+
+      - name: Generate the same Android scaffold used by GhostLeaf builds
+        shell: bash
+        run: |
+          set -euo pipefail
+          tmp="$(mktemp -d)"
+          trap 'rm -rf "$tmp"' EXIT
+          (cd "$tmp" && flutter create --org com.ghostleaf --project-name ghostleaf --platforms=android --no-pub ghostleaf)
+          cp -R "$tmp/ghostleaf/android" android
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          settings = Path("android/settings.gradle.kts")
+          text = settings.read_text()
+          text, n = re.subn(r'(id\\("com\\.android\\.application"\\) version ")([0-9.]+)(")', r'\\g<1>9.4.0\\g<3>', text)
+          if n != 1:
+              raise SystemExit(f"Expected one Android Gradle Plugin version; found {n}")
+          settings.write_text(text)
+          wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
+          text = wrapper.read_text()
+          text, n = re.subn(r"gradle-[0-9.]+-(?:all|bin)\\.zip", "gradle-9.9.4-bin.zip", text)
+          if n != 1:
+              raise SystemExit(f"Expected one Gradle distribution URL; found {n}")
+          lines = [line for line in text.splitlines() if not line.startswith("distributionSha256Sum=")]
+          for index, line in enumerate(lines):
+              if line.startswith("distributionUrl="):
+                  lines.insert(index + 1, "distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b")
+                  break
+          else:
+              raise SystemExit("Gradle distribution URL missing")
+          wrapper.write_text("\\n".join(lines) + "\\n")
+          props = Path("android/gradle.properties")
+          value = props.read_text() if props.exists() else ""
+          for flag in ("android.builtInKotlin=false", "android.newDsl=false"):
+              key = flag.split("=")[0] + "="
+              if not any(line.strip().startswith(key) for line in value.splitlines()):
+                  value += ("\\n" if value and not value.endswith("\\n") else "") + flag + "\\n"
+          props.write_text(value)
+          PY
+          grep -Fx "distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b" android/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Generate GhostLeaf source
+        run: bash tooling/generate-source.sh
+
+      - name: Resolve Flutter packages
+        run: flutter pub get
+
+      - name: Enable Gradle dependency locking and generate lock state
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/build.gradle.kts")
+          s = p.read_text()
+          if "dependencyLocking {" not in s:
+              s += "\\n\\ndependencyLocking {\\n    lockAllConfigurations()\\n}\\n"
+              p.write_text(s)
+          PY
+          cd android
+          ./gradlew :app:dependencies --write-locks --no-daemon
+          cd ..
+          find android -name gradle.lockfile -type f -print
+
+      - name: Install Semgrep and mobsfscan
+        run: |
+          python3 -m pip install --break-system-packages --upgrade semgrep mobsfscan
+
+      - name: Semgrep OSS source scan
+        run: |
+          semgrep scan \
+            --config p/android \
+            --config p/kotlin \
+            --config p/java \
+            --config p/owasp-top-ten \
+            --sarif --output semgrep.sarif
+
+      - name: MobSF source scan
+        run: mobsfscan android --sarif --output mobsfscan.sarif
+
+      - name: Trivy dependency and secret scan
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 immutable release commit
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret
+          severity: CRITICAL,HIGH,MEDIUM
+          format: sarif
+          output: trivy-results.sarif
+          exit-code: "0"
+
+      - name: Upload Semgrep SARIF to GitHub Code Scanning
+        if: always() && hashFiles("semgrep.sarif") != "" && (github.event_name != "pull_request" || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@0d579ffd059c29b07949a3cce3983f0780820c98 # v4.32.6
+        with:
+          sarif_file: semgrep.sarif
+          category: ghostleaf-semgrep
+
+      - name: Upload MobSF source SARIF to GitHub Code Scanning
+        if: always() && hashFiles("mobsfscan.sarif") != "" && (github.event_name != "pull_request" || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@0d579ffd059c29b07949a3cce3983f0780820c98 # v4.32.6
+        with:
+          sarif_file: mobsfscan.sarif
+          category: ghostleaf-mobsf-source
+
+      - name: Upload Trivy SARIF to GitHub Code Scanning
+        if: always() && hashFiles("trivy-results.sarif") != "" && (github.event_name != "pull_request" || github.event.pull_request.head.repo.full_name == github.repository)
+        continue-on-error: true
+        uses: github/codeql-action/upload-sarif@0d579ffd059c29b07949a3cce3983f0780820c98 # v4.32.6
+        with:
+          sarif_file: trivy-results.sarif
+          category: ghostleaf-trivy
+
+      - name: Preserve source scan reports and generated lockfiles
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # verified in GhostLeaf Build 226
+        with:
+          name: GhostLeaf-Source-Security-Reports
+          path: |
+            semgrep.sarif
+            mobsfscan.sarif
+            trivy-results.sarif
+            pubspec.lock
+            android/app/gradle.lockfile
+          if-no-files-found: warn
+          retention-days: 30
+
+  mobsf-compiled-apk:
+    name: MobSF Compiled APK Audit
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    # The normal GhostLeaf build runs independently. Wait for its successful artifact
+    # for this exact commit; PRs from forks are excluded because they cannot read artifacts.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    steps:
+      - name: Wait for the GhostLeaf build for this exact commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TARGET_SHA: ${{ github.sha }}
+          CURRENT_RUN: ${{ github.run_id }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 40); do
+            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq ".workflow_runs[] | select(.id != $CURRENT_RUN and .conclusion == \\"success\\") | .id" | head -n 1 || true)"
+            if [ -n "$BUILD_RUN" ]; then
+              echo "BUILD_RUN=$BUILD_RUN" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 30
+          done
+          echo "::error::No successful GhostLeaf APK build found for commit $TARGET_SHA within 20 minutes."
+          exit 1
+
+      - name: Download the matching GhostLeaf APK artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          ARTIFACT_JSON="$(gh api "repos/$GH_REPO/actions/runs/$BUILD_RUN/artifacts")"
+          ARTIFACT_NAME="$(printf '%s' "$ARTIFACT_JSON" | jq -r '.artifacts[] | select(.expired == false) | select(.name | startswith("GhostLeaf-Test-")) | .name' | head -n 1)"
+          test -n "$ARTIFACT_NAME"
+          gh run download "$BUILD_RUN" --repo "$GH_REPO" --name "$ARTIFACT_NAME" --dir apk-artifact
+          APK_PATH="$(find apk-artifact -type f -name '*.apk' -print -quit)"
+          test -n "$APK_PATH"
+          echo "APK_PATH=$APK_PATH" >> "$GITHUB_ENV"
+          sha256sum "$APK_PATH" | tee apk-sha256.txt
+
+      - name: Start pinned MobSF container
+        env:
+          MOBSF_KEY: ghostleaf-ci-${{ github.run_id }}-${{ github.run_attempt }}
+        run: |
+          set -euo pipefail
+          docker pull opensecurity/mobile-security-framework-mobsf:v4.7.1
+          docker run --detach --rm --name ghostleaf-mobsf \
+            --publish 127.0.0.1:8000:8000 \
+            --env "MOBSF_API_KEY=$MOBSF_KEY" \
+            opensecurity/mobile-security-framework-mobsf:v4.7.1
+          echo "MOBSF_KEY=$MOBSF_KEY" >> "$GITHUB_ENV"
+
+      - name: Wait for MobSF API
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:8000/api_docs >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker logs ghostleaf-mobsf
+          exit 1
+
+      - name: Upload APK, run static analysis and export reports
+        env:
+          MOBSF_KEY: ${{ env.MOBSF_KEY }}
+        run: |
+          set -euo pipefail
+          UPLOAD="$(curl --fail --silent --show-error \
+            -F "file=@$APK_PATH" \
+            -H "Authorization: $MOBSF_KEY" \
+            http://127.0.0.1:8000/api/v1/upload)"
+          HASH="$(printf '%s' "$UPLOAD" | jq -er '.hash')"
+          curl --fail --silent --show-error --max-time 900 -X POST \
+            -H "Authorization: $MOBSF_KEY" \
+            -d "hash=$HASH" \
+            http://127.0.0.1:8000/api/v1/scan >/dev/null
+          curl --fail --silent --show-error -X POST \
+            -H "Authorization: $MOBSF_KEY" -d "hash=$HASH" \
+            http://127.0.0.1:8000/api/v1/report_json -o mobsf-report.json
+          curl --fail --silent --show-error -X POST \
+            -H "Authorization: $MOBSF_KEY" -d "hash=$HASH" \
+            http://127.0.0.1:8000/api/v1/download_pdf -o mobsf-report.pdf
+          jq -r '"### MobSF APK Audit\\n- App: " + (.app_name // "unknown") + "\\n- Package: " + (.package_name // "unknown") + "\\n- Average CVSS: " + ((.average_cvss // "not supplied")|tostring)' mobsf-report.json >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload MobSF APK reports and checksum
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # verified in GhostLeaf Build 226
+        with:
+          name: GhostLeaf-MobSF-APK-Audit
+          path: |
+            mobsf-report.json
+            mobsf-report.pdf
+            apk-sha256.txt
+          if-no-files-found: warn
+          retention-days: 30
