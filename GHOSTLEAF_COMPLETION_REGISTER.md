@@ -1,82 +1,298 @@
 # GhostLeaf Completion Register
 
-**Last updated:** 2026-12-23  
-**Repository:** analytiq101/verbose-spoon  
-**Branch:** ghostleaf/security-hardening-audit  
-**Parent source checkpoint for this grouped batch:** f040a76b8d731b4dad194cd264aa568c8e029e16  
-**Latest completed workflow:** Build #210 — run 51244345676 — success  
-**Latest device-confirmed APK:** Build #206 — artifact GhostLeaf-Test-206, ID 17622418608
+**Last reviewed:** 2026-12-23  
+**Repository:** `analytiq101/verbose-spoon`  
+**Protected baseline:** `ghostleaf/security-hardening-audit`  
+**Baseline commit:** `a1a420521bf479b80e62509a799f2999a081125e`  
+**Baseline workflow:** Build #162 — [run 50560720919](https://github.com/analytiq101/verbose-spoon/actions/runs/50560720919)  
+**Completion work branch:** `ghostleaf/completion-hardening-20261220`
 
-## Current status
+## Non-negotiable decisions
 
-- Browser launches and installs on the Motorola Edge 20 Fusion / Android 13 (user-confirmed on Build #206).
-- Pull-to-refresh works (user-confirmed).
-- Webpage-content long-press menu works (user-confirmed; this is not the tab long-press menu).
-- YouTube's own “All” and “Any time” filter menus open and selections respond (user-confirmed on Build #206).
-- Fullscreen orientation source fix is committed and Build #210 CI passed; physical orientation/transition-lag acceptance is still pending.
-- The grouped source batch is included in the current branch commit. CI verification is pending; this commit is intended to trigger one comprehensive workflow.
+- Do not reintroduce bundled uBlock Origin (uBO); the user-directed build removes it. Keep GhostLeaf-owned filtering separate and do not add third-party filter text or extensions without explicit approval.
+- Preserve the working GeckoView ChoicePrompt MENU/MULTIPLE path used by YouTube's “All” and “Any time” filters.
+- Preserve pull-to-refresh and its nested-scroll guard, webpage long-press actions, Exit/Home/Back lifecycle, and screenshot protection unless a reproducible test demonstrates a regression.
+- Do not merge, reset, or delete `main` or the GhostLeaf branch as routine cleanup. They have diverged and contain different project layouts.
+- Do not call the browser production-ready or fully secure based only on CI.
 
-## Verified checkpoints
+## Verified checkpoint
 
-### Build #206 — physical device and CI
-- Workflow run: 51237919189.
-- Artifact: GhostLeaf-Test-206, artifact ID 17622418608.
-- User confirmed install/launch, pull-to-refresh, webpage-content long-press and YouTube filter menus on Android 13.
-- CI passed build/sign-release jobs, UI contracts 87/87, Dart tests 84, request-filter runtime 34 cases, Gradle compilation, split-ABI APK creation and signing/checksum steps.
-- Optional engine-check was skipped. The artifact is DEBUG-signed and is not a production release.
+Build #162 (run `50560720919`) completed successfully on `ghostleaf/security-hardening-audit`, commit `a1a420521bf479b80e62509a799f2999a081125e`.
 
-### Build #210 — fullscreen source checkpoint
-- Workflow run: 51244345676.
-- Commit: f040a76b8d731b4dad194cd264aa568c8e029e16.
-- Build and sign-release jobs succeeded; optional engine-check was skipped.
-- Artifact: GhostLeaf-Test-210, artifact ID 17626600333.
-- This run predates the pending grouped remediation below. It does not verify the new password-vault, identity-lock, clear-data or awaited-exit changes.
-- Fullscreen orientation/transition behaviour has not yet been tested on the phone.
+The build job passed:
+- Android scaffold generation and Gradle dependency cache setup.
+- GhostLeaf source generation and Android configuration.
+- Pinned uBO packaging, GeckoView registration and dashboard integration.
+- Probe/Rules integration and master switch.
+- Generated tracker-rule and request-filter runtime tests.
+- Pull-to-refresh nested-scroll regression guard.
+- Flutter analysis, UI integration contracts and Dart tests.
+- Native Kotlin security-policy tests.
+- Split-ABI release APK compilation.
 
-## Grouped source batch included in the current commit
+The sign-release job completed and produced the Build #162 artifact. The workflow's signing script explicitly uses Flutter's DEBUG signature when `KEYSTORE_BASE64` is absent. Therefore the successful signing job alone does **not** prove a production signature. The artifact must be treated as a test build unless the release keystore and certificate pin were configured and verified.
 
-### Source and tests
-1. tooling/generate-source.sh
-   - Per-identity tab/history persistence locks and generation epochs.
-   - Clear-data gate prevents new navigation while cleanup is active.
-   - History and tab deletion is transactional; stale asynchronous writes are invalidated and serialized.
-   - Lock/PIN configuration uses one atomic SQL row update; in-memory settings roll back on persistence failure.
-   - PIN comparison, pepper/HMAC output and password-blob plaintext byte arrays are cleared in finally blocks.
-   - Password vault input is obscured by default with explicit reveal; malformed data is not treated as empty; save/delete commits memory only after persistence succeeds.
-   - App background/explicit Exit awaits tab persistence before returning success; an app-state generation guard prevents stale background completion from locking identities after resume.
-   - Clear-data UI says GeckoView cleanup was requested and does not claim verified disk erasure.
-   - Four Dart PasswordStore regression tests are generated.
-2. tooling/verify-ui-contracts.py
-   - Added source contracts for atomic lock state, buffer cleanup, password-vault integrity, clear-data serialization and awaited exit persistence.
-3. GHOSTLEAF_SECURITY_AUDIT.md
-   - Added GL-SEC-021 through GL-SEC-029 with remediation status and open review items.
-4. GHOSTLEAF_DEVELOPMENT_LOG.md
-   - Records this grouped batch, prior verified checkpoints and the next test gate.
-5. GHOSTLEAF_DEVICE_TEST_CHECKLIST.md
-   - Preserves Build #206 device confirmations and adds acceptance cases for the next grouped APK.
+Artifact: `GhostLeaf-Test-162`, ID `17339665134`, archive SHA-256 `0dda04f16fe4c7686008a4fc5e2f0d6091f4b5de4b41bda06ecee979e6d74478`.
 
-## Open findings and limitations
+## Completion status
 
-- GL-SEC-020: improved but still partial. GeckoView's clearDataForSessionContext() has no completion callback. The UI reports clear_requested; physical disk erasure and durable process-death retry are not proven.
-- GL-SEC-026: policy review required for a session download already in final vault-import state when its identity locks.
-- GL-SEC-027: pending Gecko wipe markers accumulate and are retried on each runtime start; safe retention policy remains open.
-- GL-SEC-028: Quick Panic and Activity teardown can wait for download cleanup on the UI thread.
-- GL-SEC-029: native identity/vault transaction, corruption, clear-data concurrency and process-death regression tests remain incomplete.
-- GL-SEC-030: lifecycle generation guard is in source; CI and device acceptance are pending.
-- DNS rebinding and Tor remote-DNS behaviour still need security review and device/network testing.
-- Screenshot protection, app-lock, Home/Back/Exit, file picker, JavaScript prompts, UPI, Web Share, background audio, downloads/vault recovery and identity lifecycle still require phone acceptance where unchecked in the checklist.
-- Production signing is not configured. Workflow artifacts use a debug signing fallback when no production keystore is supplied.
-- Dependency provenance and lockfile/reproducibility review remain open.
-- The user-requested independent LeafShield engine remains a separate project scope; GhostLeaf must keep its working browser integration and avoid third-party filter-list/extension dependencies.
+Status meanings:
+- **Implemented / CI passed:** source and automated checks are present; real-device behaviour may still be unverified.
+- **Device pending:** requires the target Android phone and cannot be truthfully closed by CI.
+- **Open:** implementation, evidence, or release configuration is still missing.
 
-## Workflow discipline
+| Area | Current status | Completion evidence still required |
+|---|---|---|
+| YouTube filter menus (MENU/MULTIPLE) | Implemented; protected from unrelated edits | Re-test “All” and “Any time” on the target phone |
+| Pull-to-refresh / nested scrolling | Implemented; CI regression guard passed | Phone test on normal and nested-scroll pages |
+| Webpage long-press menu | Implemented; static contracts exist | Test plain text, links, images and media on phone |
+| Exit / Home / Back | Implemented; static contracts exist | Phone lifecycle acceptance |
+| Screenshot protection | Implemented; ON by default and authenticated opt-out | Verify capture blocking and biometric/PIN gate on phone |
+| Home, navigation, bookmarks and tabs | Implemented; source contracts exist | Test real taps and persistence |
+| Identity separation / lock | Implemented with key-cache and teardown hardening | Concurrent-operation, process-death, unlock and data-isolation tests |
+| uBO packaging / dashboard | Implemented; CI passed | Verify installation, updates, private identity behaviour and dashboard on phone |
+| GhostLeaf request rules / Probe → Rules | Implemented; runtime and CI checks passed | False-positive, identity-isolation and live-tab refresh acceptance |
+| Vault integrity | Fail-closed and atomic-write remediation recorded | Corruption, tamper, interrupted-write and recovery tests |
+| Downloads | Size limits, stream cancellation, socket pinning and cleanup implemented | Slow-stream, cancellation race, identity lock and plaintext cleanup tests |
+| DNS/private-network guard | Partial mitigation; DNS checks and runtime tests exist | Gecko socket/resolver rebinding proof and Tor remote-DNS device tests |
+| JavaScript dialogs / file upload | Implemented; CI passed | File URI, cancel, multiple-file and page-prompt phone tests |
+| Fullscreen / PiP | Implemented; CI passed | Phone video, orientation, lifecycle, identity and screenshot tests |
+| HTTP opt-in | Implemented, default OFF; CI passed | Normal/private/Tor/Banking-only and local-IP phone tests |
+| Web Share API | Implemented; CI passed | Share success, cancellation and chooser failure tests |
+| Background audio | Foreground media service implemented; CI passed | Home/screen-off, controls, focus and identity teardown phone tests |
+| Automated UI behaviour | Static contracts plus three new BookmarksScreen widget tests (empty state, open-result navigation, delete-and-refresh) added; test execution pending | Expand coverage to Home/Search/Tabs/More and execute the new tests in CI |
+| Dependency reproducibility | GeckoView pinned to Build #171's resolved `162.0.20261214154921`; CI guard added; Pub lockfile captured but not committed; transitive verification open | Verify the exact pin in the next build, commit/enforce `pubspec.lock`, and add reviewed Gradle verification metadata for transitive artifacts |
+| Production signing | Not verified as production | User-controlled release keystore, protected secrets, certificate SHA-256 repository variable and verified signed APK |
+| Branch reconciliation | Open; deliberately isolated | Explicit reviewed migration plan; preserve GhostLeaf and LeafShield history |
 
-- Do not trigger individual diagnostic or one-fix workflows.
-- Commit the complete source, tests, verifier and records as one grouped commit.
-- Run one comprehensive workflow only after the grouped batch is ready.
-- Do not mark a finding fixed until the relevant automated tests pass; require phone verification for device-dependent behaviour.
-- Preserve the working YouTube filter, pull-to-refresh and webpage-content long-press behaviour.
+## Security work still open
 
-## Next task
+1. **GL-SEC-006 — DNS rebinding on normal Gecko browsing (high):** the WebExtension DNS guard checks resolved addresses but does not prove that Gecko's eventual socket uses the same checked address. Do not mark fixed until resolver/cache/rebinding behaviour and Tor remote DNS are tested on the target GeckoView build.
+2. **GL-SEC-003 / identity lifecycle:** key-cache hardening is implemented and CI-tested; concurrent lock/unlock, process death and persist-then-evict crash recovery still need runtime evidence.
+3. **GL-SEC-004 / vault:** fail-closed and atomic replacement protections are implemented; corruption, tamper and crash-injection tests remain.
+4. **GL-SEC-005 / GL-SEC-007 / GL-SEC-008 / GL-SEC-009 / GL-SEC-012:** download limits, cancellation, cleanup and direct-download socket pinning have implementation and automated contracts; real device race/cleanup/TLS tests remain.
+5. **uBO trust boundary:** verify extension installation, dashboard access, filter-list updates, private/temporary identity behaviour and extension listener ordering with GhostLeaf DNS policy.
+6. **GL-SEC-010 — supply chain:** Gradle 9.9.4 distribution checksum is pinned; setup-gradle v6.5.0 is pinned; GeckoView is now fixed at the exact Build #171 resolution `162.0.20261214154921` with a CI assertion. Still open: commit/enforce the captured Pub lockfile, add reviewed Gradle dependency verification metadata for transitive artifacts, and verify Android Gradle/Maven plugin provenance.
+7. **Release signing:** confirm production keystore use and certificate pinning. Never treat a DEBUG-signed test APK as a release.
 
-Build #211 is an intermediate run and predates the lifecycle-generation follow-up. Inspect the corrected follow-up workflow and its artifact, then use that APK for the new device-acceptance checklist. Keep unresolved items visible rather than calling GhostLeaf complete.
+## Current completion-branch change
+
+- Added three Flutter widget tests for the real BookmarksScreen using a mocked native MethodChannel: identity-scoped empty state, returning the selected bookmark URL, and deleting a bookmark then reloading the list.
+- The test source is emitted by the single-file generator so future builds retain the tests.
+- These tests have **not yet run**. GitHub did not report a workflow run for the API-created commit; do not treat the new tests as passing until the workflow is run manually or an Actions run is observed.
+
+## Execution order
+
+### Gate A — Preserve and document
+- Keep Build #162 as the immutable baseline.
+- Work on the completion branch created from that exact commit.
+- Record every code change, test result, failure and artifact in the development log.
+- Do not rewrite already-working YouTube, refresh, webpage long-press, Exit/Back or screenshot code without a reproducible failure.
+
+### Gate B — Close code-review and automated-test gaps
+- Inspect each open security item against current generated source and workflow.
+- Add targeted tests before changing security-sensitive behaviour.
+- Investigate DNS/socket binding support in the exact GeckoView release; do not add a preflight-only DNS lookup and call rebinding solved.
+- Add real widget tests for user-visible browser flows.
+- Make dependency resolution reproducible without guessing a GeckoView version.
+- Preserve uBO and test its runtime integration.
+
+### Gate C — Device acceptance
+- Run every item in `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md` on the target Android 13 device.
+- Record exact build, test date, steps, expected/actual result and pass/fail.
+- CI cannot complete this gate on the user's behalf.
+
+### Gate D — Production release
+- Configure a user-controlled release keystore and protect its credentials as GitHub environment secrets.
+- Set `RELEASE_CERT_SHA256` to the expected certificate digest.
+- Verify every ABI APK with apksigner and verify checksums.
+- Produce a tagged release only after device acceptance and security gates pass.
+
+### Gate E — Repository reconciliation
+- Review the 355-ahead / 9-behind divergence separately.
+- Keep LeafShield/main untouched until a safe, tested integration strategy is agreed.
+- Do not force-push, reset, or merge divergent histories blindly.
+
+## What cannot be completed remotely
+
+The assistant can inspect and edit repository source, add tests, run GitHub Actions when permissions allow, and prepare release configuration. It cannot physically operate the user's Android phone, verify real-world device behaviour, or create the user's private production keystore. Those gates require the user's device and credentials.
+
+## Definition of complete
+
+GhostLeaf is complete only when:
+- all required browser workflows pass on the target phone;
+- security findings are either fixed and evidenced or explicitly accepted with documented residual risk;
+- automated tests cover key browser actions and security boundaries;
+- dependency versions and provenance are reproducible;
+- the production APK is signed with the user's release key and its certificate pin is verified;
+- the completion register and development log match the final source commit and artifact.
+
+
+## 2026-12-20 — Latest hardening checkpoint (pending CI)
+
+- Branch: `ghostleaf/security-hardening-audit`
+- Base verified build: #171, run `50570466164`, commit `70923c4cbc39d01298eca37ef8f4741d88bcbc48`.
+- Change batch: pinned the three generated GeckoView dependency templates to the exact version resolved by Build #171 (`162.0.20261214154921`); added a workflow guard requiring exactly one matching dependency and rejecting `162.+`; updated the security audit and completion register.
+- uBlock Origin 1.77.4, YouTube ChoicePrompt, pull-to-refresh, webpage long-press, Exit/Back and screenshot-protection source were not intentionally changed.
+- CI for the pinning batch is pending. Do not mark this checkpoint green until its build and tests pass.
+
+
+## 2026-12-20 — LeafShield NSFW implementation started
+
+- Audit paused by user instruction; work switched to implementation.
+- Added a GhostLeaf-owned `adult_content` category with a curated initial seed of 28 domains. No third-party filter text, list download, mirror or external feed is included.
+- Category is identity-scoped, follows the existing default-enabled filter-category policy, and is exposed as `Adult websites` in the Security Centre.
+- Native top-level navigation and the built-in WebExtension request filter receive the adult-domain rules. Matching is exact-domain and subdomain-aware, not substring-based.
+- Added regression tests for adult-domain matching and navigation blocking; workflow registry validation updated for the fifth category.
+- Scope limitation: curated seed only; not a comprehensive or independently verified adult-domain catalogue. CI verification is pending.
+
+
+## 2026-12-20 — Build #186 verified; LeafShield source split
+
+- Build #186 completed successfully: generated request-filter runtime, Dart analysis, UI integration contracts, Dart tests, native Kotlin tests, split-ABI APK build and artifact uploads all passed.
+- APK artifact: `pre-sign-apks` (artifact ID `17370845207`); dependency audit artifact ID `17370560420`; debug-symbols artifact ID `17369968907`.
+- Extracted the 28-domain first-party NSFW seed into `leafshield/nsfw-domains.txt` as the single source of truth. `tooling/generate-source.sh` validates domain syntax, uniqueness and minimum size before injecting it into the GhostLeaf filter registry.
+- Added per-tab runtime tests for adult-site category enabled/disabled behavior and native unit tests proving download-offer URLs expose only scheme and host (no path, query or fragment).
+- Added CI source-contract checks for session-cap eviction, media/PiP teardown, identity lock cleanup and download URL redaction.
+- Device acceptance has not yet been performed; APK build success is not a substitute for on-device verification.
+
+
+## 2026-12-20 — Download cleanup hardening batch
+
+- Native Gecko download jobs now expose a completion latch. `dropAll()` cancels offers and active streams, waits up to five seconds for worker cleanup, and returns failure if any worker does not finish.
+- Quick Panic and Erase Everything now cancel Dart-managed downloads before invoking native identity destruction. Native destructive operations fail closed with `DOWNLOAD_CLEANUP_TIMEOUT` if active Gecko download cleanup does not complete.
+- App-exit cleanup records a timeout event rather than silently assuming all temporary files were removed.
+- Added CI source-contract checks for the cleanup barrier and the required UI call ordering. Build #187 is verifying this batch; device testing remains pending.
+
+
+## 2026-12-20 — Build #187/#188 verified; Probe hardening started
+
+- Build #187 passed: LeafShield source-of-truth extraction, NSFW category per-tab runtime tests, download URL redaction unit tests, Dart/native tests and split-ABI APK build. Signed test artifact: `GhostLeaf-Test-187`.
+- Build #188 passed: native download cleanup latch, five-second completion barrier, fail-closed Quick Panic/Erase Everything timeout handling, and cancellation-before-destruction ordering. Signed test artifact: `GhostLeaf-Test-188` (artifact ID `17370049250`).
+- Probe implementation batch now starts from already-collected findings: remove plaintext `ghostleaf_learning` SharedPreferences evidence; use per-origin request-type evidence; require an unlocked, existing, non-temporary identity; clear ephemeral evidence on lock and filter config on identity deletion; make auto-promotion reversible; suppress re-promotion after explicit allow/block and refresh the rules UI.
+- Added pure Kotlin confidence tests for mixed evidence, shared CDNs, suspicious tracker signals and distinct-origin beacon evidence. Build #189 will verify this batch; device testing remains pending.
+
+
+## 2026-12-20 — Probe CI contract correction
+
+- Build #189 stopped at the static source-contract step before Dart/native tests. The check looked for TabManager's Probe implementation in `Browser.kt`; it is generated in `Tabs.kt`. This was a CI path assertion error, not a compiler or runtime test failure.
+- Corrected the workflow to inspect `Tabs.kt` for per-origin evidence, identity/unlock gating and deletion cleanup. Build #190 will re-run the full verification.
+
+
+## 2026-12-20 — Probe request-pattern patch alignment
+
+- Build #190 passed the corrected native source-contract check, then stopped in `tooling/patch-probe-request-evidence.py`: its legacy persistence anchor expected flat `origins`/`types` fields, while the new Probe implementation stores per-origin evidence.
+- Updated the patch script to persist bounded `pathPatterns`, `queryKeys` and `requestCount` alongside the new `evidenceByOrigin` structure. Full URLs and query values remain excluded; only sanitized path patterns and query-key names are recorded.
+- Build #191 will verify the integrated request-pattern UI and Probe tests. #190 did not reach Dart/native tests or APK build.
+
+
+## 2026-12-20 — Probe candidate API and dismissal follow-up
+
+- Build #191 reached Dart analysis and stopped on a new `strict_raw_type` warning caused by an untyped `Map` conversion in `settings_store.dart`; corrected it to `List<Map<String, Object?>>`.
+- Updated `apply-probe-rules-integration.py` so the Probe candidate API reads the new in-memory `learningEvidence` map, derives origin/type summaries per origin, and returns no candidates for locked or temporary identities. It no longer references removed plaintext `learningPrefs`.
+- Updated manual custom-rule removal and upsert paths to add/remove `dismissedLearned`, preventing an explicitly removed Probe rule from being re-promoted and allowing intentional re-enable.
+- Build #192 will verify these changes and the bounded path-pattern/query-key evidence UI. #191 did not reach native tests or APK build.
+
+
+## 2026-12-20 — Probe verification ordering correction
+
+- Build #192 stopped at the early LeafShield/native contract step because it checked for `learningEvidence.entries`, `pathPatterns` and `queryKeys` before the later Probe integration scripts generate those fields.
+- Moved the candidate-API/request-pattern assertions to a dedicated step immediately after `patch-probe-request-evidence.py`. The early step continues to check the generator-owned identity gating, memory-only field and dismissal tests.
+- Build #193 will rerun the integrated Probe pipeline. #192 did not reach Dart/native tests or APK build.
+
+
+## 2026-12-20 — Build #194 checkpoint and grouped hardening batch prepared
+
+- Build #194 passed on `ghostleaf/security-hardening-audit`, commit `07059c01e6a4f875a7adba19b0d16622c57bb53c`, run [50678568088](https://github.com/analytiq101/verbose-spoon/actions/runs/50678568088).
+- Artifact: `GhostLeaf-Test-194`, ID `17387363202`. Treat as a test APK; a successful signing job does not prove use of the user's production keystore.
+- Grouped code-review findings: origin-redacted Fast downloads could fetch the wrong resource and were not identity-bound; the webpage image DownloadManager action bypassed the encrypted vault; identity lock/unlock could race asynchronous key eviction; pull-to-refresh did not explicitly cancel a multi-touch pinch gesture.
+- The grouped patch removes the unsafe download paths, serializes identity lock completion, and adds the multi-touch gesture guard. One final CI run is required before this batch is considered verified.
+
+
+## 2026-12-21 — Final grouped concurrency hardening batch prepared
+
+- Verified Builds #195 and #196: both build/test/sign-release workflows completed successfully, including Dart analysis/tests, UI contracts, native Kotlin tests, split-ABI APK compilation and artifact uploads. #196 was a documentation-only duplicate of #195's application source.
+- Both APKs are DEBUG-signed test artifacts because no production keystore was configured; neither is a production release. Optional engine-check was skipped.
+- Added confirmed findings GL-SEC-015 (unsynchronized lock configuration) and GL-SEC-016 (concurrent PIN lockout counter race) to the security audit.
+- Batch remediation serializes setLock() and verifyPin() on the IdentityManager monitor, rejects PIN verification during pending key eviction, and adds generated-source regression contracts.
+- Corrected the physical-device checklist to Build #194 / GhostLeaf-Test-194 and added PIN lockout acceptance.
+- No additional confirmed source defects were found in the reviewed DNS/SSRF, vault, download cleanup, WebExtension message and UI action paths. Device/runtime, process-death, DNS-rebinding, supply-chain and production-signing evidence remains outstanding.
+- No workflow was run for an individual fix. One final grouped workflow remains pending after this batch is committed.
+
+
+## 2026-12-21 — Grouped filtering-startup and HTTP bridge correction (pending final CI)
+
+- Latest preceding automated checkpoint: Build #197, run [50682016521](https://github.com/analytiq101/verbose-spoon/actions/runs/50682016521), commit `6a679f6905c15bd189d076d3d980d3a1bc92fe6c`; build and sign-release jobs passed. Artifact `GhostLeaf-Test-197`, ID `17388891848`, is a DEBUG-signed test artifact because no production keystore was configured; it is not a production release. The optional scheduled engine-check job was skipped.
+- New source finding GL-SEC-017: asynchronous built-in filter installation was not awaited by native boot. Boot could report ready before the GhostLeaf request-filter listener was active, and installation failure did not stop browsing.
+- Grouped remediation: native boot now waits for built-in extension installation, coalesces concurrent boot requests, propagates installation failure, and permits a later retry. The content-script manifest now matches both HTTP and HTTPS pages so optional HTTP mode receives the page bridge and gesture integration.
+- Added generated-source regression contracts for the startup barrier and dual-scheme content-script match.
+- No individual-fix workflow was started. One grouped final workflow is required after this batch is committed. Device checks for first-request filtering and optional HTTP page tools remain required.
+
+
+## 2026-12-21 — Build #198 verified; current status correction
+
+- Build #198 completed successfully: run [50705334819](https://github.com/analytiq101/verbose-spoon/actions/runs/50705334819), source commit `a604e5fcbf03403b5931a3c876661d65afa4c47f`.
+- Build job passed: generated source, LeafShield/native security contracts, exact GeckoView pin, Probe/Rules integrations, request-filter runtime tests, Flutter analysis, UI contracts, Dart tests, native Kotlin tests and split-ABI APK compilation.
+- Sign-release job completed and uploaded `GhostLeaf-Test-198` (artifact ID `17397907993`). The workflow explicitly uses Flutter DEBUG signatures when `KEYSTORE_BASE64` is absent; this artifact is a test APK, not a production release. `engine-check` was skipped as expected for a push event.
+- Dependency audit artifact: `GhostLeaf-Dependency-Audit-198` (ID `17397104884`). Pre-sign APK artifact: `pre-sign-apks` (ID `17398391109`). Debug symbols: ID `17398625590`.
+- This Build #198 result supersedes the earlier pending-CI wording for the GL-SEC-017 startup barrier and HTTP content-script match batch. Runtime/device acceptance remains open.
+- **uBlock Origin correction:** bundled uBO 1.77.4 was intentionally removed from the active build after the reported dashboard failure and crash. Any earlier table or execution-order wording in this register that says uBO is currently integrated or must be preserved is historical and superseded. The active build uses GhostLeaf-owned filtering; do not silently reintroduce uBO.
+- Current physical-device checklist target is Build #198 / `GhostLeaf-Test-198`; the prior #197/#194 references are superseded.
+- No further workflow was run for this documentation correction. Continue code review and accumulate any confirmed source fixes into one grouped batch before the next workflow.
+
+
+## 2026-12-21 — Additional source-review findings GL-SEC-018 / GL-SEC-019
+
+- GL-SEC-018 (medium): transient plaintext and derived-key arrays are not consistently zeroized in vault import/decrypt/index parsing, identity DB encryption/decryption and PIN/HMAC helper paths. Remediation and generated Kotlin tests are pending.
+- GL-SEC-019 (high): `IdentityDb.dec()` catches every decryption/authentication exception and returns `""`, masking corrupted or unauthenticated identity records as legitimate empty values. Remediation and tamper/AAD regression tests are pending.
+- These findings were identified after Build #198 and are not included in that build's verification. Do not start an individual-fix workflow. Continue the audit and include both fixes plus regression tests in the next complete grouped batch.
+
+
+## 2026-12-21 — Additional clear-data finding GL-SEC-020
+
+- GL-SEC-020 (high): Clear Identity Data discards Gecko storage-clear exceptions and launches history/tab database deletion without awaiting completion or propagating failure. The UI can report success without verified erasure.
+- Remediation and failure/race/process-restart tests are pending. This finding is not covered by Build #198.
+
+
+## 2026-12-23 — Grouped security remediation committed; final CI pending
+
+- Updated tooling/generate-source.sh in commit ddb0051202fe11d8a121f2452b3a6a3eb44bf62b with GL-SEC-018 transient-buffer cleanup, GL-SEC-019 fail-closed identity DB decryption, and the GL-SEC-020 awaited database cleanup / explicit Gecko clear-request result.
+- Updated .github/workflows/build.yml in commit 6e5f737f2a822bd081e6e405c5f5d1cef4144f8d to enforce the grouped source contracts in the existing comprehensive build.
+- GL-SEC-020 is only partially remediated: GeckoView has no completion callback for session-context storage deletion, so the result says clear_requested; actual erasure and durable process-death retry remain unverified.
+- One push-triggered comprehensive workflow is now expected to verify generated source, static contracts, Flutter analysis/tests, native tests and split-ABI APK compilation. No separate diagnostic workflow is intended.
+- Production signing is still unavailable until the user configures a production keystore. Physical-device acceptance remains necessary for browser gestures, YouTube filters, identity lifecycle, DNS/Tor and storage clearing.
+
+
+## 2026-12-23 — Build #206 physical-device confirmation
+
+- Device: Motorola Edge 20 Fusion, Android 13 (user-confirmed).
+- Build: #206, workflow run [51237919189](https://github.com/analytiq101/verbose-spoon/actions/runs/51237919189), commit `6c0ebff410e3c0e54e7ab6ec29f93c8cf232922c`.
+- Artifact: `GhostLeaf-Test-206` (artifact ID `17622418608`); DEBUG-signed test APK, not a production release.
+- Physical-device results reported by user: APK installed and launches; pull-to-refresh works; webpage-content long-press context menu works. These are device-confirmed results, not inferred from CI.
+- CI: build and sign-release jobs succeeded; optional `engine-check` job was skipped. UI contracts 87/87, Dart tests 84, request-filter runtime 34 cases, Gradle build, split-ABI APK generation and signing/checksum steps succeeded.
+- Remaining acceptance: YouTube “All” / “Any time” filter menu selection, Home/Back/Exit, screenshot protection, identity separation and lifecycle, file/dialog/UPI/HTTP/Web Share/background audio, clear-data persistence/erasure, downloads/vault, and other checklist cases. Do not mark these passed until explicitly tested.
+- Security limitation: GL-SEC-020 remains partial; GeckoView storage deletion completion and durable retry/physical erasure are not proven. Production signing is not configured.
+- Next task: continue review of remaining security/runtime gaps and finish the grouped device-acceptance checklist. Avoid an Actions run unless a meaningful grouped source change is ready.
+
+
+## 2026-12-23 — Fullscreen orientation and transition-stutter remediation
+
+- User clarified that the brief lag is a screen/UI transition hitch; video playback itself does not freeze.
+- Source finding: GeckoView fullscreen previously hid Android system bars but never requested landscape orientation. The Flutter fullscreen event also notified the entire IdentityController even when duplicate callbacks repeated the current state.
+- Grouped source changes: request sensor-based landscape on fullscreen entry; restore the exact prior Activity orientation on exit; keep orientation logic independent of a nullable WindowInsetsController; ignore duplicate fullscreen-state events to avoid unnecessary application-wide rebuilds.
+- Added UI contract checks for orientation save/restore, nullable insets handling, duplicate-event suppression and stable keyed GeckoView surface.
+- No workflow/build or physical-device validation is claimed yet. The fullscreen transition still requires a new APK test on the Motorola Edge 20 Fusion. If a visible hitch remains, profile Flutter layout/platform-view resize and Android window-insets timing before further changes.
+
+
+---
+
+## 2026-12-23 — Fullscreen checkpoint and grouped identity/vault/persistence batch
+
+- Repository: `analytiq101/verbose-spoon`; branch: `ghostleaf/security-hardening-audit`.
+- Build #210 passed: run [51244345676](https://github.com/analytiq101/verbose-spoon/actions/runs/51244345676), commit `f040a76b8d731b4dad194cd264aa568c8e029e16`. Artifact `GhostLeaf-Test-210`, ID `17626600333`; DEBUG-signed test APK, not a production release.
+- User-confirmed on the Motorola Edge 20 Fusion / Android 13: YouTube “All” and “Any time” filters work; pull-to-refresh works; webpage-content long-press works; app opens and browsing works. Fullscreen still lags entering/leaving and does not reliably change orientation. Build #210 contains the fullscreen source change, but device acceptance remains open.
+- Grouped source batch committed as `890d28e96bb9c47cb54579e55ed0d0e5366fedb7`: per-identity tab/history persistence serialization and generation epochs; clear-data gate and transactional history/tab deletion; atomic lock/PIN configuration; PIN/HMAC/password-buffer clearing; fail-closed password-vault handling; awaited exit persistence; and UI wording that does not claim verified GeckoView disk erasure.
+- Added GL-SEC-021 through GL-SEC-030 and four PasswordStore regression tests; expanded generated-source UI contracts and device checklist.
+- Build #211 (run [51247420643](https://github.com/analytiq101/verbose-spoon/actions/runs/51247420643)) failed in the early static contract step only. The assertion expected exact one-line strings `finally { derived.fill(0) }` and `finally { dk.fill(0); input.fill(0) }`, while the generated Kotlin correctly uses multi-line `finally` blocks and also clears the peppered PIN, digest, derived HMAC key and input buffers. No Dart analysis, native compilation/tests, APK build or signing ran in #211. This is a brittle CI assertion mismatch, not evidence that the application code failed to compile.
+- Corrective action: make the source contract check formatting-independent while still requiring the `sealPin` cleanup and `hmacHex` cleanup operations. Preserve all prior completion-register history; do not replace the register with a short summary.
+- Next gate: one grouped workflow after the correction commit. If CI passes, install/test its APK on the phone, especially fullscreen orientation/transition lag, lock/unlock, password vault, clear-data concurrency and Exit persistence. Keep DNS rebinding, GeckoView wipe completion, process-death and production signing explicitly open until evidenced.

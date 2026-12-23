@@ -163,8 +163,12 @@ jobs:
               raise SystemExit('GL-SEC-019 regression: authenticated DB decryption failures must not become empty strings')
           if 'finally { plain.fill(0) }' not in source or 'finally { cur.fill(0); nxt.fill(0) }' not in source:
               raise SystemExit('GL-SEC-018 regression: plaintext buffers must be cleared on success and failure')
-          if 'finally { derived.fill(0) }' not in source or 'finally { dk.fill(0); input.fill(0) }' not in source:
-              raise SystemExit('GL-SEC-018 regression: derived PIN/HMAC material must be cleared')
+          if ('private fun sealPin(' not in source or 'derived.fill(0)' not in source
+                  or 'peppered?.fill(0)' not in source):
+              raise SystemExit('GL-SEC-018 regression: derived PIN and peppered PIN material must be cleared')
+          if ('fun hmacHex(' not in source or 'digest?.fill(0)' not in source
+                  or 'dk.fill(0)' not in source or 'input.fill(0)' not in source):
+              raise SystemExit('GL-SEC-018 regression: derived HMAC key, digest and input buffers must be cleared')
           if 'Reply.io(result)' not in source or 'gecko_storage_clear_submitted' not in source:
               raise SystemExit('GL-SEC-020 regression: clear-data database work must be awaited and Gecko status must not claim verified erasure')
           if 'Io.run { if (!i.temporary) { db.clearHistory(i); db.replaceTabs(i, emptyList()) } }' in source:
