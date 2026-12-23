@@ -35,7 +35,7 @@ cat > android/app/src/main/AndroidManifest.xml <<'GHOSTLEAF_EOF'
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTask"
+            android:launchMode="singleTop"
             android:taskAffinity=""
             android:excludeFromRecents="false"
             android:theme="@style/LaunchTheme"
@@ -11564,7 +11564,7 @@ android {
         version = release(37) { minorApiLevel = 2 }
     }
     defaultConfig {
-        minSdk = 26
+        minSdk = 29
     }
     androidResources {
         // Keep underscore-prefixed asset directories available to app-owned resources.
