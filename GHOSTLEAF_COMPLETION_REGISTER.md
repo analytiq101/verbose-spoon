@@ -379,3 +379,11 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Found a more important generator defect: several Dart outputs are written more than once by `tooling/generate-source.sh`; the final heredoc overwrites earlier versions. The prior permission manager and recent-sites identity fix existed only in earlier heredocs and were absent from the actual generated final UI. The verifier also inspected the first declaration rather than the final one.
 - Consolidated correction: final generated permission manager now has identity-scoped Allow/Block/Reset actions and Android-permission disclosure; final BrowserScreen now refreshes Home history on identity switch; phishing warning uses host-only event data and consumes the exact native pending HTTPS URL through the correct two-argument API; verifier checks the final generated declarations.
 - This is one source batch. Do not install Build #217 or #219 as the final four-area APK. Await the consolidated workflow result before offering a device-test artifact.
+
+
+## 2026-12-23 — Build #220 result and final warning-flow correction
+
+- Build #220 / run 51264878014 used commit 8be564fc5bb9b10f9245c473c2a607b9e3d44b91. Source generation, native security contracts, GeckoView dependency pin, generated request-filter runtime and dependency audit passed.
+- Flutter analysis found one remaining undefined `destination` reference in the Domain Lock “Open once” branch of the final generated BrowserScreen. The analysis step failed; UI contracts, Dart tests, native Kotlin tests and APK packaging were skipped. No APK was produced.
+- Corrected the warning handler so both phishing and Domain Lock consume the exact native pending HTTPS URL through the same two-argument approval API. No full URL is placed in the event or reconstructed in Flutter. The verifier now scopes this assertion to the final warning method.
+- One corrected consolidated workflow is required; no diagnostic or one-feature workflow is intended.

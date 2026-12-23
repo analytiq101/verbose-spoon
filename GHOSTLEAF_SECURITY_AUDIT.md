@@ -417,3 +417,10 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - The final generated BrowserScreen also contained a Dart compile error in the phishing approval call (three arguments supplied to a two-argument bridge) and still attempted to read a full URL from a hostname-only warning event.
 - Remediation in the consolidated batch: carry the full identity-scoped Allow/Block/Reset permission screen into the final identity-screens heredoc; apply recent-site identity refresh to the final BrowserScreen heredoc; route phishing approval using the native pending URL without reading or exposing a full URL in the event; correct the bridge call; make the verifier inspect the final generated UI blocks.
 - Verification gate: final generated-source contracts, Flutter analysis, Dart tests, native Kotlin tests and split-ABI APK build must all pass. Device acceptance remains separate.
+
+
+## GL-SEC-031 follow-up — Domain Lock approval also consumes native pending URL
+
+- Build #220 reached Flutter analysis but stopped at `lib/ui/browser_screen.dart:205` because the Domain Lock branch still referenced the removed `destination` variable. The phishing branch already used the native pending-navigation bridge.
+- Corrected both warning types to call the same native `approveNavigationOnce(identityId, tabId)` operation. The native tab owns the exact blocked HTTPS URL, validates its age/scheme/length, consumes it once, and applies the one-time bypass. The warning event and Flutter UI continue to receive only hostnames and reason text.
+- Strengthened the UI contract to inspect the final warning method and reject any fallback navigation reconstructed from a URL-bearing event. No APK was produced by #220.

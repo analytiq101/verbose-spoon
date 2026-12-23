@@ -13,6 +13,9 @@ screens_dart = Path("lib/ui/screens.dart").read_text(encoding="utf-8")
 browser_marker = "cat > lib/ui/browser_screen.dart <<'GHOSTLEAF_EOF'"
 browser_start = source.rindex(browser_marker)
 browser_source = source[browser_start:]
+warning_start = browser_source.index("Future<void> _showRedirectWarning")
+warning_end = browser_source.index("Future<void> _submit(", warning_start)
+warning_source = browser_source[warning_start:warning_end]
 checks = []
 
 def check(name, condition):
@@ -67,7 +70,8 @@ check("phishing and Domain Lock warning routes without exposing full URLs",
       "There is no blocked destination waiting for approval" in source and
       "The blocked destination expired" in source)
 check("warning approval consumes only the exact pending HTTPS destination once",
-      "GeckoApi.approveNavigationOnce(identityId, tabId)" in browser_source and
+      "await GeckoApi.approveNavigationOnce(identityId, tabId);" in warning_source and
+      "GeckoApi.navigate(identityId, tabId, destination)" not in warning_source and
       "warning['url']" not in browser_source and
       "approvedOnceUrl = u" in source and "t.pendingApprovalUrl = null" in source)
 check("blocked-navigation event exposes hostnames only",

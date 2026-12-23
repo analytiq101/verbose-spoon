@@ -15308,11 +15308,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     );
     if (choice == true && mounted && _c.activeId == identityId && _c.selectedTabId == tabId) {
       try {
-        if (phishing) {
-          await GeckoApi.approveNavigationOnce(identityId, tabId);
-        } else {
-          await GeckoApi.navigate(identityId, tabId, destination);
-        }
+        // Both phishing and Domain Lock retain the exact blocked HTTPS URL natively.
+        // Consume that pending URL once; never reconstruct it from the hostname-only event.
+        await GeckoApi.approveNavigationOnce(identityId, tabId);
         await _c.loadTabs();
       } on NativeFailure catch (e) {
         _toast(e.toString());
