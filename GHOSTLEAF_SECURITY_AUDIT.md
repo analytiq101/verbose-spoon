@@ -424,3 +424,11 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Build #220 reached Flutter analysis but stopped at `lib/ui/browser_screen.dart:205` because the Domain Lock branch still referenced the removed `destination` variable. The phishing branch already used the native pending-navigation bridge.
 - Corrected both warning types to call the same native `approveNavigationOnce(identityId, tabId)` operation. The native tab owns the exact blocked HTTPS URL, validates its age/scheme/length, consumes it once, and applies the one-time bypass. The warning event and Flutter UI continue to receive only hostnames and reason text.
 - Strengthened the UI contract to inspect the final warning method and reject any fallback navigation reconstructed from a URL-bearing event. No APK was produced by #220.
+
+
+## 2026-12-23 — UI-thread download-cleanup remediation
+
+- Finding: panic cleanup and Activity teardown could call the native download manager's bounded five-second latch wait from the main thread.
+- Change: panic now performs download cancellation/wait on the existing background executor, then returns to the main thread for identity deletion/locking and Gecko session operations. Activity teardown also schedules the download wait on the background executor after temporary identities are closed.
+- Failure behaviour: panic still refuses to complete identity destruction if download cleanup does not finish; it returns the existing cleanup-timeout error. App-exit cleanup still records a timeout if cancellation does not complete.
+- Validation: the generated-source contract verifier now checks both thread boundaries. Android compilation, unit tests and runtime device checks remain pending for this commit.

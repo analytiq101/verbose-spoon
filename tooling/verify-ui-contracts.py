@@ -571,6 +571,16 @@ check("delayed background persistence cannot lock identities after a newer resum
       "val generation = ++appStateGeneration" in source and
       "generation != appStateGeneration" in source)
 
+check("panic download cancellation waits on the background executor, then performs identity and Gecko cleanup on the main thread",
+      '"panic" -> panicAsync(' in source and
+      'private fun panicAsync(' in source and
+      'Io.run {' in source[source.index('private fun panicAsync('):source.index('private fun security(')] and
+      'Io.ui {' in source[source.index('private fun panicAsync('):source.index('private fun security(')] and
+      'downloads.dropAll()' in source[source.index('private fun panicAsync('):source.index('private fun security(')] and
+      'private fun panic(mode:' not in source)
+check("Activity teardown never waits synchronously for download cleanup on the UI thread",
+      'if (finishing) {\n            ids.destroyTemporary(null, "app exit")\n            // Signal/cancel downloads without blocking Activity teardown on the main thread.\n            Io.run {\n                if (!downloads.dropAll()) db.logEvent("download_cleanup_timeout", null, "app exit")\n            }' in source)
+
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
     print(("PASS" if passed else "FAIL") + ": " + name)

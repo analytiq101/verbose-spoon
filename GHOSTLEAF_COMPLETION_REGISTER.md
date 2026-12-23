@@ -395,3 +395,15 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Source finding: native GeckoView fullscreen handling already hides Android system bars and Flutter already hides its browser chrome when the fullscreen event reaches the controller. The Dart event handler discarded the event unless its tab ID exactly matched Flutter's current selected-tab ID; this can lose a valid entry event during selected-tab state ordering. The More sheet was not observing fullscreen state and had no dismissal path while open.
 - Remediation: accept fullscreen entry only for an existing tab in the active identity, synchronize the selected tab to that event, and ignore stale exit events from a different tab. The More sheet now observes the controller and dismisses itself on fullscreen entry; opening More is also blocked while fullscreen is active. Existing fullscreen controls and UI design remain unchanged.
 - Verification: added generated-source regression contracts for event ordering and automatic More-sheet dismissal. Awaiting grouped CI. Device verification must confirm the address/bottom bars disappear, the More sheet closes, video controls remain usable, and exiting fullscreen restores normal browser chrome/orientation without lag.
+
+
+## 2026-12-23 — Final security/stability verification batch
+
+- Repository: `analytiq101/verbose-spoon`
+- Branch: `ghostleaf/security-hardening-audit`
+- Base checkpoint: `6ad173cd42323e1a8f5462d40fc86ef8cf5ad073` (Build #222 passed)
+- Files changed: `tooling/generate-source.sh`, `tooling/verify-ui-contracts.py`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`
+- Fix: move bounded native download-cleanup waits out of the Android main thread during panic and Activity teardown. Identity/Gecko operations remain on the main thread.
+- Verification: added static generated-source contracts for the thread boundary; awaiting consolidated CI results.
+- Remaining unverified items: physical Gecko storage erasure completion, DNS rebinding behaviour, identity/download finishing races, production signing, and device lifecycle/failure-injection tests.
+- Next task: inspect consolidated CI results, then perform device checks before marking the release ready.

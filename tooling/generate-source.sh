@@ -1136,7 +1136,7 @@ class Core(private val act: FragmentActivity) {
             "setPermission" -> Reply.io(r) { db.setPermission(ids.open(id), c.s("origin"), c.s("perm"), if (c.b("allow", false)) 1 else 0); null }
             "removePermission" -> Reply.io(r) { db.removePermission(ids.open(id), c.s("key"), c.s("perm")); null }
             "clearData" -> clearIdentityData(id, c.argument<String>("confirm"), r)
-            "panic" -> Reply.ui(r) { panic(c.s("mode"), id, c.argument<String>("confirm")) }
+            "panic" -> panicAsync(c.s("mode"), id, c.argument<String>("confirm"), r)
             else -> r.notImplemented()
         }
     }
@@ -1176,24 +1176,40 @@ class Core(private val act: FragmentActivity) {
      * quick: ends every temporary identity and locks every permanent one. Permanent identities survive.
      * everything: removes all identities; needs the exact phrase WIPE EVERYTHING.
      */
-    private fun panic(mode: String, id: String, confirm: String?): Map<String, Any?> {
-        when (mode) {
-            "everything" -> {
-                if (confirm != "WIPE EVERYTHING") throw NativeError("CONFIRM", "Type WIPE EVERYTHING to confirm")
-                if (!downloads.dropAll()) throw NativeError("DOWNLOAD_CLEANUP_TIMEOUT", "Active downloads did not finish cleanup; erase everything was stopped")
-                for (i in ids.all()) ids.destroy(i, "panic: wipe everything")
-                db.clearEvents()
-                ids.load()
-                return mapOf("destroyed" to "all")
-            }
-            else -> {
-                val n = ids.all().count { it.temporary }
-                if (!downloads.dropAll()) throw NativeError("DOWNLOAD_CLEANUP_TIMEOUT", "Active downloads did not finish cleanup; Quick Panic was stopped")
-                ids.destroyTemporary(null, "panic")
-                tabs.releaseAllPermanent()
-                ids.lockAll()
-                db.logEvent("panic", null, "quick")
-                return mapOf("temporaryDestroyed" to n)
+    /**
+     * Download cancellation may wait for blocked streams to close. Never perform that wait on
+     * Android's main thread; return to the main thread only for identity and Gecko session changes.
+     */
+    private fun panicAsync(mode: String, id: String, confirm: String?, result: MethodChannel.Result) {
+        if (mode == "everything" && confirm != "WIPE EVERYTHING") {
+            fail(result, NativeError("CONFIRM", "Type WIPE EVERYTHING to confirm"))
+            return
+        }
+        Io.run {
+            val clean = try { downloads.dropAll() } catch (e: Exception) { false }
+            Io.ui {
+                if (!clean) {
+                    fail(result, NativeError("DOWNLOAD_CLEANUP_TIMEOUT", "Active downloads did not finish cleanup; erase operation was stopped"))
+                    return@ui
+                }
+                try {
+                    val response = if (mode == "everything") {
+                        for (identity in ids.all()) ids.destroy(identity, "panic: wipe everything")
+                        db.clearEvents()
+                        ids.load()
+                        mapOf("destroyed" to "all")
+                    } else {
+                        val count = ids.all().count { it.temporary }
+                        ids.destroyTemporary(null, "panic")
+                        tabs.releaseAllPermanent()
+                        ids.lockAll()
+                        db.logEvent("panic", null, "quick")
+                        mapOf("temporaryDestroyed" to count)
+                    }
+                    Reply.ok(result, response)
+                } catch (e: Exception) {
+                    fail(result, e)
+                }
             }
         }
     }
@@ -1215,7 +1231,10 @@ class Core(private val act: FragmentActivity) {
         tabs.persistAll()
         if (finishing) {
             ids.destroyTemporary(null, "app exit")
-            if (!downloads.dropAll()) db.logEvent("download_cleanup_timeout", null, "app exit")
+            // Signal/cancel downloads without blocking Activity teardown on the main thread.
+            Io.run {
+                if (!downloads.dropAll()) db.logEvent("download_cleanup_timeout", null, "app exit")
+            }
         }
     }
 }
