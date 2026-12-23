@@ -252,3 +252,12 @@ GhostLeaf is complete only when:
 
 - GL-SEC-020 (high): Clear Identity Data discards Gecko storage-clear exceptions and launches history/tab database deletion without awaiting completion or propagating failure. The UI can report success without verified erasure.
 - Remediation and failure/race/process-restart tests are pending. This finding is not covered by Build #198.
+
+
+## 2026-12-23 — Grouped security remediation committed; final CI pending
+
+- Updated tooling/generate-source.sh in commit ddb0051202fe11d8a121f2452b3a6a3eb44bf62b with GL-SEC-018 transient-buffer cleanup, GL-SEC-019 fail-closed identity DB decryption, and the GL-SEC-020 awaited database cleanup / explicit Gecko clear-request result.
+- Updated .github/workflows/build.yml in commit 6e5f737f2a822bd081e6e405c5f5d1cef4144f8d to enforce the grouped source contracts in the existing comprehensive build.
+- GL-SEC-020 is only partially remediated: GeckoView has no completion callback for session-context storage deletion, so the result says clear_requested; actual erasure and durable process-death retry remain unverified.
+- One push-triggered comprehensive workflow is now expected to verify generated source, static contracts, Flutter analysis/tests, native tests and split-ABI APK compilation. No separate diagnostic workflow is intended.
+- Production signing is still unavailable until the user configures a production keystore. Physical-device acceptance remains necessary for browser gestures, YouTube filters, identity lifecycle, DNS/Tor and storage clearing.
