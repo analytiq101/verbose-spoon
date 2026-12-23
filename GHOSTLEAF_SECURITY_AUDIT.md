@@ -290,3 +290,64 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - GL-SEC-020 partial remediation: Gecko storage-clear submission exceptions now propagate; missing runtime fails closed; history/tab database deletion runs through the awaited Reply.io result instead of fire-and-forget; the result explicitly reports Gecko storage as clear_requested, not verified erased.
 - GL-SEC-020 remains partially open: GeckoView exposes no completion callback for clearDataForSessionContext; this change does not prove on-disk storage erasure or persist a pending-clear marker across process death. Device/runtime acceptance and a durable retry policy remain outstanding.
 - Updated the single comprehensive build workflow's generated-source contract checks for all three findings. No one-fix workflow was started; the next push-triggered workflow is the single grouped verification run.
+
+
+## 2026-12-23 — Consolidated source audit: additional findings
+
+### GL-SEC-021 — Clear-data can race queued tab/history writes (medium; source remediation committed in the grouped batch; CI pending)
+
+- Evidence: tab snapshots, page-stop history inserts and title updates were dispatched asynchronously. Closing tabs and clearing the database did not invalidate or serialize already queued writes, so a stale write could run after the clear and restore rows.
+- Remediation in the pending grouped source batch: per-identity persistence locks and generation epochs; clear-data gates new identity access, invalidates scheduled snapshots, closes sessions, serializes tab/history writes with the clear, and deletes history/tabs in one SQLite transaction. Lock-time tab persistence uses the same serialization lock.
+- CI and runtime verification are pending. A forced concurrency/process-death test is still required.
+
+### GL-SEC-022 — Lock/PIN configuration used two independent database updates (medium; source remediation committed in the grouped batch; CI pending)
+
+- Evidence: setLock() and lockAll() wrote identity settings and PIN fields separately. A database failure between those writes could persist a new lock method with stale or missing PIN material; the in-memory identity could also remain partially mutated.
+- Remediation in the pending grouped source batch: updateLockState() writes all lock/PIN fields in one SQL row update; setLock() and lockAll() restore their prior in-memory state if persistence fails.
+- CI is pending. Failure injection against SQLite is not yet available, so this remains source-remediated, not runtime-proven.
+
+### GL-SEC-023 — Additional PIN/HMAC and password-blob buffers were not zeroized (medium; source remediation committed in the grouped batch; CI pending)
+
+- Evidence: PIN verification left comparison arrays to garbage collection; sealPin() left the peppered candidate array; hmacHex() left its final digest array; password-vault blobGet/blobPut left decrypted/encryption-input byte arrays uncleared.
+- Remediation in the pending grouped source batch: comparison candidates, pepper output, HMAC digest, and password blob plaintext byte arrays are cleared in finally blocks.
+- This does not claim immutable Dart/Kotlin Strings or provider-internal copies can be zeroized. CI is pending.
+
+### GL-SEC-024 — Password vault exposed passwords during editing and could overwrite damaged data (high; source remediation committed in the grouped batch; CI pending)
+
+- Evidence: the password TextField used the default visible-text mode. PasswordStore.ensureLoaded() swallowed malformed JSON and treated it as an empty list; upsert/remove mutated the in-memory list before encrypted persistence succeeded.
+- Remediation in the pending grouped source batch: password input is obscured by default with an explicit reveal control; malformed vault data is surfaced and mutations are disabled; saves/deletes persist a candidate list before committing it in memory; UI reports write failures.
+- Added four Dart regression tests for malformed data, failed save, failed delete and successful save. CI is pending.
+
+### GL-SEC-025 — App background/Exit did not await tab persistence (medium; source remediation committed in the grouped batch; CI pending)
+
+- Evidence: appState(false) and _exitApp() could return/close the Activity after persistAll() had merely queued asynchronous database writes.
+- Remediation in the pending grouped source batch: persistAllAwaited() serializes current tab snapshots and calls back only after writes finish; the native appState(false) response is delayed until persistence completes; explicit Exit remains open and reports an error if tab persistence fails.
+- CI and process-kill/device acceptance are pending.
+
+### GL-SEC-026 — A session download already in final vault-import stage may finish after identity lock (review item; not yet classified as a defect)
+
+- Evidence: DownloadManager.dropIdentity() deliberately skips tasks already in the finishing state; sessionDone() imports the completed plaintext staging file into the app-wide encrypted vault. The transfer may have completed before the lock event, but the final import is not cancelled or awaited by identity lock.
+- Required decision/test: confirm whether a completed download is allowed to finish after identity lock, and whether the app-wide vault is intentionally shared across identities. Do not call this a confirmed data leak without deciding the intended ownership model.
+
+### GL-SEC-027 — Pending Gecko storage-wipe markers accumulate (low; open operational issue)
+
+- Evidence: pending_wipe markers are intentionally retained because GeckoView has no completion callback; removePendingWipe() has no active call site. Every runtime start retries all recorded contexts.
+- Impact: the table and startup cleanup work can grow with the lifetime number of deleted/temporary contexts.
+- Required remediation: define a safe retention/retry policy that does not discard an unverified wipe request or repeatedly clear a context that has been reused. Do not remove markers on a timer without proving the context is no longer reused.
+
+### GL-SEC-028 — Panic and Activity teardown can wait on download cleanup on the UI thread (medium; open)
+
+- Evidence: panic() is called through Reply.ui and invokes downloads.dropAll(), which can wait for active jobs; onDestroy(finishing) also calls dropAll(). This can block the main thread for the cleanup timeout.
+- Required remediation: move the wait off the UI thread while preserving the rule that destructive panic does not report success until plaintext staging cleanup has completed.
+
+### GL-SEC-029 — Security-critical identity/vault concurrency paths lack runtime regression tests (coverage gap; open)
+
+- Current generated Kotlin tests do not exercise IdentityDb lock-state transactions, authenticated database corruption, vault plaintext cleanup, clear-data/persistence concurrency or process-death recovery. Source-text contracts are not substitutes for those runtime tests.
+- Added Dart PasswordStore tests cover its data-integrity behaviour, but native identity/vault tests and phone acceptance remain outstanding.
+
+## 2026-12-23 — Status after source remediation preparation
+
+- GL-SEC-021 through GL-SEC-025 are included in the grouped source commit. No CI result is claimed for them yet.
+- GL-SEC-020 is improved but remains partial: history/tab deletion is serialized and awaited, the UI reports clear_requested, and storage completion is still not observable or durably retried after process death.
+- The last completed workflow before this batch is Build #210; its success does not verify these pending changes.
+- The grouped commit is intended to trigger exactly one consolidated verification workflow. Do not launch additional workflows.

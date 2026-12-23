@@ -980,9 +980,16 @@ class Core(private val act: FragmentActivity) {
             "lockAll" -> Reply.ui(r) { ids.lockAll(); null }
             "touch" -> Reply.ui(r) { ids.touch(c.s("id")); null }
             "sweep" -> Reply.ui(r) { ids.sweep(c.argument<String>("foreground")); null }
-            "appState" -> Reply.ui(r) {
-                if (c.b("foreground", true)) ids.sweep(null) else { ids.appBackgrounded(); tabs.persistAll() }
-                null
+            "appState" -> if (c.b("foreground", true)) {
+                Reply.ui(r) { ids.sweep(null); null }
+            } else {
+                tabs.persistAllAwaited { error ->
+                    if (error != null) Reply.fail(r, error)
+                    else {
+                        ids.appBackgrounded()
+                        Reply.ok(r, null)
+                    }
+                }
             }
             else -> r.notImplemented()
         }
@@ -1127,25 +1134,35 @@ class Core(private val act: FragmentActivity) {
     }
     /** Resets one identity's browsing environment (storage, history, tabs). The identity, its lock and its bookmarks stay. */
     private fun clearIdentityData(id: String, confirm: String?, result: MethodChannel.Result) {
+        var clearGateStarted = false
         try {
             val i = ids.open(id)
             if (!i.temporary && (confirm == null || confirm.trim() != i.name))
                 throw NativeError("CONFIRM", "Type the identity name to confirm")
-            tabs.closeAllOf(id)
             val runtime = GeckoHost.peek()
                 ?: throw NativeError("ENGINE_UNAVAILABLE", "Browser storage engine is unavailable; no data was cleared")
-            // GeckoView exposes no completion callback here. A successful return means only that
-            // the clear request was submitted; database deletion below is awaited and failures surface.
+            ids.beginClear(id)
+            clearGateStarted = true
+            tabs.invalidatePersistence(id)
+            tabs.closeAllOf(id)
+            // GeckoView exposes no completion callback: this submits cleanup, not proof of disk erasure.
             runtime.storageController.clearDataForSessionContext(i.contextId)
             Reply.io(result) {
-                if (!i.temporary) {
-                    db.clearHistory(i)
-                    db.replaceTabs(i, emptyList())
+                try {
+                    tabs.withPersistenceLock(id) {
+                        if (!i.temporary) db.clearBrowsingData(i)
+                        db.logEvent("identity_data_clear_requested", id, "gecko_storage_clear_submitted")
+                    }
+                    mapOf("database" to "cleared", "geckoStorage" to "clear_requested")
+                } finally {
+                    ids.completeClear(id)
                 }
-                db.logEvent("identity_data_clear_requested", id, "gecko_storage_clear_submitted")
-                mapOf("database" to "cleared", "geckoStorage" to "clear_requested")
             }
-        } catch (e: Exception) { fail(result, e) }
+            clearGateStarted = false
+        } catch (e: Exception) {
+            if (clearGateStarted) ids.completeClear(id)
+            fail(result, e)
+        }
     }
     /**
      * quick: ends every temporary identity and locks every permanent one. Permanent identities survive.
@@ -1600,6 +1617,21 @@ class IdentityDb(ctx: Context, private val keys: KeyVault) :
             put("pin_fails", i.pinFails); put("pin_next", i.pinNext)
         }, "id=?", arrayOf(i.id))
     }
+    /** Writes every lock/PIN field in one SQLite statement so a partial lock transition cannot persist. */
+    fun updateLockState(i: Identity) {
+        val changed = writableDatabase.update("identities", ContentValues().apply {
+            put("locked", if (i.locked) 1 else 0)
+            put("auto_lock", if (i.autoLock) 1 else 0)
+            put("lock_seconds", i.lockSeconds)
+            put("lock_method", i.lockMethod)
+            put("pin_salt", i.pinSalt)
+            put("pin_hash", i.pinHash)
+            put("pin_fails", i.pinFails)
+            put("pin_next", i.pinNext)
+            put("reauth_on_switch", if (i.reauthOnSwitch) 1 else 0)
+        }, "id=?", arrayOf(i.id))
+        if (changed != 1) throw IOException("Identity lock state could not be saved")
+    }
     /** Records a context id of a temporary identity so it can never be handed out again. */
     fun markContextUsed(contextId: String) {
         writableDatabase.insertWithOnConflict("used_contexts", null, ContentValues().apply { put("context_id", contextId) },
@@ -1738,6 +1770,18 @@ class IdentityDb(ctx: Context, private val keys: KeyVault) :
     fun clearHistory(i: Identity) {
         writableDatabase.delete("identity_history", "identity_id=?", arrayOf(i.id))
     }
+    /** Clears history and saved tab state atomically while preserving bookmarks and identity settings. */
+    fun clearBrowsingData(i: Identity) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("identity_history", "identity_id=?", arrayOf(i.id))
+            db.delete("identity_tabs", "identity_id=?", arrayOf(i.id))
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
     fun getPermission(i: Identity, origin: String, perm: String): Int? {
         val h = keys.hmacHex(keys.key(i.id, i.wrappedKey), origin)
         return readableDatabase.rawQuery(
@@ -1874,6 +1918,8 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     private val unlocked = HashSet<String>()
     /** Identities whose encrypted tab state is being persisted before key eviction. */
     private val locking = HashSet<String>()
+    /** Prevents navigation and asynchronous history/tab writes during a clear-data operation. */
+    private val clearing = HashSet<String>()
     private val touched = HashMap<String, Long>()
     private val rnd = SecureRandom()
     /** Set by the tab manager: closes every live session of an identity. */
@@ -1942,6 +1988,7 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     @Synchronized
     fun open(id: String): Identity {
         val i = get(id)
+        if (clearing.contains(id)) throw NativeError("CLEARING", "This identity's browsing data is being cleared")
         if (isLocked(id)) throw NativeError("LOCKED", "This identity is locked")
         return i
     }
@@ -1949,6 +1996,18 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     fun isLocked(id: String): Boolean {
         val i = map[id] ?: return false
         return i.locked && !unlocked.contains(id)
+    }
+    @Synchronized
+    fun isClearing(id: String): Boolean = clearing.contains(id)
+    @Synchronized
+    fun beginClear(id: String) {
+        get(id)
+        if (isLocked(id)) throw NativeError("LOCKED", "This identity is locked")
+        if (!clearing.add(id)) throw NativeError("CLEARING", "This identity's browsing data is already being cleared")
+    }
+    @Synchronized
+    fun completeClear(id: String) {
+        clearing.remove(id)
     }
     @Synchronized
     fun touch(id: String) {
@@ -2037,7 +2096,18 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     /** Stored form: version byte 2 followed by the Keystore HMAC of the PBKDF2 result. */
     private fun sealPin(pin: String, salt: ByteArray): ByteArray {
         val derived = hashPin(pin, salt)
-        return try { byteArrayOf(2) + keys.pepper(derived) } finally { derived.fill(0) }
+        var peppered: ByteArray? = null
+        return try {
+            val candidate = keys.pepper(derived)
+            peppered = candidate
+            byteArrayOf(2) + candidate
+        } finally {
+            derived.fill(0)
+            peppered?.fill(0)
+        }
+    }
+    private fun matchesAndClear(candidate: ByteArray, expected: ByteArray): Boolean {
+        return try { MessageDigest.isEqual(candidate, expected) } finally { candidate.fill(0) }
     }
     private fun hashPin(pin: String, salt: ByteArray, rounds: Int = 600_000): ByteArray {
         val chars = pin.toCharArray()
@@ -2051,32 +2121,54 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
         if (method !in METHODS) throw NativeError("BAD_METHOD", "Unknown lock method")
         if (method == "biometric" && !BiometricLock.biometricAvailable(ctx)) throw NativeError("NO_BIOMETRIC", "No fingerprint or face is enrolled on this device")
         if (method == "device" && !BiometricLock.credentialAvailable(ctx)) throw NativeError("NO_CREDENTIAL", "Set a screen lock on this device first")
-        if (method == "pin") {
-            val p = pin ?: ""
-            if (p.length < 6 || p.length > 32) throw NativeError("BAD_PIN", "Use 6 to 32 characters")
-            val salt = ByteArray(16)
-            rnd.nextBytes(salt)
-            i.pinSalt = salt
-            i.pinHash = sealPin(p, salt)
-            i.pinFails = 0
-            i.pinNext = 0
-        } else {
-            i.pinSalt = null
-            i.pinHash = null
-        }
-        synchronized(this) {
+        val old = listOf(i.lockMethod, i.locked, i.autoLock, i.lockSeconds, i.reauthOnSwitch,
+            i.pinSalt, i.pinHash, i.pinFails, i.pinNext)
+        try {
+            if (method == "pin") {
+                val p = pin ?: ""
+                if (p.length < 6 || p.length > 32) throw NativeError("BAD_PIN", "Use 6 to 32 characters")
+                val salt = ByteArray(16)
+                rnd.nextBytes(salt)
+                i.pinSalt = salt
+                i.pinHash = sealPin(p, salt)
+                i.pinFails = 0
+                i.pinNext = 0
+            } else {
+                i.pinSalt = null
+                i.pinHash = null
+                i.pinFails = 0
+                i.pinNext = 0
+            }
             i.lockMethod = method
             i.locked = method != "none"
             i.autoLock = autoLock
             i.lockSeconds = lockSeconds.coerceIn(0, 24 * 3600)
             i.reauthOnSwitch = reauth
-            if (i.locked) unlocked.add(id) else unlocked.remove(id)
-            keys.unlock(id)
+            if (!i.temporary) db.updateLockState(i)
+        } catch (e: Exception) {
+            val failedSalt = i.pinSalt
+            val failedHash = i.pinHash
+            val previousSalt = old[5] as ByteArray?
+            val previousHash = old[6] as ByteArray?
+            if (failedSalt !== previousSalt) failedSalt?.fill(0)
+            if (failedHash !== previousHash) failedHash?.fill(0)
+            i.lockMethod = old[0] as String
+            i.locked = old[1] as Boolean
+            i.autoLock = old[2] as Boolean
+            i.lockSeconds = old[3] as Int
+            i.reauthOnSwitch = old[4] as Boolean
+            i.pinSalt = previousSalt
+            i.pinHash = previousHash
+            i.pinFails = old[7] as Int
+            i.pinNext = old[8] as Long
+            throw e
         }
-        if (!i.temporary) {
-            db.update(i)
-            db.updatePin(i)
-        }
+        val previousSalt = old[5] as ByteArray?
+        val previousHash = old[6] as ByteArray?
+        if (previousSalt !== i.pinSalt) previousSalt?.fill(0)
+        if (previousHash !== i.pinHash) previousHash?.fill(0)
+        if (i.locked) unlocked.add(id) else unlocked.remove(id)
+        keys.unlock(id)
         db.logEvent("lock_changed", id, method)
     }
     @Synchronized
@@ -2095,17 +2187,29 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
     fun lockAll() {
         for (i in map.values.toList()) {
             if (i.temporary) continue
+            val oldMethod = i.lockMethod
+            val oldAutoLock = i.autoLock
+            val oldSeconds = i.lockSeconds
+            val oldLocked = i.locked
+            val wasUnlocked = unlocked.contains(i.id)
             if (i.lockMethod == "none") {
                 i.lockMethod = "device"
                 i.autoLock = true
                 i.lockSeconds = 0
             }
-            // lock() normally sees the unlocked-set entry; add it for identities that
-            // previously had no lock method so lock-all also evicts their cached key.
+            // Ensure lock() sees an unlocked-set entry before the locked flag changes.
             if (!isLocked(i.id)) unlocked.add(i.id)
             i.locked = true
-            db.update(i)
-            db.updatePin(i)
+            try {
+                db.updateLockState(i)
+            } catch (e: Exception) {
+                i.lockMethod = oldMethod
+                i.autoLock = oldAutoLock
+                i.lockSeconds = oldSeconds
+                i.locked = oldLocked
+                if (wasUnlocked) unlocked.add(i.id) else unlocked.remove(i.id)
+                throw e
+            }
             lock(i.id)
         }
     }
@@ -2122,8 +2226,8 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
         var ok = false
     if (salt != null && want != null) {
         if (want.size == 33) {
-            ok = MessageDigest.isEqual(sealPin(pin, salt), want)
-        } else if (MessageDigest.isEqual(hashPin(pin, salt), want) || MessageDigest.isEqual(hashPin(pin, salt, 150_000), want)) {
+            ok = matchesAndClear(sealPin(pin, salt), want)
+        } else if (matchesAndClear(hashPin(pin, salt), want) || matchesAndClear(hashPin(pin, salt, 150_000), want)) {
             i.pinHash = sealPin(pin, salt)
             ok = true
         }
@@ -2409,11 +2513,18 @@ class KeyVault {
             label.fill(0); encoded.fill(0); seed.fill(0)
         }
         val input = text.toByteArray(Charsets.UTF_8)
+        var digest: ByteArray? = null
         return try {
             val mac = Mac.getInstance("HmacSHA256")
             mac.init(SecretKeySpec(dk, "HmacSHA256"))
-            mac.doFinal(input).joinToString("") { "%02x".format(it) }
-        } finally { dk.fill(0); input.fill(0) }
+            val result = mac.doFinal(input)
+            digest = result
+            result.joinToString("") { "%02x".format(it) }
+        } finally {
+            digest?.fill(0)
+            dk.fill(0)
+            input.fill(0)
+        }
     }
     /** HMAC with a key that never leaves the Android Keystore, so a copied database cannot be brute-forced elsewhere. */
     @Synchronized
@@ -3497,6 +3608,8 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private var runtimeStartInProgress = false
     private val runtimeStartCallbacks = mutableListOf<(String?) -> Unit>()
     private val persistPending = HashSet<String>()
+    private val persistenceLocks = java.util.concurrent.ConcurrentHashMap<String, Any>()
+    private val persistenceEpochs = java.util.concurrent.ConcurrentHashMap<String, Long>()
     var cosmetic = true
     val maxLive = 5
     val maxTabsPerIdentity = 40
@@ -4371,9 +4484,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 tab.progress = 100
                 changed(tab)
                 val id = ids.find(tab.identityId) ?: return
-                if (success && id.keepHistory && !id.temporary && tab.url.startsWith("http")) {
+                if (success && id.keepHistory && !id.temporary && !ids.isClearing(tab.identityId) && tab.url.startsWith("http")) {
                     val u = tab.url
-                    Io.run { tab.historyRow = ids.db.addHistory(id, u) }
+                    val epoch = persistenceEpoch(tab.identityId)
+                    Io.run {
+                        withPersistenceLock(tab.identityId) {
+                            if (persistenceEpoch(tab.identityId) == epoch && !ids.isClearing(tab.identityId) &&
+                                ids.find(tab.identityId) != null) {
+                                tab.historyRow = ids.db.addHistory(id, u)
+                            }
+                        }
+                    }
                 }
                 persistSoon(tab.identityId)
             }
@@ -4414,9 +4535,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 changed(tab)
                 val row = tab.historyRow
                 val id = ids.find(tab.identityId)
-                if (row > 0 && id != null && !id.temporary && id.keepHistory) {
+                if (row > 0 && id != null && !id.temporary && id.keepHistory && !ids.isClearing(tab.identityId)) {
                     val t = tab.title
-                    Io.run { ids.db.setHistoryTitle(id, row, t) }
+                    val epoch = persistenceEpoch(tab.identityId)
+                    Io.run {
+                        withPersistenceLock(tab.identityId) {
+                            if (persistenceEpoch(tab.identityId) == epoch && !ids.isClearing(tab.identityId) &&
+                                ids.find(tab.identityId) != null) {
+                                ids.db.setHistoryTitle(id, row, t)
+                            }
+                        }
+                    }
                 }
             }
             override fun onExternalResponse(session: GeckoSession, response: WebResponse) {
@@ -4572,23 +4701,72 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private fun changedList(identityId: String) {
         EventHub.emit("tabList", mapOf("identityId" to identityId, "tabs" to tabsOf(identityId).map { toMap(it) }))
     }
+    fun persistenceEpoch(identityId: String): Long = persistenceEpochs[identityId] ?: 0L
+    fun invalidatePersistence(identityId: String) {
+        persistenceEpochs[identityId] = persistenceEpoch(identityId) + 1L
+        persistPending.remove(identityId)
+    }
+    fun withPersistenceLock(identityId: String, action: () -> Unit) {
+        val lock = persistenceLocks.computeIfAbsent(identityId) { Any() }
+        synchronized(lock) { action() }
+    }
     private fun persistSoon(identityId: String) {
         val i = ids.find(identityId) ?: return
-        if (i.temporary) return
+        if (i.temporary || ids.isClearing(identityId)) return
         if (!persistPending.add(identityId)) return
+        val epoch = persistenceEpoch(identityId)
         Io.main.postDelayed({
             persistPending.remove(identityId)
-            persistNow(identityId)
+            persistNow(identityId, epoch)
         }, 2500)
     }
-    fun persistNow(identityId: String) {
+    fun persistNow(identityId: String, expectedEpoch: Long = persistenceEpoch(identityId)) {
         val i = ids.find(identityId) ?: return
-        if (ids.isLocked(identityId) || i.temporary || !loaded.contains(identityId)) return
+        if (ids.isLocked(identityId) || ids.isClearing(identityId) || i.temporary || !loaded.contains(identityId)) return
         val rows = tabsOf(identityId).map { TabRow(it.id, it.url, it.title, it.pinned, selected[identityId] == it.id, it.state) }
-        Io.run { if (ids.find(identityId) != null) ids.db.replaceTabs(i, rows) }
+        Io.run {
+            withPersistenceLock(identityId) {
+                if (persistenceEpoch(identityId) == expectedEpoch && !ids.isClearing(identityId) &&
+                    !ids.isLocked(identityId) && loaded.contains(identityId) && ids.find(identityId) != null) {
+                    ids.db.replaceTabs(i, rows)
+                }
+            }
+        }
     }
     fun persistAll() {
         for (i in ids.all()) persistNow(i.id)
+    }
+    /** Persists every loaded permanent identity and calls back only after all writes finish. */
+    fun persistAllAwaited(done: (Exception?) -> Unit) {
+        val snapshots = ids.all().mapNotNull { identity ->
+            if (identity.temporary || ids.isLocked(identity.id) || ids.isClearing(identity.id) ||
+                !loaded.contains(identity.id)) null
+            else {
+                invalidatePersistence(identity.id)
+                val epoch = persistenceEpoch(identity.id)
+                val rows = tabsOf(identity.id).map {
+                    TabRow(it.id, it.url, it.title, it.pinned, selected[identity.id] == it.id, it.state)
+                }
+                Triple(identity, epoch, rows)
+            }
+        }
+        Io.run {
+            var failure: Exception? = null
+            for ((identity, epoch, rows) in snapshots) {
+                try {
+                    withPersistenceLock(identity.id) {
+                        if (persistenceEpoch(identity.id) == epoch && !ids.isClearing(identity.id) &&
+                            !ids.isLocked(identity.id) && loaded.contains(identity.id)) {
+                            ids.db.replaceTabs(identity, rows)
+                        }
+                    }
+                } catch (e: Exception) {
+                    failure = e
+                    break
+                }
+            }
+            Io.ui { done(failure) }
+        }
     }
     /** Brings the saved tabs of a permanent identity into memory (suspended). */
     fun loadRows(i: Identity, rows: List<TabRow>) {
@@ -4725,12 +4903,17 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         val rows = if (wasLoaded) {
             tabsOf(identityId).map { TabRow(it.id, it.url, it.title, it.pinned, selected[identityId] == it.id, it.state) }
         } else emptyList()
+        val epoch = persistenceEpoch(identityId)
         persistPending.remove(identityId)
         // Close every GeckoSession and stop media/PiP before invalidating the identity key.
         closeAllOf(identityId)
         Io.run {
             try {
-                if (identity != null && wasLoaded) ids.db.replaceTabs(identity, rows)
+                if (identity != null && wasLoaded) withPersistenceLock(identityId) {
+                    if (persistenceEpoch(identityId) == epoch && !ids.isClearing(identityId)) {
+                        ids.db.replaceTabs(identity, rows)
+                    }
+                }
             } catch (e: Exception) {
                 ids.db.logEvent("identity_lock_persist_failed", identityId, e.javaClass.simpleName)
             } finally {
@@ -5135,22 +5318,25 @@ class VaultManager(private val ctx: Context) {
     }
     fun blobGet(name: String): String = synchronized(lock) {
         val f = File(dir, blobName(name) + ".blob")
-        if (!f.exists()) "" else String(
-            unseal(f.readBytes(), ("blob:" + name).toByteArray()), Charsets.UTF_8
-        )
+        if (!f.exists()) "" else {
+            val plain = unseal(f.readBytes(), ("blob:" + name).toByteArray())
+            try { String(plain, Charsets.UTF_8) } finally { plain.fill(0) }
+        }
     }
     fun blobPut(name: String, json: String) {
         synchronized(lock) {
             val f = File(dir, blobName(name) + ".blob")
             val tmp = File(dir, name + "." + UUID.randomUUID().toString() + ".btmp")
+            val plain = json.toByteArray(Charsets.UTF_8)
             try {
-                val encrypted = seal(json.toByteArray(Charsets.UTF_8), ("blob:" + name).toByteArray())
+                val encrypted = seal(plain, ("blob:" + name).toByteArray())
                 java.io.FileOutputStream(tmp).use { stream ->
                     stream.write(encrypted)
                     stream.fd.sync()
                 }
                 if (!tmp.renameTo(f)) throw IOException("Could not atomically replace vault blob; original blob was preserved")
             } finally {
+                plain.fill(0)
                 if (tmp.exists()) tmp.delete()
             }
         }
@@ -6903,7 +7089,10 @@ class GeckoApi {
       _call(_privacy, 'setPermission', {'identityId': identityId, 'origin': origin, 'perm': perm, 'allow': allow});
   static Future<void> removePermission(String identityId, String key, String perm) =>
       _call(_privacy, 'removePermission', {'identityId': identityId, 'key': key, 'perm': perm});
-  static Future<void> clearData(String identityId, {String? confirm}) => _call(_privacy, 'clearData', {'identityId': identityId, 'confirm': confirm});
+  static Future<Map<Object?, Object?>> clearData(String identityId, {String? confirm}) async {
+    final d = await _call(_privacy, 'clearData', {'identityId': identityId, 'confirm': confirm});
+    return d is Map ? Map<Object?, Object?>.from(d) : const <Object?, Object?>{};
+  }
   static Future<Map<Object?, Object?>> panic(String mode, {String identityId = '', String? confirm, bool wipeVault = false}) async {
     final d = await _call(_privacy, 'panic', {'mode': mode, 'identityId': identityId, 'confirm': confirm});
     if (wipeVault) await NativeBridge.vaultWipe();
@@ -7420,57 +7609,81 @@ class PasswordEntry {
   });
 }
 class PasswordStore extends ChangeNotifier {
+  PasswordStore({
+    Future<String> Function()? readBlob,
+    Future<void> Function(String json)? writeBlob,
+  })  : _readBlob = readBlob ?? (() => NativeBridge.blobGet('passwords')),
+        _writeBlob = writeBlob ?? ((json) => NativeBridge.blobPut('passwords', json));
+
+  final Future<String> Function() _readBlob;
+  final Future<void> Function(String json) _writeBlob;
   final List<PasswordEntry> items = [];
   bool _loaded = false;
+  String? loadError;
+  bool get ready => _loaded && loadError == null;
+
   Future<void> ensureLoaded() async {
     if (_loaded) return;
-    final s = await NativeBridge.blobGet('passwords');
-    items.clear();
-    if (s.isNotEmpty) {
-      try {
-        for (final e in jsonDecode(s) as List<dynamic>) {
-          final m = e as Map<String, dynamic>;
-          items.add(PasswordEntry(
-            id: m['id'].toString(),
-            site: m['site'].toString(),
-            user: m['user'].toString(),
-            password: m['password'].toString(),
-            note: (m['note'] ?? '').toString(),
-          ));
+    try {
+      final s = await _readBlob();
+      final decoded = s.isEmpty ? <dynamic>[] : jsonDecode(s);
+      if (decoded is! List) throw const FormatException('Password vault data is not a list');
+      final loaded = <PasswordEntry>[];
+      for (final value in decoded) {
+        if (value is! Map) throw const FormatException('Password vault entry is malformed');
+        final m = Map<String, dynamic>.from(value);
+        final id = m['id'], site = m['site'], user = m['user'], password = m['password'];
+        final note = m['note'] ?? '';
+        if (id is! String || site is! String || user is! String ||
+            password is! String || note is! String) {
+          throw const FormatException('Password vault entry has invalid fields');
         }
-      } catch (_) {
+        loaded.add(PasswordEntry(id: id, site: site, user: user, password: password, note: note));
       }
+      items..clear()..addAll(loaded);
+      _loaded = true;
+      loadError = null;
+    } catch (_) {
+      // Never reinterpret a damaged vault as empty: a later save must not overwrite it.
+      loadError = 'Could not read saved passwords. No changes were made.';
     }
-    _loaded = true;
     notifyListeners();
   }
-  Future<void> _save() => NativeBridge.blobPut(
-        'passwords',
-        jsonEncode([
-          for (final p in items)
-            <String, String>{'id': p.id, 'site': p.site, 'user': p.user, 'password': p.password, 'note': p.note},
-        ]),
-      );
+
+  Future<void> _save(List<PasswordEntry> next) => _writeBlob(jsonEncode([
+        for (final p in next)
+          <String, String>{'id': p.id, 'site': p.site, 'user': p.user, 'password': p.password, 'note': p.note},
+      ]));
+
   Future<void> upsert(PasswordEntry e) async {
-    final i = items.indexWhere((x) => x.id == e.id);
+    if (!ready) throw StateError(loadError ?? 'Password vault is not ready');
+    final next = List<PasswordEntry>.of(items);
+    final i = next.indexWhere((x) => x.id == e.id);
     if (i >= 0) {
-      items[i] = e;
+      next[i] = e;
     } else {
-      items.insert(0, e);
+      next.insert(0, e);
     }
+    await _save(next);
+    items..clear()..addAll(next);
     notifyListeners();
-    await _save();
   }
+
   Future<void> remove(PasswordEntry e) async {
-    items.removeWhere((x) => x.id == e.id);
+    if (!ready) throw StateError(loadError ?? 'Password vault is not ready');
+    final next = List<PasswordEntry>.of(items)..removeWhere((x) => x.id == e.id);
+    await _save(next);
+    items..clear()..addAll(next);
     notifyListeners();
-    await _save();
   }
+
   void forget() {
     items.clear();
     _loaded = false;
+    loadError = null;
     notifyListeners();
   }
+
   static String newId() => '${DateTime.now().microsecondsSinceEpoch}${math.Random.secure().nextInt(1 << 20)}';
 }
 String generatePassword({int length = 20}) {
@@ -8638,7 +8851,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       });
       try {
         await GeckoApi.appState(foreground: false);
-      } catch (_) {
+      } catch (e) {
+        if (mounted) _toast('Could not save tabs before exit: $e');
+        return;
       }
       if (mounted) SystemNavigator.pop();
     } finally {
@@ -9139,12 +9354,22 @@ Future<void> _confirmData(BuildContext context, IdentityController c, IdentityIn
     typed = await _typeToConfirm(context, 'Clear data of "${i.name}"?', 'Closes its tabs and erases its cookies, storage, cache and history. The identity, its lock and its bookmarks stay.', i.name);
     if (typed == null) return;
   }
+  Map<Object?, Object?> result = const <Object?, Object?>{};
   try {
-    await GeckoApi.clearData(i.id, confirm: typed);
-    if (i.id == c.activeId) await c.loadTabs();
-    if (context.mounted) _say(context, 'Data cleared');
+    result = await GeckoApi.clearData(i.id, confirm: typed);
   } catch (e) {
     if (context.mounted) _say(context, _plain(e));
+    return;
+  } finally {
+    if (i.id == c.activeId) {
+      try { await c.loadTabs(); } catch (_) {}
+    }
+  }
+  if (context.mounted) {
+    final storage = result['geckoStorage'];
+    _say(context, storage == 'clear_requested'
+        ? 'History and tabs cleared. GeckoView storage cleanup was requested; completion cannot be confirmed.'
+        : 'History and tabs cleared.');
   }
 }
 Future<void> showIdentityEditor(BuildContext context, IdentityController c, {IdentityInfo? edit, bool temporary = false}) async {
@@ -10707,10 +10932,16 @@ class PasswordsScreen extends StatefulWidget {
 }
 class _PasswordsScreenState extends State<PasswordsScreen> {
   Timer? _clipTimer;
+  bool _showPassword = false;
   @override
   void initState() {
     super.initState();
     unawaited(widget.store.ensureLoaded());
+  }
+  @override
+  void dispose() {
+    _clipTimer?.cancel();
+    super.dispose();
   }
   void _toast(String m) {
     if (!mounted) return;
@@ -10727,36 +10958,51 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
     _toast('$what copied. Clipboard clears in 30 seconds.');
   }
   Future<void> _edit(PasswordEntry? existing) async {
+    if (!widget.store.ready) {
+      _toast(widget.store.loadError ?? 'Passwords are still loading');
+      return;
+    }
+    _showPassword = false;
     final site = TextEditingController(text: existing?.site ?? widget.currentHost);
     final user = TextEditingController(text: existing?.user ?? '');
     final pass = TextEditingController(text: existing?.password ?? '');
     final note = TextEditingController(text: existing?.note ?? '');
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(existing == null ? 'Add login' : 'Edit login'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
-            TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
-            TextField(
-              controller: pass,
-              decoration: InputDecoration(
-                labelText: 'Password',
-                suffixIcon: IconButton(
-                  tooltip: 'Generate',
-                  icon: const Icon(Icons.casino_outlined),
-                  onPressed: () => pass.text = generatePassword(),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add login' : 'Edit login'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
+              TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
+              TextField(
+                controller: pass,
+                obscureText: !_showPassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: _showPassword ? 'Hide password' : 'Show password',
+                      icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setDialogState(() => _showPassword = !_showPassword),
+                    ),
+                    IconButton(
+                      tooltip: 'Generate',
+                      icon: const Icon(Icons.casino_outlined),
+                      onPressed: () => pass.text = generatePassword(),
+                    ),
+                  ]),
                 ),
               ),
-            ),
-            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
-          ]),
+              TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
-        ],
       ),
     );
     final entry = PasswordEntry(
@@ -10771,7 +11017,20 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
     pass.dispose();
     note.dispose();
     if (ok == true && entry.site.isNotEmpty && entry.password.isNotEmpty) {
-      await widget.store.upsert(entry);
+      try {
+        await widget.store.upsert(entry);
+        _toast('Password saved');
+      } catch (e) {
+        _toast('Could not save password: $e');
+      }
+    }
+  }
+  Future<void> _remove(PasswordEntry entry) async {
+    try {
+      await widget.store.remove(entry);
+      _toast('Password removed');
+    } catch (e) {
+      _toast('Could not remove password: $e');
     }
   }
   @override
@@ -10780,13 +11039,25 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
       appBar: AppBar(backgroundColor: kBar, title: const Text('Passwords')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: kGreen,
-        onPressed: () => _edit(null),
+        onPressed: widget.store.ready ? () => _edit(null) : null,
         child: const Icon(Icons.add),
       ),
       body: ListenableBuilder(
         listenable: widget.store,
         builder: (context, _) {
           final items = widget.store.items;
+          if (!widget.store.ready) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(widget.store.loadError ?? 'Loading saved passwords…', textAlign: TextAlign.center),
+                  if (widget.store.loadError != null)
+                    TextButton(onPressed: () => widget.store.ensureLoaded(), child: const Text('Retry')),
+                ]),
+              ),
+            );
+          }
           if (items.isEmpty) {
             return const Center(
               child: Padding(
@@ -10809,7 +11080,7 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
                   IconButton(
                       tooltip: 'Copy username', icon: const Icon(Icons.person_outline), onPressed: () => _copy(e.user, 'Username')),
                   IconButton(tooltip: 'Copy password', icon: const Icon(Icons.key), onPressed: () => _copy(e.password, 'Password')),
-                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => widget.store.remove(e)),
+                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _remove(e)),
                 ]),
               ),
           ]);
@@ -12129,7 +12400,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       });
       try {
         await GeckoApi.appState(foreground: false);
-      } catch (_) {
+      } catch (e) {
+        if (mounted) _toast('Could not save tabs before exit: $e');
+        return;
       }
       if (mounted) SystemNavigator.pop();
     } finally {
@@ -12624,12 +12897,22 @@ Future<void> _confirmData(BuildContext context, IdentityController c, IdentityIn
     typed = await _typeToConfirm(context, 'Clear data of "${i.name}"?', 'Closes its tabs and erases its cookies, storage, cache and history. The identity, its lock and its bookmarks stay.', i.name);
     if (typed == null) return;
   }
+  Map<Object?, Object?> result = const <Object?, Object?>{};
   try {
-    await GeckoApi.clearData(i.id, confirm: typed);
-    if (i.id == c.activeId) await c.loadTabs();
-    if (context.mounted) _say(context, 'Data cleared');
+    result = await GeckoApi.clearData(i.id, confirm: typed);
   } catch (e) {
     if (context.mounted) _say(context, _plain(e));
+    return;
+  } finally {
+    if (i.id == c.activeId) {
+      try { await c.loadTabs(); } catch (_) {}
+    }
+  }
+  if (context.mounted) {
+    final storage = result['geckoStorage'];
+    _say(context, storage == 'clear_requested'
+        ? 'History and tabs cleared. GeckoView storage cleanup was requested; completion cannot be confirmed.'
+        : 'History and tabs cleared.');
   }
 }
 Future<void> showIdentityEditor(BuildContext context, IdentityController c, {IdentityInfo? edit, bool temporary = false}) async {
@@ -14158,10 +14441,16 @@ class PasswordsScreen extends StatefulWidget {
 }
 class _PasswordsScreenState extends State<PasswordsScreen> {
   Timer? _clipTimer;
+  bool _showPassword = false;
   @override
   void initState() {
     super.initState();
     unawaited(widget.store.ensureLoaded());
+  }
+  @override
+  void dispose() {
+    _clipTimer?.cancel();
+    super.dispose();
   }
   void _toast(String m) {
     if (!mounted) return;
@@ -14178,36 +14467,51 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
     _toast('$what copied. Clipboard clears in 30 seconds.');
   }
   Future<void> _edit(PasswordEntry? existing) async {
+    if (!widget.store.ready) {
+      _toast(widget.store.loadError ?? 'Passwords are still loading');
+      return;
+    }
+    _showPassword = false;
     final site = TextEditingController(text: existing?.site ?? widget.currentHost);
     final user = TextEditingController(text: existing?.user ?? '');
     final pass = TextEditingController(text: existing?.password ?? '');
     final note = TextEditingController(text: existing?.note ?? '');
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(existing == null ? 'Add login' : 'Edit login'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
-            TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
-            TextField(
-              controller: pass,
-              decoration: InputDecoration(
-                labelText: 'Password',
-                suffixIcon: IconButton(
-                  tooltip: 'Generate',
-                  icon: const Icon(Icons.casino_outlined),
-                  onPressed: () => pass.text = generatePassword(),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add login' : 'Edit login'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
+              TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
+              TextField(
+                controller: pass,
+                obscureText: !_showPassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: _showPassword ? 'Hide password' : 'Show password',
+                      icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setDialogState(() => _showPassword = !_showPassword),
+                    ),
+                    IconButton(
+                      tooltip: 'Generate',
+                      icon: const Icon(Icons.casino_outlined),
+                      onPressed: () => pass.text = generatePassword(),
+                    ),
+                  ]),
                 ),
               ),
-            ),
-            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
-          ]),
+              TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
-        ],
       ),
     );
     final entry = PasswordEntry(
@@ -14222,7 +14526,20 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
     pass.dispose();
     note.dispose();
     if (ok == true && entry.site.isNotEmpty && entry.password.isNotEmpty) {
-      await widget.store.upsert(entry);
+      try {
+        await widget.store.upsert(entry);
+        _toast('Password saved');
+      } catch (e) {
+        _toast('Could not save password: $e');
+      }
+    }
+  }
+  Future<void> _remove(PasswordEntry entry) async {
+    try {
+      await widget.store.remove(entry);
+      _toast('Password removed');
+    } catch (e) {
+      _toast('Could not remove password: $e');
     }
   }
   @override
@@ -14231,13 +14548,25 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
       appBar: AppBar(backgroundColor: kBar, title: const Text('Passwords')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: kGreen,
-        onPressed: () => _edit(null),
+        onPressed: widget.store.ready ? () => _edit(null) : null,
         child: const Icon(Icons.add),
       ),
       body: ListenableBuilder(
         listenable: widget.store,
         builder: (context, _) {
           final items = widget.store.items;
+          if (!widget.store.ready) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(widget.store.loadError ?? 'Loading saved passwords…', textAlign: TextAlign.center),
+                  if (widget.store.loadError != null)
+                    TextButton(onPressed: () => widget.store.ensureLoaded(), child: const Text('Retry')),
+                ]),
+              ),
+            );
+          }
           if (items.isEmpty) {
             return const Center(
               child: Padding(
@@ -14260,7 +14589,7 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
                   IconButton(
                       tooltip: 'Copy username', icon: const Icon(Icons.person_outline), onPressed: () => _copy(e.user, 'Username')),
                   IconButton(tooltip: 'Copy password', icon: const Icon(Icons.key), onPressed: () => _copy(e.password, 'Password')),
-                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => widget.store.remove(e)),
+                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _remove(e)),
                 ]),
               ),
           ]);
@@ -15579,7 +15908,9 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       });
       try {
         await GeckoApi.appState(foreground: false);
-      } catch (_) {
+      } catch (e) {
+        if (mounted) _toast('Could not save tabs before exit: $e');
+        return;
       }
       if (mounted) SystemNavigator.pop();
     } finally {
@@ -16074,12 +16405,22 @@ Future<void> _confirmData(BuildContext context, IdentityController c, IdentityIn
     typed = await _typeToConfirm(context, 'Clear data of "${i.name}"?', 'Closes its tabs and erases its cookies, storage, cache and history. The identity, its lock and its bookmarks stay.', i.name);
     if (typed == null) return;
   }
+  Map<Object?, Object?> result = const <Object?, Object?>{};
   try {
-    await GeckoApi.clearData(i.id, confirm: typed);
-    if (i.id == c.activeId) await c.loadTabs();
-    if (context.mounted) _say(context, 'Data cleared');
+    result = await GeckoApi.clearData(i.id, confirm: typed);
   } catch (e) {
     if (context.mounted) _say(context, _plain(e));
+    return;
+  } finally {
+    if (i.id == c.activeId) {
+      try { await c.loadTabs(); } catch (_) {}
+    }
+  }
+  if (context.mounted) {
+    final storage = result['geckoStorage'];
+    _say(context, storage == 'clear_requested'
+        ? 'History and tabs cleared. GeckoView storage cleanup was requested; completion cannot be confirmed.'
+        : 'History and tabs cleared.');
   }
 }
 Future<void> showIdentityEditor(BuildContext context, IdentityController c, {IdentityInfo? edit, bool temporary = false}) async {
@@ -17608,10 +17949,16 @@ class PasswordsScreen extends StatefulWidget {
 }
 class _PasswordsScreenState extends State<PasswordsScreen> {
   Timer? _clipTimer;
+  bool _showPassword = false;
   @override
   void initState() {
     super.initState();
     unawaited(widget.store.ensureLoaded());
+  }
+  @override
+  void dispose() {
+    _clipTimer?.cancel();
+    super.dispose();
   }
   void _toast(String m) {
     if (!mounted) return;
@@ -17628,36 +17975,51 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
     _toast('$what copied. Clipboard clears in 30 seconds.');
   }
   Future<void> _edit(PasswordEntry? existing) async {
+    if (!widget.store.ready) {
+      _toast(widget.store.loadError ?? 'Passwords are still loading');
+      return;
+    }
+    _showPassword = false;
     final site = TextEditingController(text: existing?.site ?? widget.currentHost);
     final user = TextEditingController(text: existing?.user ?? '');
     final pass = TextEditingController(text: existing?.password ?? '');
     final note = TextEditingController(text: existing?.note ?? '');
     final ok = await showDialog<bool>(
       context: context,
-      builder: (c) => AlertDialog(
-        title: Text(existing == null ? 'Add login' : 'Edit login'),
-        content: SingleChildScrollView(
-          child: Column(mainAxisSize: MainAxisSize.min, children: [
-            TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
-            TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
-            TextField(
-              controller: pass,
-              decoration: InputDecoration(
-                labelText: 'Password',
-                suffixIcon: IconButton(
-                  tooltip: 'Generate',
-                  icon: const Icon(Icons.casino_outlined),
-                  onPressed: () => pass.text = generatePassword(),
+      builder: (c) => StatefulBuilder(
+        builder: (c, setDialogState) => AlertDialog(
+          title: Text(existing == null ? 'Add login' : 'Edit login'),
+          content: SingleChildScrollView(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              TextField(controller: site, decoration: const InputDecoration(labelText: 'Website')),
+              TextField(controller: user, decoration: const InputDecoration(labelText: 'Username / email')),
+              TextField(
+                controller: pass,
+                obscureText: !_showPassword,
+                decoration: InputDecoration(
+                  labelText: 'Password',
+                  suffixIcon: Row(mainAxisSize: MainAxisSize.min, children: [
+                    IconButton(
+                      tooltip: _showPassword ? 'Hide password' : 'Show password',
+                      icon: Icon(_showPassword ? Icons.visibility_off : Icons.visibility),
+                      onPressed: () => setDialogState(() => _showPassword = !_showPassword),
+                    ),
+                    IconButton(
+                      tooltip: 'Generate',
+                      icon: const Icon(Icons.casino_outlined),
+                      onPressed: () => pass.text = generatePassword(),
+                    ),
+                  ]),
                 ),
               ),
-            ),
-            TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
-          ]),
+              TextField(controller: note, decoration: const InputDecoration(labelText: 'Note (optional)')),
+            ]),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
+          ],
         ),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-          TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Save')),
-        ],
       ),
     );
     final entry = PasswordEntry(
@@ -17672,7 +18034,20 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
     pass.dispose();
     note.dispose();
     if (ok == true && entry.site.isNotEmpty && entry.password.isNotEmpty) {
-      await widget.store.upsert(entry);
+      try {
+        await widget.store.upsert(entry);
+        _toast('Password saved');
+      } catch (e) {
+        _toast('Could not save password: $e');
+      }
+    }
+  }
+  Future<void> _remove(PasswordEntry entry) async {
+    try {
+      await widget.store.remove(entry);
+      _toast('Password removed');
+    } catch (e) {
+      _toast('Could not remove password: $e');
     }
   }
   @override
@@ -17681,13 +18056,25 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
       appBar: AppBar(backgroundColor: kBar, title: const Text('Passwords')),
       floatingActionButton: FloatingActionButton(
         backgroundColor: kGreen,
-        onPressed: () => _edit(null),
+        onPressed: widget.store.ready ? () => _edit(null) : null,
         child: const Icon(Icons.add),
       ),
       body: ListenableBuilder(
         listenable: widget.store,
         builder: (context, _) {
           final items = widget.store.items;
+          if (!widget.store.ready) {
+            return Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  Text(widget.store.loadError ?? 'Loading saved passwords…', textAlign: TextAlign.center),
+                  if (widget.store.loadError != null)
+                    TextButton(onPressed: () => widget.store.ensureLoaded(), child: const Text('Retry')),
+                ]),
+              ),
+            );
+          }
           if (items.isEmpty) {
             return const Center(
               child: Padding(
@@ -17710,7 +18097,7 @@ class _PasswordsScreenState extends State<PasswordsScreen> {
                   IconButton(
                       tooltip: 'Copy username', icon: const Icon(Icons.person_outline), onPressed: () => _copy(e.user, 'Username')),
                   IconButton(tooltip: 'Copy password', icon: const Icon(Icons.key), onPressed: () => _copy(e.password, 'Password')),
-                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => widget.store.remove(e)),
+                  IconButton(tooltip: 'Delete', icon: const Icon(Icons.delete_outline), onPressed: () => _remove(e)),
                 ]),
               ),
           ]);
@@ -18261,5 +18648,69 @@ class NetworkAddressPolicyTest {
         assertTrue(GhostleafNetworkPolicy.phishingReasons("login.paypal.com").isEmpty())
         assertTrue(GhostleafNetworkPolicy.phishingReasons("secure.hdfcbank.com").isEmpty())
     }
+}
+GHOSTLEAF_EOF
+
+
+mkdir -p test
+cat > test/password_store_test.dart <<'GHOSTLEAF_EOF'
+import 'dart:convert';
+import 'package:flutter_test/flutter_test.dart';
+import '../lib/services/secure_stores.dart';
+
+PasswordEntry entry() => const PasswordEntry(
+  id: 'p1', site: 'example.com', user: 'alice', password: 'secret', note: '',
+);
+
+void main() {
+  test('malformed vault data is not treated as an empty password list', () async {
+    var writes = 0;
+    final store = PasswordStore(
+      readBlob: () async => '{broken',
+      writeBlob: (json) async { writes++; },
+    );
+    await store.ensureLoaded();
+    expect(store.ready, isFalse);
+    expect(store.loadError, isNotNull);
+    await expectLater(store.upsert(entry()), throwsA(isA<StateError>()));
+    expect(writes, 0);
+    expect(store.items, isEmpty);
+  });
+
+  test('failed save does not change the in-memory password list', () async {
+    final store = PasswordStore(
+      readBlob: () async => '[]',
+      writeBlob: (json) async => throw StateError('storage full'),
+    );
+    await store.ensureLoaded();
+    await expectLater(store.upsert(entry()), throwsA(isA<StateError>()));
+    expect(store.items, isEmpty);
+  });
+
+  test('failed delete preserves the in-memory entry', () async {
+    final store = PasswordStore(
+      readBlob: () async => jsonEncode([{
+        'id': 'p1', 'site': 'example.com', 'user': 'alice',
+        'password': 'secret', 'note': '',
+      }]),
+      writeBlob: (json) async => throw StateError('storage full'),
+    );
+    await store.ensureLoaded();
+    expect(store.items, hasLength(1));
+    await expectLater(store.remove(store.items.single), throwsA(isA<StateError>()));
+    expect(store.items, hasLength(1));
+  });
+
+  test('successful save commits memory only after the encrypted blob write returns', () async {
+    String? written;
+    final store = PasswordStore(
+      readBlob: () async => '[]',
+      writeBlob: (json) async { written = json; },
+    );
+    await store.ensureLoaded();
+    await store.upsert(entry());
+    expect(store.items.single.password, 'secret');
+    expect(jsonDecode(written!) as List<dynamic>, hasLength(1));
+  });
 }
 GHOSTLEAF_EOF

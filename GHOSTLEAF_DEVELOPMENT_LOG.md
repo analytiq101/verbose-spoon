@@ -740,3 +740,23 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Grouped source changes: request sensor-based landscape on fullscreen entry; restore the exact prior Activity orientation on exit; keep orientation logic independent of a nullable WindowInsetsController; ignore duplicate fullscreen-state events to avoid unnecessary application-wide rebuilds.
 - Added UI contract checks for orientation save/restore, nullable insets handling, duplicate-event suppression and stable keyed GeckoView surface.
 - No workflow/build or physical-device validation is claimed yet. The fullscreen transition still requires a new APK test on the Motorola Edge 20 Fusion. If a visible hitch remains, profile Flutter layout/platform-view resize and Android window-insets timing before further changes.
+
+
+## 2026-12-23 — Consolidated audit and grouped remediation batch prepared
+
+- Repository: analytiq101/verbose-spoon
+- Branch: ghostleaf/security-hardening-audit
+- Latest completed workflow before this batch: Build #210 / run 51244345676, commit f040a76b8d731b4dad194cd264aa568c8e029e16. Build and sign-release jobs succeeded; optional engine-check was skipped. This run predates the changes below and does not verify them.
+- Latest physical-device confirmations remain Build #206: install/launch, pull-to-refresh, webpage-content long-press context menu and YouTube All/Any time filter menus. User confirmed those results on Motorola Edge 20 Fusion / Android 13.
+- Source changes committed in tooling/generate-source.sh:
+  - GL-SEC-021: per-identity persistence locks and epochs; clear-data gates new identity access, invalidates delayed/queued tab writes, serializes history/title/tab writes with clear, and deletes history/tabs transactionally.
+  - GL-SEC-022: one atomic SQLite row update for lock/PIN settings; rollback in-memory lock state on persistence failure; lockAll uses the same method.
+  - GL-SEC-023: clear PIN comparison/pepper/HMAC output buffers and password vault blob plaintext byte arrays.
+  - GL-SEC-024: obscure password input by default; fail closed on malformed vault data; persist candidate password list before committing in-memory state; surface save/delete errors.
+  - GL-SEC-025: await tab persistence before acknowledging app background/explicit Exit; keep app open and report failure if tab persistence fails.
+  - GL-SEC-020 improvement: database clear is awaited and serialized; UI explicitly says GeckoView cleanup was requested and completion cannot be confirmed. No claim of verified disk erasure.
+- Added four Dart PasswordStore regression tests: malformed JSON does not become an empty vault; failed save does not mutate memory; failed delete preserves the entry; successful save commits after the write returns.
+- Updated tooling/verify-ui-contracts.py with source contracts for lock-state atomicity, PIN/HMAC/blob cleanup, password-vault behaviour, clear-data serialization and awaited Exit persistence.
+- Development record and security audit updated with GL-SEC-021 through GL-SEC-029. GL-SEC-026 download-finalization behaviour, GL-SEC-027 pending-wipe marker growth, GL-SEC-028 UI-thread download cleanup wait and GL-SEC-029 native regression-test gaps remain open/review items.
+- This log is included in the grouped commit; its resulting workflow is the single comprehensive verification run.
+- Next checkpoint: verify the single grouped workflow, inspect build/sign jobs and artifact, then device-test the new password, clear-data, lock/PIN, Exit persistence and fullscreen changes. Do not mark device tests passed from CI alone.

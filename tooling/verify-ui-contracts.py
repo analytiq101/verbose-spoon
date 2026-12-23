@@ -441,6 +441,79 @@ check("built-in filter installation completes before native boot exposes tabs",
 check("built-in content bridge is injected into both optional HTTP and HTTPS pages",
       '"matches": ["http://*/*", "https://*/*"]' in source)
 
+
+# Consolidated 2026-12-23 security remediation contracts.
+lock_start = source.index("@Synchronized\\n    fun setLock(")
+lock_end = source.index("@Synchronized\\n    fun lock(", lock_start)
+lock_body = source[lock_start:lock_end]
+check("identity lock and PIN configuration are persisted in one atomic row update",
+      "fun updateLockState(i: Identity)" in source and
+      "db.updateLockState(i)" in lock_body and
+      "db.update(i)" not in lock_body and
+      "db.updatePin(i)" not in lock_body)
+check("lock-all uses the same atomic lock-state persistence path",
+      "db.updateLockState(i)" in source[source.index("fun lockAll()"):source.index("fun verifyPin(")])
+check("PIN comparison and pepper buffers are cleared after use",
+      "matchesAndClear(sealPin(pin, salt), want)" in source and
+      "matchesAndClear(hashPin(pin, salt), want)" in source and
+      "peppered?.fill(0)" in source and
+      "digest?.fill(0)" in source)
+blob_get_start = source.index("fun blobGet(name: String)")
+blob_put_start = source.index("fun blobPut(name: String, json: String)", blob_get_start)
+blob_put_end = source.index("private class LimitedSink", blob_put_start)
+blob_source = source[blob_get_start:blob_put_end]
+check("password vault plaintext byte arrays are cleared after blob reads and writes",
+      "val plain = unseal(" in blob_source and
+      "try { String(plain, Charsets.UTF_8) } finally { plain.fill(0) }" in blob_source and
+      "val plain = json.toByteArray(Charsets.UTF_8)" in blob_source and
+      "plain.fill(0)" in blob_source)
+password_store_start = source.index("class PasswordStore extends ChangeNotifier")
+password_store_end = source.index("String generatePassword", password_store_start)
+password_store_source = source[password_store_start:password_store_end]
+check("password vault rejects malformed data instead of treating it as empty",
+      "loadError" in password_store_source and
+      "if (decoded is! List)" in password_store_source and
+      "Never reinterpret a damaged vault as empty" in password_store_source)
+check("password vault commits memory only after encrypted persistence succeeds",
+      "await _save(next);" in password_store_source and
+      password_store_source.index("await _save(next);") < password_store_source.index("items..clear()..addAll(next);"))
+check("password vault add/edit field is obscured by default with an explicit reveal toggle",
+      "obscureText: !_showPassword" in source and
+      "Hide password" in source and "Show password" in source)
+password_tests = Path("test/password_store_test.dart")
+check("password vault has regression tests for corruption and failed writes",
+      password_tests.exists() and
+      "malformed vault data is not treated as an empty password list" in password_tests.read_text(encoding="utf-8") and
+      "failed save does not change the in-memory password list" in password_tests.read_text(encoding="utf-8") and
+      "failed delete preserves the in-memory entry" in password_tests.read_text(encoding="utf-8"))
+check("identity clear-data gate blocks navigation while cleanup is running",
+      "private val clearing = HashSet<String>()" in source and
+      'NativeError("CLEARING"' in source and
+      "fun beginClear(id: String)" in source and
+      "fun completeClear(id: String)" in source)
+check("tab and history writes serialize against clear-data and reject stale snapshots",
+      "fun invalidatePersistence(identityId: String)" in source and
+      "fun withPersistenceLock(identityId: String" in source and
+      "persistenceEpoch(identityId) == expectedEpoch" in source and
+      "persistenceEpoch(tab.identityId) == epoch" in source and
+      "ids.isClearing(tab.identityId)" in source)
+check("identity clear-data removes tabs and history in one database transaction",
+      "fun clearBrowsingData(i: Identity)" in source and
+      "db.beginTransaction()" in source[source.index("fun clearBrowsingData(i: Identity)"):source.index("fun getPermission(")] and
+      "db.clearBrowsingData(i)" in source)
+check("clear-data reports GeckoView request status without claiming verified erasure",
+      "geckoStorage" in source and
+      "completion cannot be confirmed" in source and
+      "Data cleared')" not in source)
+check("identity lock-time tab persistence shares the clear-data serialization lock",
+      "withPersistenceLock(identityId)" in source and
+      "persistenceEpoch(identityId) == epoch" in source[source.index("private fun onIdentityLocked"):source.index("fun releaseAllPermanent")])
+check("background and explicit exit await tab persistence before locking/closing",
+      "fun persistAllAwaited(done: (Exception?) -> Unit)" in source and
+      "tabs.persistAllAwaited { error ->" in source and
+      "Reply.fail(r, error)" in source and
+      "_toast('Could not save tabs before exit:" in source)
+
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
     print(("PASS" if passed else "FAIL") + ": " + name)

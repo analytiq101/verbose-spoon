@@ -91,3 +91,23 @@ For any failure, record the page/site, identity type, exact steps, expected resu
 - [ ] Verify fullscreen video enters landscape and restores the previous orientation on exit.
 - [ ] Confirm fullscreen entry/exit no longer causes a noticeable screen-transition hitch.
 - User clarified that the brief lag is in the screen transition, not a video playback freeze.
+
+
+## 2026-12-23 — Next grouped-build acceptance (not yet built)
+
+The following source changes are pending one consolidated CI run. Do not install an intermediate artifact from Build #210 as if it contains them.
+
+- [ ] Password vault: add/edit password is obscured by default; reveal/hide control works.
+- [ ] Password vault: add, edit and delete survive app restart; no success toast appears if storage write fails.
+- [ ] Clear one identity: tabs/history disappear; bookmarks and identity settings remain.
+- [ ] Clear one identity: quickly navigate/close tabs around the clear operation; no stale tab/history rows return.
+- [ ] Confirm the UI states that GeckoView storage cleanup was requested, not that physical erasure was verified.
+- [ ] Configure a PIN lock, restart, unlock successfully; verify lock method and PIN survive restart.
+- [ ] Change PIN lock settings repeatedly; verify no identity becomes stuck or incorrectly unlocked.
+- [ ] Exit from Home after tabs are open; reopen and verify the tabs were persisted according to restore settings.
+- [ ] Background the app with tabs open, then resume; verify identity lock and tab state are consistent.
+- [ ] Enter fullscreen; verify sensor landscape and restore the previous orientation on exit.
+- [ ] Confirm fullscreen entry/exit no longer causes a noticeable screen-transition hitch.
+- [ ] Test lock/identity removal while a download is active and while it is in final vault import; record the intended policy for completed downloads.
+
+Important limitations: GeckoView exposes no completion callback for clearDataForSessionContext, so a successful request is not proof of physical on-disk erasure. Native identity/vault concurrency and process-death tests remain incomplete. Build #210 predates the grouped changes. Build #206 remains the latest device-confirmed APK.
