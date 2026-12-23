@@ -358,3 +358,11 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Review found a lifecycle race in the new awaited appState(false) path: if persistence finished after a newer foreground event, its callback could still call appBackgrounded() and lock identities while the app was already visible.
 - Remediation in the follow-up grouped source change: appStateGeneration increments on each foreground/background event; a persistence callback is ignored when a newer lifecycle event supersedes it.
 - This guard is included before the final grouped verification run. No CI or device result is claimed yet.
+
+
+## 2026-12-23 — Follow-up CI verification notes
+
+- Build #213 (run 51248010538, commit 75cfb03) passed source generation, LeafShield/native source contracts, GeckoView pin validation, request-filter runtime and pull-to-refresh regression checks. Dart analysis completed with one non-fatal info diagnostic.
+- The expanded UI contract verifier then stopped at line 446 because the Kotlin method search used a double-escaped newline and searched for the literal characters backslash+n. This is a verifier defect, not an application source or compilation failure.
+- Corrected the verifier to search for the actual newline between the annotation and method declaration. The new source checks were independently checked against the generated-source text; Dart tests, native Kotlin tests and APK compilation still require the next workflow.
+- No APK was produced by Build #213. Do not treat it as a device-test artifact.

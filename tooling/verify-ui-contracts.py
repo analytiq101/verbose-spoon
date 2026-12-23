@@ -443,8 +443,8 @@ check("built-in content bridge is injected into both optional HTTP and HTTPS pag
 
 
 # Consolidated 2026-12-23 security remediation contracts.
-lock_start = source.index("@Synchronized\\n    fun setLock(")
-lock_end = source.index("@Synchronized\\n    fun lock(", lock_start)
+lock_start = source.index("@Synchronized\n    fun setLock(")
+lock_end = source.index("@Synchronized\n    fun lock(", lock_start)
 lock_body = source[lock_start:lock_end]
 check("identity lock and PIN configuration are persisted in one atomic row update",
       "fun updateLockState(i: Identity)" in source and

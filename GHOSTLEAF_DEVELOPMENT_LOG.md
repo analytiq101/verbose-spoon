@@ -767,3 +767,10 @@ Build #192 stopped because the static check expected candidate API and request-p
 - After the first grouped push, review of persistAllAwaited() identified a race: a delayed background-persistence callback could call appBackgrounded() after a newer resume event.
 - Added appStateGeneration to Core. A newer foreground event invalidates the old callback; only the latest lifecycle generation may lock identities after persistence.
 - This follow-up is part of the same remediation batch. Build #211 predates this guard and is not the final acceptance build; the next workflow will verify the corrected source.
+
+
+## 2026-12-23 — UI verifier newline fix
+
+- Build #213 reached the expanded UI contract step after source generation, native contracts, GeckoView pin and runtime checks passed. Dart analysis passed with one non-fatal info.
+- The verifier failed at line 446 because the new Kotlin method search used a double-escaped newline. Corrected the Python string to search for the actual newline.
+- Dart tests, native Kotlin tests and APK build did not run in #213. The next workflow is required to verify them; no APK was produced.

@@ -296,3 +296,11 @@ GhostLeaf is complete only when:
 - Build #211 (run [51247420643](https://github.com/analytiq101/verbose-spoon/actions/runs/51247420643)) failed in the early static contract step only. The assertion expected exact one-line strings `finally { derived.fill(0) }` and `finally { dk.fill(0); input.fill(0) }`, while the generated Kotlin correctly uses multi-line `finally` blocks and also clears the peppered PIN, digest, derived HMAC key and input buffers. No Dart analysis, native compilation/tests, APK build or signing ran in #211. This is a brittle CI assertion mismatch, not evidence that the application code failed to compile.
 - Corrective action: make the source contract check formatting-independent while still requiring the `sealPin` cleanup and `hmacHex` cleanup operations. Preserve all prior completion-register history; do not replace the register with a short summary.
 - Next gate: one grouped workflow after the correction commit. If CI passes, install/test its APK on the phone, especially fullscreen orientation/transition lag, lock/unlock, password vault, clear-data concurrency and Exit persistence. Keep DNS rebinding, GeckoView wipe completion, process-death and production signing explicitly open until evidenced.
+
+
+## 2026-12-23 — Follow-up verification
+
+- Build #213 / run 51248010538 used commit 75cfb03b6fabfb6c05248dd1f7862eebbcfacae4.
+- Passed: source generation, LeafShield/native source contracts, GeckoView dependency pin, request-filter runtime and pull-to-refresh regression guard. Dart analysis completed with one non-fatal info.
+- Failed: expanded UI contract verifier line 446 due to a double-escaped newline in the new Kotlin method lookup. The source checks themselves were validated against the generated-source text; the Python verifier now searches for the actual newline.
+- Dart tests, native Kotlin tests and APK build did not run. No Build #213 APK exists. The next corrected workflow must pass before an artifact is offered for phone testing.
