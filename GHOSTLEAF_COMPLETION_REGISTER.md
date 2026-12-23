@@ -261,3 +261,15 @@ GhostLeaf is complete only when:
 - GL-SEC-020 is only partially remediated: GeckoView has no completion callback for session-context storage deletion, so the result says clear_requested; actual erasure and durable process-death retry remain unverified.
 - One push-triggered comprehensive workflow is now expected to verify generated source, static contracts, Flutter analysis/tests, native tests and split-ABI APK compilation. No separate diagnostic workflow is intended.
 - Production signing is still unavailable until the user configures a production keystore. Physical-device acceptance remains necessary for browser gestures, YouTube filters, identity lifecycle, DNS/Tor and storage clearing.
+
+
+## 2026-12-23 — Build #206 physical-device confirmation
+
+- Device: Motorola Edge 20 Fusion, Android 13 (user-confirmed).
+- Build: #206, workflow run [51237919189](https://github.com/analytiq101/verbose-spoon/actions/runs/51237919189), commit `6c0ebff410e3c0e54e7ab6ec29f93c8cf232922c`.
+- Artifact: `GhostLeaf-Test-206` (artifact ID `17622418608`); DEBUG-signed test APK, not a production release.
+- Physical-device results reported by user: APK installed and launches; pull-to-refresh works; webpage-content long-press context menu works. These are device-confirmed results, not inferred from CI.
+- CI: build and sign-release jobs succeeded; optional `engine-check` job was skipped. UI contracts 87/87, Dart tests 84, request-filter runtime 34 cases, Gradle build, split-ABI APK generation and signing/checksum steps succeeded.
+- Remaining acceptance: YouTube “All” / “Any time” filter menu selection, Home/Back/Exit, screenshot protection, identity separation and lifecycle, file/dialog/UPI/HTTP/Web Share/background audio, clear-data persistence/erasure, downloads/vault, and other checklist cases. Do not mark these passed until explicitly tested.
+- Security limitation: GL-SEC-020 remains partial; GeckoView storage deletion completion and durable retry/physical erasure are not proven. Production signing is not configured.
+- Next task: continue review of remaining security/runtime gaps and finish the grouped device-acceptance checklist. Avoid an Actions run unless a meaningful grouped source change is ready.
