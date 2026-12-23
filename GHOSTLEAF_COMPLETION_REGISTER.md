@@ -352,3 +352,11 @@ GhostLeaf is complete only when:
 
 ### Next task
 Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and complete the new Build #216 section of the device checklist. Do not call GhostLeaf complete until device acceptance and the remaining open audit items are addressed.
+
+## 2026-12-23 — Permission-management UI completion (source batch; CI pending)
+
+- Repository: `analytiq101/verbose-spoon`; branch: `ghostleaf/security-hardening-audit`.
+- Updated the generated `PermissionsScreen` so saved per-site decisions can be changed to Allow, Block, or Reset to the secure deny-by-default state. Changes are scoped to the selected identity and the screen reloads the stored decision after each action.
+- Added explicit UI disclosure that Android runtime permission requests remain denied by native platform policy; a saved GeckoView site-level allow cannot override Android-level denial. This avoids implying camera/microphone/location access is granted when the OS permission bridge rejects it.
+- Added static integration contracts for all three permission actions and the platform-denial disclosure. No workflow has been run for this source change; it is part of the larger four-area GhostLeaf batch.
+

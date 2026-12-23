@@ -138,3 +138,31 @@ Important limitations: GeckoView exposes no completion callback for clearDataFor
 - [ ] Verify screenshot protection remains ON by default and app-lock behaviour is correct.
 
 CI cannot verify physical storage erasure: GeckoView exposes no completion callback for clearDataForSessionContext. Build #216 has not yet been device-tested.
+
+## Four-area completion batch — next consolidated APK
+
+### Permission management
+- [ ] Open Permissions for a permanent identity; allow a supported site permission and verify the saved decision survives reopening.
+- [ ] Change the same site permission to Block; verify the stored state changes.
+- [ ] Reset a decision and verify the secure deny-by-default state is restored.
+- [ ] Confirm Android runtime permissions (including camera/microphone) remain denied unless an explicit native permission flow is implemented; site-level settings must not claim to override Android denial.
+- [ ] Repeat in a second identity and verify decisions do not leak between identities.
+
+### Phishing and malicious-site protection
+- [ ] Verify GeckoView Safe Browsing is enabled by default and displays a warning for a known test threat.
+- [ ] Verify deceptive-brand, punycode and suspicious-login host heuristics block navigation and show the reason.
+- [ ] Verify a one-time user approval applies only to the exact blocked URL and does not disable protection globally.
+- [ ] Verify ordinary legitimate sites, including banking and YouTube, do not trigger false-positive blocks.
+
+### Home screen and interface
+- [ ] Verify GhostLeaf branding, identity selector, address/search, security shield, shortcuts, bookmarks and privacy-controlled recent sites.
+- [ ] Verify Home, Bookmarks, Search, Tabs and More each execute their intended action.
+- [ ] Exercise every More-sheet action and confirm no dead buttons or unhandled dispatch IDs.
+
+### Final lifecycle and regression checks
+- [ ] Rotate the device during browsing, dialogs, fullscreen and identity switching; verify no lost/crashed session.
+- [ ] Background/resume and repeatedly create/close tabs; monitor stability and memory.
+- [ ] Switch identities while pages and downloads are active; verify cookies, permissions, history and tabs remain isolated.
+- [ ] Cancel downloads, lock identities, exit and restart; verify streams close and partial plaintext staging is removed.
+- [ ] Re-test YouTube All/Any-time filters, pull-to-refresh, webpage long-press, fullscreen/orientation, Home/Back/Exit and every navigation control.
+

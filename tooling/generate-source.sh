@@ -9602,6 +9602,7 @@ class PermissionsScreen extends StatefulWidget {
 class _PermissionsScreenState extends State<PermissionsScreen> {
   List<Map<Object?, Object?>> _rows = const [];
   bool _loading = true;
+  final Set<String> _busyRows = <String>{};
   @override
   void initState() {
     super.initState();
@@ -9616,38 +9617,75 @@ class _PermissionsScreenState extends State<PermissionsScreen> {
     }
     if (mounted) setState(() => _loading = false);
   }
+  Future<void> _changeDecision(Map<Object?, Object?> row, String choice) async {
+    final origin = (row['origin'] ?? '').toString();
+    final perm = (row['perm'] ?? '').toString();
+    final key = (row['key'] ?? '').toString();
+    final rowId = '$key|$perm';
+    if (origin.isEmpty || perm.isEmpty || key.isEmpty || _busyRows.contains(rowId)) return;
+    setState(() => _busyRows.add(rowId));
+    try {
+      if (choice == 'reset') {
+        await GeckoApi.removePermission(widget.identity.id, key, perm);
+      } else {
+        await GeckoApi.setPermission(widget.identity.id, origin, perm, choice == 'allow');
+      }
+      await _load();
+    } catch (e) {
+      if (mounted) _say(context, _plain(e));
+    } finally {
+      if (mounted) setState(() => _busyRows.remove(rowId));
+    }
+  }
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(backgroundColor: kBar, title: Text('Permissions: ${widget.identity.name}')),
       body: _loading
           ? const Center(child: CircularProgressIndicator())
-          : _rows.isEmpty
-              ? const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(24),
-                    child: Text('No saved decisions. Sites are denied location, notifications and similar powers by default, and a decision here applies to this identity only.',
-                        textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
-                  ),
-                )
-              : ListView(children: [
-                  for (final r in _rows)
-                    ListTile(
-                      title: Text(Uri.tryParse((r['origin'] ?? '').toString())?.host ?? (r['origin'] ?? '').toString()),
-                      subtitle: Text('${r['perm']}: ${r['value'] == 1 ? 'allowed' : 'blocked'}'),
-                      trailing: IconButton(
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () async {
-                          try {
-                            await GeckoApi.removePermission(widget.identity.id, (r['key'] ?? '').toString(), (r['perm'] ?? '').toString());
-                            await _load();
-                          } catch (e) {
-                            if (context.mounted) _say(context, _plain(e));
-                          }
-                        },
-                      ),
-                    ),
-                ]),
+          : Column(children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 8),
+                child: Text(
+                  'Decisions apply only to this identity. Sites are denied by default. Android runtime permissions remain denied by platform policy; a site-level allow cannot override that restriction.',
+                  style: TextStyle(fontSize: 12, color: Colors.white60),
+                ),
+              ),
+              Expanded(
+                child: _rows.isEmpty
+                    ? const Center(
+                        child: Padding(
+                          padding: EdgeInsets.all(24),
+                          child: Text('No saved site decisions. All supported site permissions are currently denied by default.',
+                              textAlign: TextAlign.center, style: TextStyle(color: Colors.white54)),
+                        ),
+                      )
+                    : ListView(children: [
+                        for (final r in _rows)
+                          Builder(builder: (context) {
+                            final origin = (r['origin'] ?? '').toString();
+                            final perm = (r['perm'] ?? '').toString();
+                            final key = (r['key'] ?? '').toString();
+                            final rowId = '$key|$perm';
+                            final busy = _busyRows.contains(rowId);
+                            return ListTile(
+                              title: Text(Uri.tryParse(origin)?.host ?? origin),
+                              subtitle: Text('$perm: ${r['value'] == 1 ? 'allowed' : 'blocked'}'),
+                              trailing: PopupMenuButton<String>(
+                                enabled: !busy,
+                                tooltip: 'Change site permission',
+                                onSelected: (choice) => unawaited(_changeDecision(r, choice)),
+                                itemBuilder: (_) => const [
+                                  PopupMenuItem(value: 'allow', child: Text('Allow for this identity')),
+                                  PopupMenuItem(value: 'block', child: Text('Block for this identity')),
+                                  PopupMenuItem(value: 'reset', child: Text('Reset to deny by default')),
+                                ],
+                              ),
+                            );
+                          }),
+                      ]),
+              ),
+            ]),
     );
   }
 }

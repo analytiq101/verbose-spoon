@@ -390,3 +390,11 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Artifact GhostLeaf-Test-216 (ID 17627497670) contains three DEBUG-SIGNED testing APKs. ARM64 APK SHA-256: eb6cd316c55aa4e3c11dbea6459cd577e96a7c083c5d68f9be86c2e37d698f8f.
 - GL-SEC-021 through GL-SEC-025 and GL-SEC-030 are CI/source-contract verified, but device acceptance and deeper failure-injection/concurrency tests remain outstanding.
 - GL-SEC-020 remains partial: GeckoView storage cleanup completion and physical erasure cannot be verified through the available API.
+
+## 2026-12-23 — Permission-management UI completion (source batch; CI pending)
+
+- Repository: `analytiq101/verbose-spoon`; branch: `ghostleaf/security-hardening-audit`.
+- Updated the generated `PermissionsScreen` so saved per-site decisions can be changed to Allow, Block, or Reset to the secure deny-by-default state. Changes are scoped to the selected identity and the screen reloads the stored decision after each action.
+- Added explicit UI disclosure that Android runtime permission requests remain denied by native platform policy; a saved GeckoView site-level allow cannot override Android-level denial. This avoids implying camera/microphone/location access is granted when the OS permission bridge rejects it.
+- Added static integration contracts for all three permission actions and the platform-denial disclosure. No workflow has been run for this source change; it is part of the larger four-area GhostLeaf batch.
+

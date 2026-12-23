@@ -43,6 +43,19 @@ check("bottom navigation callbacks are wired",
                         "Search": "_focusSearch", "Tabs": "_showTabs",
                         "More": "_showMoreSheet"})
 
+permissions_start = source.index("class PermissionsScreen extends StatefulWidget")
+permissions_end = source.index("class SecurityCenterScreen extends StatefulWidget", permissions_start)
+permissions_ui = source[permissions_start:permissions_end]
+check("site permission manager can allow, block and reset identity-scoped decisions",
+      "GeckoApi.setPermission(widget.identity.id, origin, perm, choice == 'allow')" in permissions_ui
+      and "GeckoApi.removePermission(widget.identity.id, key, perm)" in permissions_ui
+      and "PopupMenuItem(value: 'allow'" in permissions_ui
+      and "PopupMenuItem(value: 'block'" in permissions_ui
+      and "PopupMenuItem(value: 'reset'" in permissions_ui)
+check("permission manager discloses that Android runtime permission denial remains authoritative",
+      "Android runtime permissions remain denied by platform policy" in permissions_ui
+      and "callback.reject()" in source)
+
 # Security and native browser integration contracts.
 check("screenshot protection defaults ON",
       'GeckoHost.flag(this, "screenshotProtection", true)' in source)
