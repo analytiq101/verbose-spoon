@@ -45,8 +45,10 @@ jobs:
           set -euo pipefail
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           test -x "$SDKMANAGER"
-          yes | "$SDKMANAGER" --licenses >/dev/null
-          "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0"
+          yes | "$SDKMANAGER" --licenses >/dev/null 2>&1 || true
+          "$SDKMANAGER" "platforms;android-37.2" "build-tools;37.0.0" "platform-tools"
+          test -f "$ANDROID_HOME/platforms/android-37.2/android.jar"
+          "$SDKMANAGER" --list_installed | grep -E 'platforms;android-37.2|build-tools;37.0.0'
 
       - name: Create Android scaffold
         run: |
@@ -87,6 +89,349 @@ jobs:
 
       - name: Generate GhostLeaf Android and Dart source
         run: bash tooling/generate-source.sh
+
+      - name: Verify LeafShield and native security contracts
+        shell: bash
+        run: |
+          python3 - <<'PYNATIVE'
+          from pathlib import Path
+          tabs = Path('android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt').read_text(encoding='utf-8')
+          browser = Path('android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Browser.kt').read_text(encoding='utf-8')
+          core = Path('android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Core.kt').read_text(encoding='utf-8')
+          browser_ui = Path('lib/ui/browser_screen.dart').read_text(encoding='utf-8')
+          identity_ui = Path('lib/ui/identity_screens.dart').read_text(encoding='utf-8')
+          settings = Path('lib/services/settings_store.dart').read_text(encoding='utf-8')
+          privacy_test = Path('android/app/src/test/kotlin/com/ghostleaf/ghostleaf/DownloadPrivacyTest.kt')
+          probe_test = Path('android/app/src/test/kotlin/com/ghostleaf/ghostleaf/ProbeConfidenceTest.kt')
+          seed = [line.strip() for line in Path('leafshield/nsfw-domains.txt').read_text(encoding='utf-8').splitlines()
+                  if line.strip() and not line.lstrip().startswith('#')]
+          required = [
+              'val victims = live.filter { it !== keep }',
+              'PipSessionHolder.closeWindowFor(s)',
+              'MediaPlaybackController.stopFor(ctx, s)',
+              'closeAllOf(identityId)',
+              'ids.keys.lock(identityId)',
+          ]
+          missing = [item for item in required if item not in tabs]
+          if missing:
+              raise SystemExit('Native identity/session hardening contract missing: ' + ', '.join(missing))
+          if '"url" to safeDownloadDisplayOrigin(r.uri)' not in browser:
+              raise SystemExit('Download offers must expose origin only, not the full URL')
+          if 'job.finished.await' not in browser or 'job.finished.countDown()' not in browser:
+              raise SystemExit('Native download cleanup must wait for active worker completion')
+          if 'DOWNLOAD_CLEANUP_TIMEOUT' not in core:
+              raise SystemExit('Destructive identity wipe must fail closed on download cleanup timeout')
+          if ('acceptingDownloads = false' not in browser or 'if (!acceptingDownloads)' not in browser
+                  or 'fun resumeAfterPanic()' not in browser or 'downloads.resumeAfterPanic()' not in core):
+              raise SystemExit('Panic cleanup must gate new download offers/starts until identity cleanup completes')
+          quick_browser = browser_ui.split('Future<void> _quickPanic()', 1)[1].split('Future<void> _exitApp()', 1)[0]
+          quick_identity = identity_ui.split('Future<void> _quickPanic()', 1)[1].split('Future<void> _wipeAll()', 1)[0]
+          wipe_identity = identity_ui.split('Future<void> _wipeAll()', 1)[1].split('@override', 1)[0]
+          if quick_browser.index('await _downloads.cancelAll()') > quick_browser.index("await GeckoApi.panic('quick'"):
+              raise SystemExit('Browser Quick Panic must cancel Dart downloads before native identity destruction')
+          if quick_identity.index('await widget.controller.downloads.cancelAll()') > quick_identity.index("await GeckoApi.panic('quick'"):
+              raise SystemExit('Security Centre Quick Panic must cancel Dart downloads before native identity destruction')
+          if wipe_identity.index('await widget.controller.downloads.cancelAll()') > wipe_identity.index("await GeckoApi.panic('everything'"):
+              raise SystemExit('Erase Everything must cancel Dart downloads before native identity destruction')
+          if not privacy_test.is_file():
+              raise SystemExit('Download URL privacy regression tests were not generated')
+          if 'ghostleaf_learning' in tabs or 'learningPrefs' in tabs:
+              raise SystemExit('Probe evidence must be memory-only, not plaintext SharedPreferences')
+          if 'probeQualifies(evidenceMap, signal)' not in tabs or 'ids.isLocked(tab.identityId)' not in tabs:
+              raise SystemExit('Probe promotion must use per-origin evidence and require an unlocked identity')
+          if 'ids.onRemoved' not in tabs or 'clearLearningForIdentity' not in tabs:
+              raise SystemExit('Probe evidence and identity filter settings must be cleared on identity deletion')
+          if 'dismissedLearned' not in settings or not probe_test.is_file():
+              raise SystemExit('Learned-rule dismissal UI or Probe confidence regression tests are missing')
+          if len(seed) < 20 or len(seed) != len(set(seed)):
+              raise SystemExit('LeafShield NSFW seed is too small or contains duplicate domains')
+          source = Path('tooling/generate-source.sh').read_text(encoding='utf-8')
+          if 'Identity database field authentication/decryption failed' not in source:
+              raise SystemExit('GL-SEC-019 regression: authenticated DB decryption failures must not become empty strings')
+          if 'finally { plain.fill(0) }' not in source or 'finally { cur.fill(0); nxt.fill(0) }' not in source:
+              raise SystemExit('GL-SEC-018 regression: plaintext buffers must be cleared on success and failure')
+          if ('private fun sealPin(' not in source or 'derived.fill(0)' not in source
+                  or 'peppered?.fill(0)' not in source):
+              raise SystemExit('GL-SEC-018 regression: derived PIN and peppered PIN material must be cleared')
+          if ('fun hmacHex(' not in source or 'digest?.fill(0)' not in source
+                  or 'dk.fill(0)' not in source or 'input.fill(0)' not in source):
+              raise SystemExit('GL-SEC-018 regression: derived HMAC key, digest and input buffers must be cleared')
+          if 'Reply.io(result)' not in source or 'gecko_storage_clear_submitted' not in source:
+              raise SystemExit('GL-SEC-020 regression: clear-data database work must be awaited and Gecko status must not claim verified erasure')
+          if 'Io.run { if (!i.temporary) { db.clearHistory(i); db.replaceTabs(i, emptyList()) } }' in source:
+              raise SystemExit('GL-SEC-020 regression: fire-and-forget history/tab deletion is forbidden')
+          print('Verified LeafShield seed, identity teardown, download cleanup, privacy-safe Probe learning and GL-SEC-018/019/020 source contracts.')
+          PYNATIVE
+      - name: Verify exact GeckoView dependency pin
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYGUARD'
+          from pathlib import Path
+          gradle_lines = Path("android/app/build.gradle.kts").read_text(encoding="utf-8").splitlines()
+          expected = 'implementation("org.mozilla.geckoview:geckoview-omni:162.0.20261214154921")'
+          count = sum(line.strip() == expected for line in gradle_lines)
+          expected_count = 3  # The generator emits the same app dependency in three Android build variants.
+          if count != expected_count:
+              raise SystemExit(
+                  f"Expected exactly {expected_count} pinned GeckoView dependency declarations; found {count}"
+              )
+          if "geckoview-omni:162.+" in "\n".join(gradle_lines):
+              raise SystemExit("Floating GeckoView version selector is forbidden.")
+          print("Exact tested GeckoView dependency pin verified.")
+          PYGUARD
+          if grep -Fq 'geckoview-omni:162.+' android/app/build.gradle.kts; then
+            echo '::error::Floating GeckoView version selector is forbidden.'
+            exit 1
+          fi
+          echo 'Exact tested GeckoView dependency pin verified.'
+      - name: Patch generated settings-store compatibility issues
+        run: python3 tooling/patch-generated-settings.py
+      - name: Apply Probe and Rules stage integration
+        run: |
+          set -euo pipefail
+          python3 tooling/apply-probe-rules-integration.py
+          grep -q 'fun probeCandidates' android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt
+          grep -q "probeCandidates" android/app/src/main/kotlin/com/ghostleaf/ghostleaf/MainActivity.kt
+          grep -q 'ProbeStagePanel' lib/ui/screens.dart
+          echo "Probe evidence API and Rules UI integration verified."
+      - name: Polish Probe and Rules managers and background tabs
+        run: python3 tooling/patch-probe-rules-ui-and-background-tabs.py
+      - name: Add Probe and Rules master on/off switch
+        run: python3 tooling/patch-probe-rules-master-switch.py
+      - name: Add privacy-safe request-pattern evidence to Probe
+        run: python3 tooling/patch-probe-request-evidence.py
+      - name: Verify generated Probe evidence API
+        shell: bash
+        run: |
+          python3 - <<'PYPROBE'
+          from pathlib import Path
+          tabs = Path('android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt').read_text(encoding='utf-8')
+          if 'learningPrefs' in tabs or 'ghostleaf_learning' in tabs:
+              raise SystemExit('Probe evidence must not be persisted as plaintext SharedPreferences')
+          for required in ('learningEvidence.entries', 'pathPatterns', 'queryKeys', 'requestCount', 'probeCandidates'):
+              if required not in tabs:
+                  raise SystemExit('Generated Probe evidence API missing: ' + required)
+          if 'ids.isLocked(identityId)' not in tabs or 'identity.temporary' not in tabs:
+              raise SystemExit('Probe candidate API must require an unlocked, non-temporary identity')
+          print('Verified memory-only Probe candidates and bounded request-pattern evidence.')
+          PYPROBE
+      - name: Keep background Gecko media sessions active on tab switches
+        run: python3 tooling/patch-background-media-tab-switch.py
+      - name: Remove obsolete learned-host helper
+        run: python3 tooling/fix-unused-learned-host-helper.py
+      - name: Make a side-by-side test package without replacing installed GhostLeaf
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTEST'
+          from pathlib import Path
+          gradle = Path('android/app/build.gradle.kts')
+          text = gradle.read_text()
+          old = 'applicationId = "com.ghostleaf.ghostleaf"'
+          new = 'applicationId = "com.ghostleaf.ghostleaf.test"'
+          if text.count(old) != 1:
+              raise SystemExit('Expected exactly one GhostLeaf applicationId in generated Gradle file')
+          gradle.write_text(text.replace(old, new))
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
+          text = manifest.read_text()
+          if text.count('android:label="GhostLeaf"') != 1:
+              raise SystemExit('Expected exactly one GhostLeaf app label')
+          manifest.write_text(text.replace('android:label="GhostLeaf"', 'android:label="GhostLeaf Test"'))
+          print('Side-by-side package ID: com.ghostleaf.ghostleaf.test')
+          PYTEST
+      - name: Generate bundled tracker rules from GhostLeaf's own policy
+        run: |
+          set -euo pipefail
+          python3 - <<'PYRULES'
+          from pathlib import Path
+          import ipaddress
+          import json
+          import re
+          def valid_rule_host(host):
+              if not isinstance(host, str) or len(host) > 253 or host != host.lower():
+                  return False
+              if '*' in host or host.endswith('.') or '..' in host:
+                  return False
+              if re.fullmatch(r'[0-9]+(?:\.[0-9]+){3}', host):
+                  return False
+              try:
+                  ipaddress.ip_address(host)
+                  return False
+              except ValueError:
+                  pass
+              labels = host.split('.')
+              if len(labels) < 2:
+                  return False
+              label_pattern = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?')
+              return all(1 <= len(label) <= 63 and label_pattern.fullmatch(label) for label in labels)
+          assert valid_rule_host('doubleclick.net')
+          assert valid_rule_host('metrics.example.co.in')
+          for invalid in ('localhost', '*.example.com', '.example.com', 'example..com',
+                          'example.com.', '-bad.example', 'bad-.example', '256.256.256.256',
+                          'UPPER.example', 'bad host.example', '8.8.8.8',
+                          '256.256.256.256', '999.1.1.1'):
+              assert not valid_rule_host(invalid), f'Unexpectedly accepted rule host: {invalid}'
+          source = Path('lib/security/security_shield.dart').read_text(encoding='utf-8')
+          match = re.search(r"const Map<String, List<String>> kTrackerRuleCategories = \{(.*?)\n\s*\};", source, re.S)
+          if not match:
+              raise SystemExit('Could not locate GhostLeaf rule registry')
+          categories = {}
+          for key, body in re.findall(r"'([a-z_]+)'\s*:\s*\[(.*?)\]", match.group(1), re.S):
+              hosts = re.findall(r"'([^']+)'", body)
+              if not hosts or any(not valid_rule_host(host) for host in hosts):
+                  raise SystemExit(f'Invalid GhostLeaf DNS host rule in category: {key}')
+              if len(hosts) != len(set(hosts)):
+                  raise SystemExit(f'Duplicate host rule in category: {key}')
+              categories[key] = sorted(hosts)
+          expected = {'advertising', 'analytics', 'social', 'attribution', 'adult_content'}
+          if set(categories) != expected:
+              raise SystemExit(f'Rule categories mismatch: {sorted(categories)}')
+          flattened = [host for group in categories.values() for host in group]
+          if len(flattened) != len(set(flattened)):
+              raise SystemExit('A host appears in more than one GhostLeaf category')
+          Path('android/app/src/main/assets/ghostleaf/blocked_hosts.js').write_text(
+              '// Generated exclusively from GhostLeaf security_shield.dart\n'
+              'var GHOSTLEAF_RULES_BY_CATEGORY = ' + json.dumps(categories, separators=(',', ':')) + ';\n'
+              'var GHOSTLEAF_BLOCKED_HOSTS = Object.keys(GHOSTLEAF_RULES_BY_CATEGORY).reduce(function(all, key) { return all.concat(GHOSTLEAF_RULES_BY_CATEGORY[key]); }, []);\n',
+              encoding='utf-8'
+          )
+          print('Validated GhostLeaf categories: ' + ', '.join(f'{key}={len(value)}' for key, value in categories.items()))
+          PYRULES
+      - name: Verify nested-scroll pull-to-refresh regression guard
+        run: |
+          python3 - <<'PYGUARD'
+          from pathlib import Path
+          source = Path('tooling/generate-source.sh').read_text(encoding='utf-8')
+          checks = {
+              'nested scroller detection': 'function nestedScrollerAt(target, event)' in source,
+              'touch composed path inspection': "event.composedPath()" in source,
+              'shadow-root host traversal': 'el.getRootNode().host' in source,
+              'touchstart passes the original event': 'nestedScrollerAt(target, event)' in source,
+              'native refresh checks nested touch state': 'isTouchingNestedScroller(identityId, tabId)' in source,
+              'refresh only after release': 'MotionEvent.ACTION_UP' in source and 'tabs.reload(identityId, tabId)' in source,
+          }
+          failed = [name for name, passed in checks.items() if not passed]
+          for name, passed in checks.items():
+              print(('PASS' if passed else 'FAIL') + ': ' + name)
+          if failed:
+              raise SystemExit('Nested-scroll refresh regression guard failed: ' + ', '.join(failed))
+          PYGUARD
+      - name: Test generated request-filter runtime
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs');
+          const vm = require('node:vm');
+          const assert = require('node:assert/strict');
+          let requestHandler = null;
+          let messageHandler = null;
+          const removedListeners = [];
+          const browser = {
+            runtime: { onMessage: { addListener(handler) { messageHandler = handler; } } },
+            tabs: { onRemoved: { addListener(handler) { removedListeners.push(handler); } } },
+            dns: {
+              calls: [],
+              async resolve(host) {
+                this.calls.push(host);
+                if (host === 'private-rebind.example') return { addresses: ['127.0.0.1', '93.184.216.34'] };
+                if (host === 'dns-failure.example') throw new Error('DNS lookup failed');
+                if (host === 'dns-proxy.example') throw new Error('NS_ERROR_UNKNOWN_PROXY_HOST');
+                if (host === 'dns-proxy-name.example') {
+                  const error = new Error('Remote DNS is delegated');
+                  error.name = 'NS_ERROR_UNKNOWN_PROXY_HOST';
+                  throw error;
+                }
+                return { addresses: ['93.184.216.34'] };
+              }
+            },
+            webRequest: {
+              onBeforeRequest: {
+                addListener(handler) { requestHandler = handler; }
+              }
+            }
+          };
+          const source =
+            fs.readFileSync('android/app/src/main/assets/ghostleaf/blocked_hosts.js', 'utf8') +
+            '\n' +
+            fs.readFileSync('android/app/src/main/assets/ghostleaf/background.js', 'utf8');
+          vm.runInNewContext(source, { browser, URL, Set, Map, Object, String, Number, Math, Array, RegExp, Promise });
+          async function run() {
+            assert.equal(typeof requestHandler, 'function', 'request filter listener must register');
+            const blocked = async (url, tabId = 1) => (await requestHandler({ url, tabId })).cancel === true;
+            const configure = (tabId, config) => messageHandler({ cmd: 'ghostleaf-tab-config', config }, { tab: { id: tabId } });
+            const cases = [
+              ['https://doubleclick.net/ads.js', true, 'exact tracker host'],
+              ['https://sub.doubleclick.net/ads.js', true, 'tracker subdomain'],
+              ['https://DOUBLECLICK.NET./ads.js', true, 'case and trailing-dot normalization'],
+              ['https://notdoubleclick.net/ads.js', false, 'suffix-boundary protection'],
+              ['https://doubleclick.net.evil.example/ads.js', false, 'lookalike suffix must not match'],
+              ['https://example.com/page', false, 'ordinary public site'],
+              ['https://example.com./page', false, 'public trailing-dot hostname'],
+              ['https://private-rebind.example/', true, 'DNS answer containing a private address'],
+              ['wss://private-rebind.example/socket', true, 'WebSocket DNS answer containing a private address'],
+              ['wss://example.com/socket', false, 'public WebSocket hostname'],
+              ['https://dns-failure.example/', true, 'DNS failure is blocked closed'],
+              ['https://dns-proxy.example/', false, 'remote SOCKS DNS error message'],
+              ['https://dns-proxy-name.example/', false, 'remote SOCKS DNS error name'],
+              ['http://127.0.0.1/admin', true, 'IPv4 loopback'],
+              ['http://10.0.0.8/private', true, 'private IPv4 network'],
+              ['http://192.0.0.8/', true, 'IETF protocol-assignment IPv4'],
+              ['http://192.0.2.1/', true, 'reserved documentation IPv4'],
+              ['http://192.88.99.1/', true, 'deprecated 6to4 relay IPv4'],
+              ['http://198.51.100.1/', true, 'reserved documentation IPv4'],
+              ['http://203.0.113.1/', true, 'reserved documentation IPv4'],
+              ['http://[::808:808]/', true, 'deprecated IPv4-compatible IPv6'],
+              ['http://[2002:c0a8:101::1]/', true, '6to4 transition IPv6'],
+              ['http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/', true, 'Teredo transition IPv6'],
+              ['http://[fec0::1]/', true, 'deprecated IPv6 site-local'],
+              ['http://[2001:db8::1]/', true, 'IPv6 documentation range'],
+              ['http://[64:ff9b:1::1]/', true, 'local-use NAT64'],
+              ['http://8.8.8.8/', false, 'public IPv4 address']
+            ];
+            for (const [url, expected, label] of cases) {
+              assert.equal(await blocked(url), expected, label + ': ' + url);
+            }
+            configure(7, {
+              categories: { advertising: true, analytics: true, social: true, attribution: true },
+              allow: ['doubleclick.net'],
+              block: ['example.org'],
+              customRules: [
+                { host: 'manual.example', enabled: true },
+                { host: 'disabled.example', enabled: false }
+              ]
+            });
+            configure(9, {
+              categories: { advertising: false, analytics: true, social: true, attribution: true },
+              allow: [],
+              block: []
+            });
+            assert.equal(await blocked('https://doubleclick.net/ad.js', 7), false, 'allow exception overrides enabled tracker category');
+            assert.equal(await blocked('https://sub.doubleclick.net/ad.js', 7), false, 'allow exception covers subdomains');
+            assert.equal(await blocked('https://google-analytics.com/collect', 7), true, 'enabled analytics category remains blocked');
+            const dnsCallsBeforeBlockedHost = browser.dns.calls.length;
+            assert.equal(await blocked('https://example.org/page', 7), true, 'block exception forces blocking');
+            assert.equal(browser.dns.calls.length, dnsCallsBeforeBlockedHost, 'GhostLeaf-blocked host is canceled before DNS lookup');
+            assert.equal(await blocked('https://sub.example.org/page', 7), true, 'block exception covers subdomains');
+            assert.equal(await blocked('https://notexample.org/page', 7), false, 'exception matching respects label boundary');
+            assert.equal(await blocked('https://manual.example/path', 7), true, 'enabled custom-list rule blocks');
+            assert.equal(await blocked('https://sub.manual.example/path', 7), true, 'custom-list rule covers subdomains');
+            assert.equal(await blocked('https://disabled.example/path', 7), false, 'disabled custom-list rule does not block');
+            configure(10, { categories: { adult_content: true }, allow: [], block: [] });
+            configure(11, { categories: { adult_content: false }, allow: [], block: [] });
+            assert.equal(await blocked('https://pornhub.com/video', 10), true, 'LeafShield adult-domain category blocks known adult sites');
+            assert.equal(await blocked('https://sub.xvideos.com/video', 10), true, 'LeafShield adult-domain rules cover subdomains');
+            assert.equal(await blocked('https://pornhub.com/video', 11), false, 'adult-site category can be disabled per tab');
+            assert.equal(await blocked('https://googlesyndication.com/ad.js', 9), false, 'disabled advertising category is not blocked');
+            assert.equal(await blocked('https://googlesyndication.com/ad.js', 8), true, 'another tab retains its independent default policy');
+            assert.equal(await blocked('http://127.0.0.1/', 7), true, 'local-network protection cannot be bypassed by allow');
+            for (const fn of removedListeners) fn(7);
+            assert.equal(await blocked('https://doubleclick.net/ad.js', 7), true, 'removed tab configuration is discarded');
+            console.log('Passed ' + (cases.length + 10) + ' generated request-filter runtime cases.');
+          }
+          run().catch((error) => { console.error(error); process.exitCode = 1; });
+          NODE
+      - run: flutter pub get
 
       - name: Resolve Flutter packages
         run: flutter pub get
