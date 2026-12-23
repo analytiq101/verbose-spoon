@@ -1406,6 +1406,7 @@ GHOSTLEAF_EOF
 mkdir -p "$(dirname android/app/src/main/kotlin/com/ghostleaf/ghostleaf/IdentityDb.kt)"
 cat > android/app/src/main/kotlin/com/ghostleaf/ghostleaf/IdentityDb.kt <<'GHOSTLEAF_EOF'
 package com.ghostleaf.ghostleaf
+import java.io.IOException
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
