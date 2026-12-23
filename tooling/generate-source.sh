@@ -16,7 +16,6 @@ GHOSTLEAF_EOF
 mkdir -p "$(dirname android/app/src/main/AndroidManifest.xml)"
 cat > android/app/src/main/AndroidManifest.xml <<'GHOSTLEAF_EOF'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
     <!-- The only permissions GhostLeaf asks for. No storage, location, camera, microphone or contacts. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />

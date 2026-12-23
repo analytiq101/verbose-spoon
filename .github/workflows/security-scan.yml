@@ -154,8 +154,10 @@ jobs:
               raise SystemExit('MainActivity must use singleTop and an empty task affinity to avoid task-hijacking exposure')
           if 'minSdk = 29' not in gradle_app:
               raise SystemExit('GhostLeaf minimum Android version must remain API 29 or newer')
-          if 'minSdk = 26' in gradle_app or 'android:minSdkVersion="29"' not in manifest or 'android:targetSdkVersion="36"' not in manifest:
-              raise SystemExit('Manifest SDK declarations and Gradle minimum SDK must agree at API 29 / target API 36')
+          if 'minSdk = 26' in gradle_app or gradle_app.count('minSdk = 29') < 3:
+              raise SystemExit('Every generated app Gradle configuration must enforce minSdk 29 or newer')
+          if '<uses-sdk' in manifest:
+              raise SystemExit('SDK versions must be configured in Gradle, not AndroidManifest.xml (AGP 9+)')
           source = Path('tooling/generate-source.sh').read_text(encoding='utf-8')
           if 'Identity database field authentication/decryption failed' not in source:
               raise SystemExit('GL-SEC-019 regression: authenticated DB decryption failures must not become empty strings')

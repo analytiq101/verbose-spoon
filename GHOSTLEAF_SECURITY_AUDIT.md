@@ -508,3 +508,11 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Security Scan #12 confirmed the MainActivity singleTop change but exposed that the generator contains two app Gradle defaultConfig blocks; the first patch changed only one, so the effective compiled APK still reported minSdk 26. This is corrected by replacing every generated minSdk declaration with API 29 and adding matching manifest uses-sdk metadata (min 29 / target 36).
 - The source-only MobSFScan task-hijacking findings were attached to the remaining private PiP singleTask activity. That activity is explicitly non-exported and uses a dedicated task affinity for PiP session reuse; do not change its launch mode or affinity without device-level PiP regression testing. The manifest now declares the actual Gradle target SDK so source scanners do not incorrectly assume the Flutter default.
 - New CI assertions check the generated manifest and Gradle configuration together and fail if any API 26 declaration remains. Build and compiled-APK scan must pass before API 29 hardening is considered verified.
+
+
+## 2026-12-23 — Build #241 manifest SDK declaration correction
+
+- Build #241 stopped at Android manifest processing because Android Gradle Plugin 9.5 rejects `<uses-sdk>` declarations in the app manifest. This was a build-configuration error introduced by the scanner-metadata experiment, not an app runtime defect.
+- Removed the manifest `<uses-sdk>` element. The API 29 minimum remains configured in all three generated Gradle app configuration blocks, and CI now asserts all three are present and that no API 26 value remains. SDK versions stay in Gradle, as required by AGP 9+.
+- The source-only MobSFScan parser may continue to report task-hijacking heuristics because it does not resolve Gradle's target SDK. The compiled APK's MobSF report is the authoritative source for the actual target/minimum SDK values. The private PiP activity remains non-exported and retains its dedicated task affinity and singleTask launch behaviour pending device-level PiP validation.
+- Build and compiled-APK scan must pass before API 29 hardening is marked verified.
