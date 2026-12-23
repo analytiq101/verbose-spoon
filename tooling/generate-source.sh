@@ -876,6 +876,8 @@ class Core(private val act: FragmentActivity) {
     init { tabs.activity = act }
     private var started = false
     private var booting = false
+    /** Invalidates delayed background callbacks when the app resumes before persistence completes. */
+    private var appStateGeneration = 0L
     private val bootWaiters = mutableListOf<Pair<MethodChannel.Result, () -> Unit>>()
     fun attach(engine: FlutterEngine) {
         val m = engine.dartExecutor.binaryMessenger
@@ -981,11 +983,17 @@ class Core(private val act: FragmentActivity) {
             "touch" -> Reply.ui(r) { ids.touch(c.s("id")); null }
             "sweep" -> Reply.ui(r) { ids.sweep(c.argument<String>("foreground")); null }
             "appState" -> if (c.b("foreground", true)) {
+                appStateGeneration += 1L
                 Reply.ui(r) { ids.sweep(null); null }
             } else {
+                val generation = ++appStateGeneration
                 tabs.persistAllAwaited { error ->
-                    if (error != null) Reply.fail(r, error)
-                    else {
+                    if (generation != appStateGeneration) {
+                        // A newer foreground/background event superseded this delayed callback.
+                        Reply.ok(r, null)
+                    } else if (error != null) {
+                        Reply.fail(r, error)
+                    } else {
                         ids.appBackgrounded()
                         Reply.ok(r, null)
                     }

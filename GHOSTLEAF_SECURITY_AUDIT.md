@@ -322,7 +322,7 @@ The user instructed that the ongoing audit stop and implementation begin from co
 
 - Evidence: appState(false) and _exitApp() could return/close the Activity after persistAll() had merely queued asynchronous database writes.
 - Remediation in the pending grouped source batch: persistAllAwaited() serializes current tab snapshots and calls back only after writes finish; the native appState(false) response is delayed until persistence completes; explicit Exit remains open and reports an error if tab persistence fails.
-- CI and process-kill/device acceptance are pending.
+- A follow-up lifecycle generation guard now prevents a delayed background callback from locking identities after the app has resumed. CI and process-kill/device acceptance are pending.
 
 ### GL-SEC-026 — A session download already in final vault-import stage may finish after identity lock (review item; not yet classified as a defect)
 
@@ -351,3 +351,10 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - GL-SEC-020 is improved but remains partial: history/tab deletion is serialized and awaited, the UI reports clear_requested, and storage completion is still not observable or durably retried after process death.
 - The last completed workflow before this batch is Build #210; its success does not verify these pending changes.
 - The grouped commit is intended to trigger exactly one consolidated verification workflow. Do not launch additional workflows.
+
+
+### GL-SEC-030 — Delayed background persistence could lock identities after the app resumed (medium; source remediation prepared)
+
+- Review found a lifecycle race in the new awaited appState(false) path: if persistence finished after a newer foreground event, its callback could still call appBackgrounded() and lock identities while the app was already visible.
+- Remediation in the follow-up grouped source change: appStateGeneration increments on each foreground/background event; a persistence callback is ignored when a newer lifecycle event supersedes it.
+- This guard is included before the final grouped verification run. No CI or device result is claimed yet.

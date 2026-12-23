@@ -111,3 +111,5 @@ The following source changes are pending one consolidated CI run. Do not install
 - [ ] Test lock/identity removal while a download is active and while it is in final vault import; record the intended policy for completed downloads.
 
 Important limitations: GeckoView exposes no completion callback for clearDataForSessionContext, so a successful request is not proof of physical on-disk erasure. Native identity/vault concurrency and process-death tests remain incomplete. Build #210 predates the grouped changes. Build #206 remains the latest device-confirmed APK.
+
+- [ ] Rapidly background and resume while tab persistence is still running; verify a stale background callback does not lock identities after the app is visible again.

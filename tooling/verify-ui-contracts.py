@@ -514,6 +514,13 @@ check("background and explicit exit await tab persistence before locking/closing
       "Reply.fail(r, error)" in source and
       "_toast('Could not save tabs before exit:" in source)
 
+
+check("delayed background persistence cannot lock identities after a newer resume event",
+      "private var appStateGeneration = 0L" in source and
+      "appStateGeneration += 1L" in source and
+      "val generation = ++appStateGeneration" in source and
+      "generation != appStateGeneration" in source)
+
 failed = [name for name, passed in checks if not passed]
 for name, passed in checks:
     print(("PASS" if passed else "FAIL") + ": " + name)

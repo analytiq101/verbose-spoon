@@ -760,3 +760,10 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Development record and security audit updated with GL-SEC-021 through GL-SEC-029. GL-SEC-026 download-finalization behaviour, GL-SEC-027 pending-wipe marker growth, GL-SEC-028 UI-thread download cleanup wait and GL-SEC-029 native regression-test gaps remain open/review items.
 - This log is included in the grouped commit; its resulting workflow is the single comprehensive verification run.
 - Next checkpoint: verify the single grouped workflow, inspect build/sign jobs and artifact, then device-test the new password, clear-data, lock/PIN, Exit persistence and fullscreen changes. Do not mark device tests passed from CI alone.
+
+
+## 2026-12-23 — Lifecycle race caught during final review
+
+- After the first grouped push, review of persistAllAwaited() identified a race: a delayed background-persistence callback could call appBackgrounded() after a newer resume event.
+- Added appStateGeneration to Core. A newer foreground event invalidates the old callback; only the latest lifecycle generation may lock identities after persistence.
+- This follow-up is part of the same remediation batch. Build #211 predates this guard and is not the final acceptance build; the next workflow will verify the corrected source.

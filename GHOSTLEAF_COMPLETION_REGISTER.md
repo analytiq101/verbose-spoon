@@ -43,7 +43,7 @@
    - Lock/PIN configuration uses one atomic SQL row update; in-memory settings roll back on persistence failure.
    - PIN comparison, pepper/HMAC output and password-blob plaintext byte arrays are cleared in finally blocks.
    - Password vault input is obscured by default with explicit reveal; malformed data is not treated as empty; save/delete commits memory only after persistence succeeds.
-   - App background/explicit Exit awaits tab persistence before returning success.
+   - App background/explicit Exit awaits tab persistence before returning success; an app-state generation guard prevents stale background completion from locking identities after resume.
    - Clear-data UI says GeckoView cleanup was requested and does not claim verified disk erasure.
    - Four Dart PasswordStore regression tests are generated.
 2. tooling/verify-ui-contracts.py
@@ -62,6 +62,7 @@
 - GL-SEC-027: pending Gecko wipe markers accumulate and are retried on each runtime start; safe retention policy remains open.
 - GL-SEC-028: Quick Panic and Activity teardown can wait for download cleanup on the UI thread.
 - GL-SEC-029: native identity/vault transaction, corruption, clear-data concurrency and process-death regression tests remain incomplete.
+- GL-SEC-030: lifecycle generation guard is in source; CI and device acceptance are pending.
 - DNS rebinding and Tor remote-DNS behaviour still need security review and device/network testing.
 - Screenshot protection, app-lock, Home/Back/Exit, file picker, JavaScript prompts, UPI, Web Share, background audio, downloads/vault recovery and identity lifecycle still require phone acceptance where unchecked in the checklist.
 - Production signing is not configured. Workflow artifacts use a debug signing fallback when no production keystore is supplied.
@@ -78,4 +79,4 @@
 
 ## Next task
 
-Inspect the single workflow triggered by this grouped commit and its artifact, then use that APK for the new device-acceptance checklist. Keep unresolved items visible rather than calling GhostLeaf complete.
+Build #211 is an intermediate run and predates the lifecycle-generation follow-up. Inspect the corrected follow-up workflow and its artifact, then use that APK for the new device-acceptance checklist. Keep unresolved items visible rather than calling GhostLeaf complete.
