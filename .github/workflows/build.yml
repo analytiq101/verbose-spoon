@@ -137,6 +137,9 @@ jobs:
               raise SystemExit('Native download cleanup must wait for active worker completion')
           if 'DOWNLOAD_CLEANUP_TIMEOUT' not in core:
               raise SystemExit('Destructive identity wipe must fail closed on download cleanup timeout')
+          if ('acceptingDownloads = false' not in browser or 'if (!acceptingDownloads)' not in browser
+                  or 'fun resumeAfterPanic()' not in browser or 'downloads.resumeAfterPanic()' not in core):
+              raise SystemExit('Panic cleanup must gate new download offers/starts until identity cleanup completes')
           quick_browser = browser_ui.split('Future<void> _quickPanic()', 1)[1].split('Future<void> _exitApp()', 1)[0]
           quick_identity = identity_ui.split('Future<void> _quickPanic()', 1)[1].split('Future<void> _wipeAll()', 1)[0]
           wipe_identity = identity_ui.split('Future<void> _wipeAll()', 1)[1].split('@override', 1)[0]

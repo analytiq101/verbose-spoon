@@ -439,3 +439,11 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Expanded blocking to the complete 192.0.0.0/24 IETF protocol-assignment range, deprecated 192.88.99.0/24 6to4 relay range and IPv6 documentation range 2001:db8::/32.
 - Added generated WebExtension runtime cases for 192.0.0.8, 192.88.99.1 and 2001:db8::1.
 - These checks validate address classification only. DNS rebinding against GeckoView's actual socket and resolver/proxy behavior remain open for device-level testing.
+
+
+## 2026-12-23 — Panic/download admission race
+
+- Review found a race in native panic cleanup: dropAll() took a snapshot of pending offers and active jobs, but a new Gecko download offer or start could arrive after that snapshot and before identity destruction completed.
+- Remediation: native download admission is now gated atomically with the cleanup snapshot. New offers are closed immediately and new starts are rejected while cleanup is active. The gate is reopened only after a successful panic identity operation; on cleanup failure or Activity teardown it remains closed.
+- A generated native source contract checks that the gate, offer/start rejection and successful-panic reopening are all present.
+- Verification boundary: CI/source tests can verify the gate and compile it, but an on-device slow-stream and concurrent-offer stress test remains required.

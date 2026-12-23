@@ -565,7 +565,13 @@ class GeckoDownloads(private val ctx: Context) {
         n = n.replace(Regex("""[\\/:*?"<>|\p{Cntrl}]"""), "_").trim().trim('.')
         return if (n.isEmpty()) "download" else n.take(120)
     }
+    @Volatile private var acceptingDownloads = true
+    @Synchronized
     fun offer(identityId: String, tabId: String, r: WebResponse) {
+        if (!acceptingDownloads) {
+            try { r.body?.close() } catch (e: Exception) { }
+            return
+        }
         val b = ByteArray(12)
         rnd.nextBytes(b)
         val token = b.joinToString("") { "%02x".format(it) }
@@ -581,7 +587,12 @@ class GeckoDownloads(private val ctx: Context) {
         val o = offers.remove(token) ?: return
         try { o.response.body?.close() } catch (e: Exception) { }
     }
+    @Synchronized
     fun start(identityId: String, token: String, maxBytes: Long) {
+        if (!acceptingDownloads) {
+            offers.remove(token)?.let { try { it.response.body?.close() } catch (e: Exception) { } }
+            throw NativeError("CLEANUP", "Downloads are temporarily disabled during security cleanup")
+        }
         val o = offers.remove(token) ?: throw NativeError("NO_DOWNLOAD", "This download offer expired")
         if (o.identityId != identityId) {
             try { o.response.body?.close() } catch (e: Exception) { }
@@ -678,8 +689,11 @@ class GeckoDownloads(private val ctx: Context) {
         }
     }
     fun dropAll(): Boolean {
-        offers.keys.toList().forEach { drop(it) }
-        val jobs = active.values.toList()
+        val jobs = synchronized(this) {
+            acceptingDownloads = false
+            offers.keys.toList().forEach { drop(it) }
+            active.values.toList()
+        }
         jobs.forEach { job ->
             synchronized(job) {
                 job.cancelled = true
@@ -694,6 +708,10 @@ class GeckoDownloads(private val ctx: Context) {
             if (remaining <= 0L || !job.finished.await(remaining, java.util.concurrent.TimeUnit.NANOSECONDS)) clean = false
         }
         return clean && active.isEmpty()
+    }
+    @Synchronized
+    fun resumeAfterPanic() {
+        acceptingDownloads = true
     }
 }
 /** Hosts one GeckoView. The tab it shows is chosen by the creation params, and ownership is checked natively. */
@@ -1208,6 +1226,7 @@ class Core(private val act: FragmentActivity) {
                         db.logEvent("panic", null, "quick")
                         mapOf("temporaryDestroyed" to count)
                     }
+                    downloads.resumeAfterPanic()
                     Reply.ok(result, response)
                 } catch (e: Exception) {
                     fail(result, e)

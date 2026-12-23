@@ -418,3 +418,13 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Regression coverage: added three generated request-filter runtime cases.
 - Remaining: DNS rebinding against GeckoView's actual connection, device-level download/identity races, crash recovery, Gecko storage deletion confirmation and production signing.
 - Workflow: pending.
+
+
+## 2026-12-23 — Panic/download admission race fix (Build #225 source batch)
+
+- Repository: `analytiq101/verbose-spoon`; branch: `ghostleaf/security-hardening-audit`.
+- Base checkpoint: `e63c3c97336740aeac853b108e10a6152136e1fe` (Build #224 source batch).
+- Files changed: `tooling/generate-source.sh`, `.github/workflows/build.yml`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`.
+- Fix: native download offers and starts are gated while panic cleanup snapshots and cancels jobs. The gate is reopened only after successful identity cleanup; failure and Activity teardown remain fail-closed.
+- Regression contract: verifies the gate is closed, offer/start admission is rejected, and successful panic reopens it.
+- Device stress testing with slow streams and concurrent offers remains required. Workflow: pending.
