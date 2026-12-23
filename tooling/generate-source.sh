@@ -1120,20 +1120,32 @@ class Core(private val act: FragmentActivity) {
             "permissions" -> Reply.io(r) { jsonToList(db.listPermissions(ids.open(id))) }
             "setPermission" -> Reply.io(r) { db.setPermission(ids.open(id), c.s("origin"), c.s("perm"), if (c.b("allow", false)) 1 else 0); null }
             "removePermission" -> Reply.io(r) { db.removePermission(ids.open(id), c.s("key"), c.s("perm")); null }
-            "clearData" -> Reply.ui(r) { clearIdentityData(id, c.argument<String>("confirm")); null }
+            "clearData" -> clearIdentityData(id, c.argument<String>("confirm"), r)
             "panic" -> Reply.ui(r) { panic(c.s("mode"), id, c.argument<String>("confirm")) }
             else -> r.notImplemented()
         }
     }
     /** Resets one identity's browsing environment (storage, history, tabs). The identity, its lock and its bookmarks stay. */
-    private fun clearIdentityData(id: String, confirm: String?) {
-        val i = ids.open(id)
-        if (!i.temporary && (confirm == null || confirm.trim() != i.name)) throw NativeError("CONFIRM", "Type the identity name to confirm")
-        tabs.closeAllOf(id)
-        GeckoHost.peek()?.storageController?.clearDataForSessionContext(i.contextId)
-        Io.run { if (!i.temporary) { db.clearHistory(i); db.replaceTabs(i, emptyList()) } }
-        db.logEvent("identity_data_cleared", id, "")
-        EventHub.emit("tabList", mapOf("identityId" to id, "tabs" to emptyList<Any>()))
+    private fun clearIdentityData(id: String, confirm: String?, result: MethodChannel.Result) {
+        try {
+            val i = ids.open(id)
+            if (!i.temporary && (confirm == null || confirm.trim() != i.name))
+                throw NativeError("CONFIRM", "Type the identity name to confirm")
+            tabs.closeAllOf(id)
+            val runtime = GeckoHost.peek()
+                ?: throw NativeError("ENGINE_UNAVAILABLE", "Browser storage engine is unavailable; no data was cleared")
+            // GeckoView exposes no completion callback here. A successful return means only that
+            // the clear request was submitted; database deletion below is awaited and failures surface.
+            runtime.storageController.clearDataForSessionContext(i.contextId)
+            Reply.io(result) {
+                if (!i.temporary) {
+                    db.clearHistory(i)
+                    db.replaceTabs(i, emptyList())
+                }
+                db.logEvent("identity_data_clear_requested", id, "gecko_storage_clear_submitted")
+                mapOf("database" to "cleared", "geckoStorage" to "clear_requested")
+            }
+        } catch (e: Exception) { fail(result, e) }
     }
     /**
      * quick: ends every temporary identity and locks every permanent one. Permanent identities survive.
@@ -1515,14 +1527,19 @@ class IdentityDb(ctx: Context, private val keys: KeyVault) :
             db.execSQL("CREATE INDEX idx_reading_identity ON identity_reading_list(identity_id, saved)")
         }
     }
-    private fun enc(i: Identity, col: String, s: String): ByteArray =
-        keys.seal(keys.key(i.id, i.wrappedKey), "${i.id}:$col", s.toByteArray(Charsets.UTF_8))
-    private fun dec(i: Identity, col: String, b: ByteArray): String =
-        try {
-            String(keys.open(keys.key(i.id, i.wrappedKey), "${i.id}:$col", b), Charsets.UTF_8)
+    private fun enc(i: Identity, col: String, s: String): ByteArray {
+        val plain = s.toByteArray(Charsets.UTF_8)
+        return try { keys.seal(keys.key(i.id, i.wrappedKey), "${i.id}:$col", plain) }
+        finally { plain.fill(0) }
+    }
+    private fun dec(i: Identity, col: String, b: ByteArray): String {
+        val plain = try {
+            keys.open(keys.key(i.id, i.wrappedKey), "${i.id}:$col", b)
         } catch (e: Exception) {
-            ""
+            throw IOException("Identity database field authentication/decryption failed", e)
         }
+        return try { String(plain, Charsets.UTF_8) } finally { plain.fill(0) }
+    }
     fun loadPermanent(): List<Identity> {
         val out = ArrayList<Identity>()
         readableDatabase.rawQuery(
@@ -2017,10 +2034,15 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
         EventHub.emit("identityRemoved", mapOf("identityId" to i.id, "reason" to why))
     }
     /** Stored form: version byte 2 followed by the Keystore HMAC of the PBKDF2 result. */
-    private fun sealPin(pin: String, salt: ByteArray): ByteArray = byteArrayOf(2) + keys.pepper(hashPin(pin, salt))
+    private fun sealPin(pin: String, salt: ByteArray): ByteArray {
+        val derived = hashPin(pin, salt)
+        return try { byteArrayOf(2) + keys.pepper(derived) } finally { derived.fill(0) }
+    }
     private fun hashPin(pin: String, salt: ByteArray, rounds: Int = 600_000): ByteArray {
-        val spec = PBEKeySpec(pin.toCharArray(), salt, rounds, 256)
-        return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        val chars = pin.toCharArray()
+        val spec = PBEKeySpec(chars, salt, rounds, 256)
+        try { return SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
+        finally { spec.clearPassword(); chars.fill('\u0000') }
     }
     @Synchronized
     fun setLock(id: String, method: String, pin: String?, autoLock: Boolean, lockSeconds: Int, reauth: Boolean) {
@@ -2379,10 +2401,18 @@ class KeyVault {
     }
     /** Deterministic keyed hash, used to look up a record without storing its plain text. */
     fun hmacHex(key: SecretKeySpec, text: String): String {
-        val dk = MessageDigest.getInstance("SHA-256").digest("hmac".toByteArray(Charsets.UTF_8) + key.encoded)
-        val mac = Mac.getInstance("HmacSHA256")
-        mac.init(SecretKeySpec(dk, "HmacSHA256"))
-        return mac.doFinal(text.toByteArray(Charsets.UTF_8)).joinToString("") { "%02x".format(it) }
+        val label = "hmac".toByteArray(Charsets.UTF_8)
+        val encoded = key.encoded
+        val seed = label + encoded
+        val dk = try { MessageDigest.getInstance("SHA-256").digest(seed) } finally {
+            label.fill(0); encoded.fill(0); seed.fill(0)
+        }
+        val input = text.toByteArray(Charsets.UTF_8)
+        return try {
+            val mac = Mac.getInstance("HmacSHA256")
+            mac.init(SecretKeySpec(dk, "HmacSHA256"))
+            mac.doFinal(input).joinToString("") { "%02x".format(it) }
+        } finally { dk.fill(0); input.fill(0) }
     }
     /** HMAC with a key that never leaves the Android Keystore, so a copied database cannot be brute-forced elsewhere. */
     @Synchronized
@@ -4906,8 +4936,11 @@ class VaultManager(private val ctx: Context) {
     }
     private fun readIndex(): JSONArray {
         if (!indexFile.exists()) return JSONArray()
+        val plain = try { unseal(indexFile.readBytes(), "index".toByteArray()) }
+        catch (e: Exception) {
+            throw IOException("Vault index is corrupt or cannot be authenticated; refusing to replace it", e)
+        }
         try {
-            val plain = unseal(indexFile.readBytes(), "index".toByteArray())
             val arr = JSONArray(String(plain, Charsets.UTF_8))
             for (i in 0 until arr.length()) {
                 val entry = arr.getJSONObject(i)
@@ -4919,11 +4952,10 @@ class VaultManager(private val ctx: Context) {
                     throw IOException("invalid vault index entry")
                 }
             }
-            plain.fill(0)
             return arr
         } catch (e: Exception) {
             throw IOException("Vault index is corrupt or cannot be authenticated; refusing to replace it", e)
-        }
+        } finally { plain.fill(0) }
     }
     private fun writeIndex(arr: JSONArray) {
         val tmp = File(dir, "index." + UUID.randomUUID().toString() + ".tmp")
@@ -4996,19 +5028,21 @@ class VaultManager(private val ctx: Context) {
                 FileInputStream(src).use { ins ->
                     var cur = ByteArray(CHUNK)
                     var nxt = ByteArray(CHUNK)
-                    var curN = readFully(ins, cur)
-                    var idx = 0L
-                    while (true) {
-                        val nxtN = if (curN == CHUNK) readFully(ins, nxt) else 0
-                        val last = nxtN <= 0
-                        md.update(cur, 0, curN)
-                        total += curN
-                        writeChunk(o, key, id, idx, last, cur, curN)
-                        if (last) break
-                        val t = cur; cur = nxt; nxt = t
-                        curN = nxtN
-                        idx++
-                    }
+                    try {
+                        var curN = readFully(ins, cur)
+                        var idx = 0L
+                        while (true) {
+                            val nxtN = if (curN == CHUNK) readFully(ins, nxt) else 0
+                            val last = nxtN <= 0
+                            md.update(cur, 0, curN)
+                            total += curN
+                            writeChunk(o, key, id, idx, last, cur, curN)
+                            if (last) break
+                            val t = cur; cur = nxt; nxt = t
+                            curN = nxtN
+                            idx++
+                        }
+                    } finally { cur.fill(0); nxt.fill(0) }
                 }
             }
             val hash = md.digest().joinToString("") { "%02x".format(it) }
@@ -5066,7 +5100,8 @@ class VaultManager(private val ctx: Context) {
                     val c = Cipher.getInstance("AES/GCM/NoPadding")
                     c.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, nonce))
                     c.updateAAD(aad(id, idx, last))
-                    sink.write(c.doFinal(ct))
+                    val plain = c.doFinal(ct)
+                    try { sink.write(plain) } finally { plain.fill(0); ct.fill(0); nonce.fill(0) }
                     if (last) break
                     idx++
                 }
