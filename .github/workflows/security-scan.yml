@@ -206,7 +206,7 @@ jobs:
           for attempt in $(seq 1 40); do
             BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n 1 || true)"
             if [ -n "$BUILD_RUN" ]; then
-            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n 1 || true)"
+              echo "BUILD_RUN=$BUILD_RUN" >> "$GITHUB_ENV"
               exit 0
             fi
             sleep 30
