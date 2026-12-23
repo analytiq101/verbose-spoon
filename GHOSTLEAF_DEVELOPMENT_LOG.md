@@ -812,3 +812,13 @@ Build #192 stopped because the static check expected candidate API and request-p
 - No browser feature or browsing behaviour changed. The GeckoView version remains pinned at 162.0.20261214154921.
 - Verification pending: one consolidated build/security run must prove Gradle resolves and locks the patched lint-tool dependencies. Do not claim CVEs resolved before the lockfile and Trivy report confirm it.
 - Outstanding device/runtime work: DNS rebinding at Gecko's actual socket, download/identity race stress, crash/process-death recovery, GeckoView storage deletion completion, fullscreen transition acceptance, and production signing.
+
+
+## 2026-12-23 — Build #238 / Security Scan #10 scaffold regression and correction
+
+- Both workflows failed on commit `3028fae10bad004ae13de6f8eebbf742de2d42e1`.
+- Root cause: the scaffold step copied the generated Flutter Android directory with `cp -R source android` while an `android/` directory already existed in the checkout. The result nested the generated project at `android/android/`; subsequent configuration expected `android/settings.gradle.kts` and failed with FileNotFoundError.
+- The build's SDK installation step completed; the failure was not an API 37.2 availability problem.
+- The security scan's MobSF command then failed because its pip-install step was skipped after the scaffold step failed. Missing SARIF files were downstream consequences, not independent scanner defects.
+- Correction: both workflows now remove the stale generated Android directory before copying the fresh Flutter scaffold. Security scan scaffold also now uses AGP 9.5.0 to match the build workflow and the previously recorded toolchain decision.
+- No application/browser source, UI, GeckoView behaviour or runtime dependency changed in this correction. One new consolidated build and scan are required to verify the dependency lock and scanners.

@@ -68,6 +68,7 @@ jobs:
           set -euo pipefail
           tmp="$(mktemp -d)"
           (cd "$tmp" && flutter create --org com.ghostleaf --project-name ghostleaf --platforms=android --no-pub ghostleaf)
+          rm -rf android
           cp -R "$tmp/ghostleaf/android" android
           python3 - <<'PYTOOL'
           from pathlib import Path

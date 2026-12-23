@@ -57,12 +57,13 @@ jobs:
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           (cd "$tmp" && flutter create --org com.ghostleaf --project-name ghostleaf --platforms=android --no-pub ghostleaf)
+          rm -rf android
           cp -R "$tmp/ghostleaf/android" android
           python3 - <<'PY'
           from pathlib import Path
           import re
           p = Path("android/settings.gradle.kts")
-          s, n = re.subn(r'(id\("com\.android\.application"\) version ")([0-9.]+)(")', r'\g<1>9.4.0\g<3>', p.read_text())
+          s, n = re.subn(r'(id\("com\.android\.application"\) version ")([0-9.]+)(")', r'\g<1>9.5.0\g<3>', p.read_text())
           if n != 1:
               raise SystemExit(f"Expected one AGP version, found {n}")
           p.write_text(s)

@@ -479,3 +479,13 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - MobSF analysed the DEBUG-SIGNED test APK. Its high findings include the expected debug certificate and a debug BuildConfig class inside GeckoView; this is not a production release assessment. It also reports minSdk 26 and the non-exported PiP activity's custom task affinity as warnings for review. The manifest's PiP activity is explicitly non-exported; do not remove its task affinity without checking PiP task behaviour on-device.
 - Semgrep reported zero findings; MobSF source heuristics include log/SQL pattern warnings that require source-level triage rather than treating every match as a confirmed vulnerability.
 - Still open: GeckoView's actual socket/DNS rebinding guarantee, real-device identity/download race stress, crash/process-death recovery, Gecko storage deletion completion (GeckoView exposes no completion callback), device regression acceptance, and production signing.
+
+
+## 2026-12-23 — Build #238 / Security Scan #10 scaffold regression and correction
+
+- Both workflows failed on commit `3028fae10bad004ae13de6f8eebbf742de2d42e1`.
+- Root cause: the scaffold step copied the generated Flutter Android directory with `cp -R source android` while an `android/` directory already existed in the checkout. The result nested the generated project at `android/android/`; subsequent configuration expected `android/settings.gradle.kts` and failed with FileNotFoundError.
+- The build's SDK installation step completed; the failure was not an API 37.2 availability problem.
+- The security scan's MobSF command then failed because its pip-install step was skipped after the scaffold step failed. Missing SARIF files were downstream consequences, not independent scanner defects.
+- Correction: both workflows now remove the stale generated Android directory before copying the fresh Flutter scaffold. Security scan scaffold also now uses AGP 9.5.0 to match the build workflow and the previously recorded toolchain decision.
+- No application/browser source, UI, GeckoView behaviour or runtime dependency changed in this correction. One new consolidated build and scan are required to verify the dependency lock and scanners.
