@@ -447,3 +447,13 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Remediation: native download admission is now gated atomically with the cleanup snapshot. New offers are closed immediately and new starts are rejected while cleanup is active. The gate is reopened only after a successful panic identity operation; on cleanup failure or Activity teardown it remains closed.
 - A generated native source contract checks that the gate, offer/start rejection and successful-panic reopening are all present.
 - Verification boundary: CI/source tests can verify the gate and compile it, but an on-device slow-stream and concurrent-offer stress test remains required.
+
+
+## 2026-12-23 — GeckoView process-isolation hardening (source change; CI/device verification pending)
+
+- Verified the pinned GeckoView dependency is 162.0.20261214154921. Mozilla's GeckoView API documents Fission as available since v75, the site-isolation strategy API since v132, and Android isolated content-service process support since v144. These APIs therefore predate the pinned v162 dependency.
+- Runtime creation now explicitly enables Fission and the isolated content service, selects STRATEGY_ISOLATE_EVERYTHING, and checks all three settings before creating the process-wide runtime. Startup fails closed if any required setting is not retained by the settings object.
+- Added a generated-source contract requiring the explicit settings and rejecting the old runtime creation path.
+- Expected trade-off: more renderer processes and potentially higher memory use. GeckoView crash/kill recovery already suspends affected tabs, but device testing must verify process spawn, browsing, memory pressure, renderer crashes, and recovery on the target Android device.
+- No claim of successful compilation, runtime activation, or device acceptance until the next full workflow and on-device tests pass.
+- DNS rebinding remains unresolved: webRequest DNS preflight does not pin the address used by Gecko's actual socket. Do not represent this change as a DNS rebinding fix.
