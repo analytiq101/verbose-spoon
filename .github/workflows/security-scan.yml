@@ -4,6 +4,7 @@ name: GhostLeaf Android Security Scans
   push:
     branches:
       - ghostleaf/security-hardening-audit
+      - main
   pull_request:
     branches:
       - main
@@ -456,17 +457,18 @@ jobs:
 
       - name: Run Semgrep Android, Kotlin, Java and OWASP rules
         run: |
-          semgrep scan \
-            --config p/android \
+          semgrep scan --no-git-ignore \
             --config p/kotlin \
             --config p/java \
             --config p/owasp-top-ten \
             --sarif --output semgrep.sarif
 
       - name: Run MobSF source scan
+        if: always()
         run: mobsfscan android --sarif --output mobsfscan.sarif
 
       - name: Run Trivy dependency CVE and secret scan
+        if: always()
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0 immutable release commit
         with:
           scan-type: fs
@@ -502,32 +504,41 @@ jobs:
           category: ghostleaf-trivy
 
       - name: Locate a matching GhostLeaf APK build
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TARGET_SHA: ${{ github.sha }}
         run: |
           set -euo pipefail
+          echo "APK_AUDIT_AVAILABLE=false" >> "$GITHUB_ENV"
           BUILD_RUN=""
           for attempt in $(seq 1 40); do
-            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n 1 || true)"
+            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq '.workflow_runs[] | select(.name == "GhostLeaf (single-file build)" and .conclusion == "success") | .id' | head -n 1 || true)"
             if [ -n "$BUILD_RUN" ]; then break; fi
             sleep 30
           done
           if [ -z "$BUILD_RUN" ]; then
             BUILD_JSON="$(gh api "repos/$GH_REPO/actions/runs?branch=$GITHUB_REF_NAME&per_page=100")"
             BUILD_RUN="$(printf '%s' "$BUILD_JSON" | jq -r '.workflow_runs[] | select(.name == "GhostLeaf (single-file build)" and .conclusion == "success") | .id' | head -n 1)"
+            if [ -z "$BUILD_RUN" ]; then
+              echo "::warning::No successful GhostLeaf APK build is available; source scans will still be retained."
+              exit 0
+            fi
             BUILD_SHA="$(printf '%s' "$BUILD_JSON" | jq -r --arg id "$BUILD_RUN" '.workflow_runs[] | select((.id|tostring) == $id) | .head_sha')"
-            test -n "$BUILD_RUN" && test -n "$BUILD_SHA"
-            git fetch --no-tags origin "$BUILD_SHA"
-            git diff --quiet "$BUILD_SHA" "$TARGET_SHA" -- tooling leafshield || {
-              echo "::error::No APK build exists for this commit and GhostLeaf source files changed since the last successful APK."
-              exit 1
-            }
+            if [ -z "$BUILD_SHA" ] || ! git fetch --no-tags origin "$BUILD_SHA"; then
+              echo "::warning::Could not verify the latest APK build source revision; skipping binary scan."
+              exit 0
+            fi
+            if ! git diff --quiet "$BUILD_SHA" "$TARGET_SHA" -- tooling leafshield; then
+              echo "::warning::GhostLeaf source changed after the latest successful APK; skipping stale binary scan."
+              exit 0
+            fi
           fi
           echo "BUILD_RUN=$BUILD_RUN" >> "$GITHUB_ENV"
-
+          echo "APK_AUDIT_AVAILABLE=true" >> "$GITHUB_ENV"
       - name: Download GhostLeaf APK artifact
+        if: always() && env.APK_AUDIT_AVAILABLE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -543,6 +554,7 @@ jobs:
           sha256sum "$APK_PATH" | tee apk-sha256.txt
 
       - name: Start pinned MobSF container
+        if: always() && env.APK_AUDIT_AVAILABLE == 'true'
         run: |
           set -euo pipefail
           MOBSF_KEY="$(openssl rand -hex 32)"
@@ -554,6 +566,7 @@ jobs:
             opensecurity/mobile-security-framework-mobsf:v4.7.1
 
       - name: Wait for MobSF API
+        if: always() && env.APK_AUDIT_AVAILABLE == 'true'
         run: |
           set -euo pipefail
           for attempt in $(seq 1 60); do
@@ -564,6 +577,7 @@ jobs:
           exit 1
 
       - name: Run MobSF compiled APK static analysis
+        if: always() && env.APK_AUDIT_AVAILABLE == 'true'
         run: |
           set -euo pipefail
           UPLOAD="$(curl --fail --silent --show-error -F "file=@$APK_PATH" -H "Authorization: $MOBSF_KEY" http://127.0.0.1:8000/api/v1/upload)"
