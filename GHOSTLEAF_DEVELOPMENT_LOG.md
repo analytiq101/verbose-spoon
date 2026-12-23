@@ -719,3 +719,15 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Confirmed that Gecko session-context cleanup exceptions are swallowed, history/tab deletion runs asynchronously through `Io.run`, and the native method returns before that DB task completes. The Flutter caller then immediately reloads tabs and displays “Data cleared” on a successful MethodChannel return.
 - This can misreport an unsuccessful cleanup and permits races with pending tab persistence. Recorded as GL-SEC-020 (high) with remediation and regression-test requirements in the security audit.
 - No application source was changed and no workflow was run. Include this finding with GL-SEC-018 and GL-SEC-019 in the next grouped source/test batch.
+
+
+## 2026-12-23 — Build #206 physical-device confirmation
+
+- Device: Motorola Edge 20 Fusion, Android 13 (user-confirmed).
+- Build: #206, workflow run [51237919189](https://github.com/analytiq101/verbose-spoon/actions/runs/51237919189), commit `6c0ebff410e3c0e54e7ab6ec29f93c8cf232922c`.
+- Artifact: `GhostLeaf-Test-206` (artifact ID `17622418608`); DEBUG-signed test APK, not a production release.
+- Physical-device results reported by user: APK installed and launches; pull-to-refresh works; webpage-content long-press context menu works. These are device-confirmed results, not inferred from CI.
+- CI: build and sign-release jobs succeeded; optional `engine-check` job was skipped. UI contracts 87/87, Dart tests 84, request-filter runtime 34 cases, Gradle build, split-ABI APK generation and signing/checksum steps succeeded.
+- Remaining acceptance: YouTube “All” / “Any time” filter menu selection, Home/Back/Exit, screenshot protection, identity separation and lifecycle, file/dialog/UPI/HTTP/Web Share/background audio, clear-data persistence/erasure, downloads/vault, and other checklist cases. Do not mark these passed until explicitly tested.
+- Security limitation: GL-SEC-020 remains partial; GeckoView storage deletion completion and durable retry/physical erasure are not proven. Production signing is not configured.
+- Next task: continue review of remaining security/runtime gaps and finish the grouped device-acceptance checklist. Avoid an Actions run unless a meaningful grouped source change is ready.
