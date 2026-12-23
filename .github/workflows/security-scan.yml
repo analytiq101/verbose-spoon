@@ -1,6 +1,6 @@
 name: GhostLeaf Android Security Scans
 
-on:
+'on':
   push:
     branches:
       - ghostleaf/security-hardening-audit
