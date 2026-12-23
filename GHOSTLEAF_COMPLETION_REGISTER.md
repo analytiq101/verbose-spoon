@@ -311,3 +311,10 @@ GhostLeaf is complete only when:
 - Build #214 / run 51248592731 passed source generation, native/UI contracts, Flutter analysis and four PasswordStore Dart regression tests.
 - Kotlin compilation failed because Reply.fail was called with an Exception instead of its required error-code and message arguments.
 - Corrected the call to use TAB_PERSIST_FAILED and the exception message; updated the verifier contract. No APK was produced by #214. The next workflow is the final verification attempt for this batch.
+
+
+## 2026-12-23 — Build #215 result and correction
+
+- Build #215 / run 51249377928 passed the earlier source-generation and native checks but failed at tooling/verify-ui-contracts.py because of an unterminated Python string in the TAB_PERSIST_FAILED contract.
+- Corrected the missing quote. No Dart tests, Kotlin tests or APK build ran in #215.
+- The next workflow is the verification attempt for the corrected verifier and structured Reply.fail call.

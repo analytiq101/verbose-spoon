@@ -373,3 +373,10 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Build #214 passed the expanded UI verifier, Flutter analysis and all four new PasswordStore Dart tests.
 - Kotlin compilation then found one method-signature mismatch in the new appState(false) persistence callback: Reply.fail requires an error code and message, not an Exception object.
 - Corrected the callback to return TAB_PERSIST_FAILED with the exception message and updated the source contract accordingly. No APK was produced by Build #214; the corrected commit requires a new full verification run.
+
+
+## 2026-12-23 — Verifier syntax correction
+
+- Build #215 stopped before Dart/Kotlin tests because the updated UI verifier contained one unterminated Python string in the new TAB_PERSIST_FAILED contract.
+- Corrected the quoted string. The native callback now uses Reply.fail(result, errorCode, message) as required by the existing Reply helper.
+- No application source failure was reported by #215; the verifier syntax error prevented later build steps. The next workflow must pass the verifier and compile the Android sources.
