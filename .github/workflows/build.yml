@@ -389,13 +389,16 @@ jobs:
               ['https://dns-proxy-name.example/', false, 'remote SOCKS DNS error name'],
               ['http://127.0.0.1/admin', true, 'IPv4 loopback'],
               ['http://10.0.0.8/private', true, 'private IPv4 network'],
+              ['http://192.0.0.8/', true, 'IETF protocol-assignment IPv4'],
               ['http://192.0.2.1/', true, 'reserved documentation IPv4'],
+              ['http://192.88.99.1/', true, 'deprecated 6to4 relay IPv4'],
               ['http://198.51.100.1/', true, 'reserved documentation IPv4'],
               ['http://203.0.113.1/', true, 'reserved documentation IPv4'],
               ['http://[::808:808]/', true, 'deprecated IPv4-compatible IPv6'],
               ['http://[2002:c0a8:101::1]/', true, '6to4 transition IPv6'],
               ['http://[2001:0:4136:e378:8000:63bf:3fff:fdd2]/', true, 'Teredo transition IPv6'],
               ['http://[fec0::1]/', true, 'deprecated IPv6 site-local'],
+              ['http://[2001:db8::1]/', true, 'IPv6 documentation range'],
               ['http://[64:ff9b:1::1]/', true, 'local-use NAT64'],
               ['http://8.8.8.8/', false, 'public IPv4 address']
             ];

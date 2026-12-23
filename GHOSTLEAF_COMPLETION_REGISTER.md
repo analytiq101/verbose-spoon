@@ -407,3 +407,14 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Verification: added static generated-source contracts for the thread boundary; awaiting consolidated CI results.
 - Remaining unverified items: physical Gecko storage erasure completion, DNS rebinding behaviour, identity/download finishing races, production signing, and device lifecycle/failure-injection tests.
 - Next task: inspect consolidated CI results, then perform device checks before marking the release ready.
+
+
+## 2026-12-23 — Reserved-address filtering follow-up (Build #224 source batch)
+
+- Repository: `analytiq101/verbose-spoon`; branch: `ghostleaf/security-hardening-audit`.
+- Base checkpoint: `9fcdd3807b2eb38528fb2595547c2e5c0bde860d` (Build #223 passed).
+- Files changed: `tooling/generate-source.sh`, `.github/workflows/build.yml`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`.
+- Security fix: expanded reserved-address blocking for 192.0.0.0/24, 192.88.99.0/24 and 2001:db8::/32.
+- Regression coverage: added three generated request-filter runtime cases.
+- Remaining: DNS rebinding against GeckoView's actual connection, device-level download/identity races, crash recovery, Gecko storage deletion confirmation and production signing.
+- Workflow: pending.

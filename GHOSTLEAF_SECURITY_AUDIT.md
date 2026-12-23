@@ -432,3 +432,10 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Change: panic now performs download cancellation/wait on the existing background executor, then returns to the main thread for identity deletion/locking and Gecko session operations. Activity teardown also schedules the download wait on the background executor after temporary identities are closed.
 - Failure behaviour: panic still refuses to complete identity destruction if download cleanup does not finish; it returns the existing cleanup-timeout error. App-exit cleanup still records a timeout if cancellation does not complete.
 - Validation: the generated-source contract verifier now checks both thread boundaries. Android compilation, unit tests and runtime device checks remain pending for this commit.
+
+
+## 2026-12-23 — Reserved-address filter coverage follow-up
+
+- Expanded blocking to the complete 192.0.0.0/24 IETF protocol-assignment range, deprecated 192.88.99.0/24 6to4 relay range and IPv6 documentation range 2001:db8::/32.
+- Added generated WebExtension runtime cases for 192.0.0.8, 192.88.99.1 and 2001:db8::1.
+- These checks validate address classification only. DNS rebinding against GeckoView's actual socket and resolver/proxy behavior remain open for device-level testing.

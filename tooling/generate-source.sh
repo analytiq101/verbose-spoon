@@ -325,8 +325,9 @@ function isPrivateIpv4(octets) {
     (a === 100 && b >= 64 && b <= 127) ||
     (a === 169 && b === 254) ||
     (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 0) ||
+    (a === 192 && b === 88 && c === 99) ||
     (a === 192 && b === 168) ||
-    (a === 192 && b === 0 && (c === 0 || c === 2)) ||
     (a === 198 && (b === 18 || b === 19)) ||
     (a === 198 && b === 51 && c === 100) ||
     (a === 203 && b === 0 && c === 113);
@@ -424,6 +425,7 @@ function isLocalRequest(rawUrl) {
     if (ip.slice(0, 6).every((v) => v === 0)) return true; // deprecated IPv4-compatible ::/96
     if (ip[0] === 0x2002) return true; // 6to4 transition addresses
     if (ip[0] === 0x2001 && ip[1] === 0) return true; // Teredo transition addresses
+    if (ip[0] === 0x2001 && ip[1] === 0x0db8) return true; // Documentation-only IPv6
     if ((ip[0] & 0xfe00) === 0xfc00) return true; // fc00::/7
     if ((ip[0] & 0xffc0) === 0xfe80) return true; // fe80::/10
     if ((ip[0] & 0xffc0) === 0xfec0) return true; // deprecated site-local fec0::/10
