@@ -71,6 +71,11 @@ check("blocked-navigation event exposes hostnames only",
       '"from" to sourceHost' in source and '"to" to targetHost' in source and
       '"url" to request.uri' not in source)
 
+check("recent-site history is refreshed and isolated when the active identity changes",
+      "String? _homeHistoryIdentityId;" in source and
+      "if (identityId != _homeHistoryIdentityId)" in source and
+      "_homeHistory = identityId == null" in source and
+      "_homeHistoryIdentityId = id;" in source)
 # Security and native browser integration contracts.
 check("screenshot protection defaults ON",
       'GeckoHost.flag(this, "screenshotProtection", true)' in source)

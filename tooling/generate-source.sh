@@ -8038,6 +8038,7 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   bool _exitDialogOpen = false;
   bool _returnedFromBackground = false;
   Future<List<Map<Object?, Object?>>> _homeHistory = Future.value(const <Map<Object?, Object?>>[]);
+  String? _homeHistoryIdentityId;
   String _shownUrl = '';
   AppSettings get _s => widget.settings;
   @override
@@ -8077,7 +8078,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
       await GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {});
     }
     final homeIdentity = _c.activeId;
-    if (homeIdentity != null) _homeHistory = GeckoApi.history(homeIdentity);
+    _homeHistoryIdentityId = homeIdentity;
+    _homeHistory = homeIdentity == null
+        ? Future.value(const <Map<Object?, Object?>>[])
+        : GeckoApi.history(homeIdentity);
     if (mounted) setState(() { _booted = true; _showHome = true; });
   }
   @override
@@ -8110,6 +8114,15 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
     unawaited(GeckoApi.setAccessibility('').then((_) {}, onError: (Object _) {}));
   }
   void _syncUrl() {
+    final identityId = _c.activeId;
+    if (identityId != _homeHistoryIdentityId) {
+      // Never leave the previous identity's recent-site Future attached to the Home screen.
+      _homeHistoryIdentityId = identityId;
+      _homeHistory = identityId == null
+          ? Future.value(const <Map<Object?, Object?>>[])
+          : GeckoApi.history(identityId);
+      if (mounted) setState(() {});
+    }
     final t = _c.selected;
     final u = _showHome ? '' : (t?.url ?? '');
     if (u != _shownUrl && !_urlFocus.hasFocus) {
@@ -8207,7 +8220,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
   Future<void> _home() async {
     _urlFocus.unfocus();
     final id = _c.activeId;
-    if (id != null) _homeHistory = GeckoApi.history(id);
+    _homeHistoryIdentityId = id;
+    _homeHistory = id == null
+        ? Future.value(const <Map<Object?, Object?>>[])
+        : GeckoApi.history(id);
     if (mounted) {
       setState(() => _showHome = true);
       _shownUrl = '';

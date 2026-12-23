@@ -403,3 +403,9 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Confirmed a real integration defect: the native blocked-navigation event intentionally omitted full URLs to prevent query/token leakage, but Flutter still required e['url'] before showing the phishing/Domain Lock warning. The one-time approval dialog was therefore unreachable for these events.
 - Fixed the data flow without reintroducing URL leakage: the exact blocked HTTPS destination is retained temporarily in the owning native tab record, with a two-minute expiry. Events continue to expose only source/destination hostnames. The UI now routes the warning using identity/tab IDs and hostnames; approval asks native code to consume the exact pending URL once. Native code validates age, HTTPS scheme and URL length, clears the pending slot, and preserves the existing one-time phishing bypass semantics.
 - Added static contracts for privacy-preserving warning routing, expiry, one-time consumption and absence of full URLs in the event payload. CI and device verification are pending; no workflow was started.
+
+## 2026-12-23 — Home recent-sites identity-isolation fix (source batch; CI pending)
+
+- Found a privacy issue in the Home screen: its recent-sites Future was loaded at startup and when Home was tapped, but was not refreshed when the user switched identities from the identity selector. The Home screen could therefore continue displaying the previous identity's recent sites.
+- Added active-identity tracking to BrowserScreen. On identity change, the recent-sites Future is replaced with that identity's history (or an empty Future when no identity is active); Home refresh also updates the tracked identity. This prevents stale recent-site data crossing identity boundaries.
+- Added a static UI contract for identity-scoped recent-history refresh. CI and device verification remain pending; no workflow was run.
