@@ -69,13 +69,13 @@ jobs:
           import re
           settings = Path("android/settings.gradle.kts")
           text = settings.read_text()
-          text, n = re.subn(r'(id\\("com\\.android\\.application"\\) version ")([0-9.]+)(")', r'\\g<1>9.4.0\\g<3>', text)
+          text, n = re.subn(r'(id\("com\.android\.application"\) version ")([0-9.]+)(")', r'\g<1>9.4.0\g<3>', text)
           if n != 1:
               raise SystemExit(f"Expected one Android Gradle Plugin version; found {n}")
           settings.write_text(text)
           wrapper = Path("android/gradle/wrapper/gradle-wrapper.properties")
           text = wrapper.read_text()
-          text, n = re.subn(r"gradle-[0-9.]+-(?:all|bin)\\.zip", "gradle-9.9.4-bin.zip", text)
+          text, n = re.subn(r"gradle-[0-9.]+-(?:all|bin)\.zip", "gradle-9.9.4-bin.zip", text)
           if n != 1:
               raise SystemExit(f"Expected one Gradle distribution URL; found {n}")
           lines = [line for line in text.splitlines() if not line.startswith("distributionSha256Sum=")]
@@ -85,13 +85,13 @@ jobs:
                   break
           else:
               raise SystemExit("Gradle distribution URL missing")
-          wrapper.write_text("\\n".join(lines) + "\\n")
+          wrapper.write_text("\n".join(lines) + "\n")
           props = Path("android/gradle.properties")
           value = props.read_text() if props.exists() else ""
           for flag in ("android.builtInKotlin=false", "android.newDsl=false"):
               key = flag.split("=")[0] + "="
               if not any(line.strip().startswith(key) for line in value.splitlines()):
-                  value += ("\\n" if value and not value.endswith("\\n") else "") + flag + "\\n"
+                  value += ("\n" if value and not value.endswith("\n") else "") + flag + "\n"
           props.write_text(value)
           PY
           grep -Fx "distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b" android/gradle/wrapper/gradle-wrapper.properties
@@ -111,7 +111,7 @@ jobs:
           p = Path("android/app/build.gradle.kts")
           s = p.read_text()
           if "dependencyLocking {" not in s:
-              s += "\\n\\ndependencyLocking {\\n    lockAllConfigurations()\\n}\\n"
+              s += "\n\ndependencyLocking {\n    lockAllConfigurations()\n}\n"
               p.write_text(s)
           PY
           cd android
@@ -188,6 +188,8 @@ jobs:
     name: MobSF Compiled APK Audit
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      MOBSF_KEY: ghostleaf-ci-${{ github.run_id }}-${{ github.run_attempt }}
     # The normal GhostLeaf build runs independently. Wait for its successful artifact
     # for this exact commit; PRs from forks are excluded because they cannot read artifacts.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
@@ -202,9 +204,9 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 40); do
-            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq ".workflow_runs[] | select(.id != $CURRENT_RUN and .conclusion == \\"success\\") | .id" | head -n 1 || true)"
+            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n 1 || true)"
             if [ -n "$BUILD_RUN" ]; then
-              echo "BUILD_RUN=$BUILD_RUN" >> "$GITHUB_ENV"
+            BUILD_RUN="$(gh api "repos/$GH_REPO/actions/runs?head_sha=$TARGET_SHA&per_page=100" --jq '.workflow_runs[] | select(.conclusion == "success") | .id' | head -n 1 || true)"
               exit 0
             fi
             sleep 30
@@ -229,8 +231,6 @@ jobs:
           sha256sum "$APK_PATH" | tee apk-sha256.txt
 
       - name: Start pinned MobSF container
-        env:
-          MOBSF_KEY: ghostleaf-ci-${{ github.run_id }}-${{ github.run_attempt }}
         run: |
           set -euo pipefail
           docker pull opensecurity/mobile-security-framework-mobsf:v4.7.1
@@ -238,7 +238,7 @@ jobs:
             --publish 127.0.0.1:8000:8000 \
             --env "MOBSF_API_KEY=$MOBSF_KEY" \
             opensecurity/mobile-security-framework-mobsf:v4.7.1
-          echo "MOBSF_KEY=$MOBSF_KEY" >> "$GITHUB_ENV"
+
 
       - name: Wait for MobSF API
         run: |
@@ -253,8 +253,6 @@ jobs:
           exit 1
 
       - name: Upload APK, run static analysis and export reports
-        env:
-          MOBSF_KEY: ${{ env.MOBSF_KEY }}
         run: |
           set -euo pipefail
           UPLOAD="$(curl --fail --silent --show-error \
