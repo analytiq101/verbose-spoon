@@ -371,3 +371,11 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Found a privacy issue in the Home screen: its recent-sites Future was loaded at startup and when Home was tapped, but was not refreshed when the user switched identities from the identity selector. The Home screen could therefore continue displaying the previous identity's recent sites.
 - Added active-identity tracking to BrowserScreen. On identity change, the recent-sites Future is replaced with that identity's history (or an empty Future when no identity is active); Home refresh also updates the tracked identity. This prevents stale recent-site data crossing identity boundaries.
 - Added a static UI contract for identity-scoped recent-history refresh. CI and device verification remain pending; no workflow was run.
+
+
+## 2026-12-23 — Final generator-shadowing and warning-flow correction batch (pending CI)
+
+- Confirmed Build #219 failed during Flutter analysis at `lib/ui/browser_screen.dart:191`: phishing approval passed three positional arguments to a two-argument bridge. No UI contracts, Dart tests, native Kotlin tests or APK build ran in #219. Build #217 had passed the earlier permission-only commit and produced an artifact, but it did not contain the complete later batch.
+- Found a more important generator defect: several Dart outputs are written more than once by `tooling/generate-source.sh`; the final heredoc overwrites earlier versions. The prior permission manager and recent-sites identity fix existed only in earlier heredocs and were absent from the actual generated final UI. The verifier also inspected the first declaration rather than the final one.
+- Consolidated correction: final generated permission manager now has identity-scoped Allow/Block/Reset actions and Android-permission disclosure; final BrowserScreen now refreshes Home history on identity switch; phishing warning uses host-only event data and consumes the exact native pending HTTPS URL through the correct two-argument API; verifier checks the final generated declarations.
+- This is one source batch. Do not install Build #217 or #219 as the final four-area APK. Await the consolidated workflow result before offering a device-test artifact.

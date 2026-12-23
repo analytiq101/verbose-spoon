@@ -409,3 +409,11 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - Found a privacy issue in the Home screen: its recent-sites Future was loaded at startup and when Home was tapped, but was not refreshed when the user switched identities from the identity selector. The Home screen could therefore continue displaying the previous identity's recent sites.
 - Added active-identity tracking to BrowserScreen. On identity change, the recent-sites Future is replaced with that identity's history (or an empty Future when no identity is active); Home refresh also updates the tracked identity. This prevents stale recent-site data crossing identity boundaries.
 - Added a static UI contract for identity-scoped recent-history refresh. CI and device verification remain pending; no workflow was run.
+
+
+## GL-SEC-031 — Generator last-write-wins shadowing invalidated UI source checks (high; remediation included in consolidated source batch)
+
+- Evidence: `tooling/generate-source.sh` writes `browser_screen.dart` three times and `identity_screens.dart` three times. The final heredoc wins at build time. The recent permission-manager and recent-sites identity-isolation changes had been inserted into earlier heredocs, then overwritten by later stale copies. The verifier used `source.index()` and inspected the first permission-screen declaration rather than the final generated declaration. It could therefore pass while the APK still contained the older UI.
+- The final generated BrowserScreen also contained a Dart compile error in the phishing approval call (three arguments supplied to a two-argument bridge) and still attempted to read a full URL from a hostname-only warning event.
+- Remediation in the consolidated batch: carry the full identity-scoped Allow/Block/Reset permission screen into the final identity-screens heredoc; apply recent-site identity refresh to the final BrowserScreen heredoc; route phishing approval using the native pending URL without reading or exposing a full URL in the event; correct the bridge call; make the verifier inspect the final generated UI blocks.
+- Verification gate: final generated-source contracts, Flutter analysis, Dart tests, native Kotlin tests and split-ABI APK build must all pass. Device acceptance remains separate.

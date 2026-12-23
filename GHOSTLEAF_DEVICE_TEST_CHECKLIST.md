@@ -1,6 +1,6 @@
 # GhostLeaf — Physical Device Acceptance Checklist
 
-**Build to test:** #206  
+**Build to test:** next consolidated batch (CI pending)  
 **Workflow:** https://github.com/analytiq101/verbose-spoon/actions/runs/51237919189
 **Artifact:** GhostLeaf-Test-206 (ID 17622418608; expires 2027-01-22)
 **Source commit:** `6c0ebff410e3c0e54e7ab6ec29f93c8cf232922c`
@@ -166,3 +166,13 @@ CI cannot verify physical storage erasure: GeckoView exposes no completion callb
 - [ ] Cancel downloads, lock identities, exit and restart; verify streams close and partial plaintext staging is removed.
 - [ ] Re-test YouTube All/Any-time filters, pull-to-refresh, webpage long-press, fullscreen/orientation, Home/Back/Exit and every navigation control.
 
+
+
+## Consolidated final UI/security batch — next APK
+
+- [ ] Open Permissions for an identity; change a saved site permission to Allow, Block and Reset; verify each change persists after reopening.
+- [ ] Verify the Android runtime permission disclosure is visible and site-level Allow does not override OS denial.
+- [ ] Switch identities on Home; verify recent sites refresh immediately and never show the previous identity's history.
+- [ ] Trigger a safe test phishing/Domain Lock warning; verify the dialog appears using hostnames only, Stay keeps the page blocked, and Proceed once opens only the exact native-pending HTTPS URL.
+- [ ] Verify no URL path, query string or token is exposed in warning event data.
+- [ ] Re-test all previously confirmed controls: YouTube All/Any time filters, pull-to-refresh, webpage long-press, fullscreen/orientation, Home/Back/Exit and all bottom navigation actions.

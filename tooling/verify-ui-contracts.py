@@ -10,6 +10,9 @@ tabs_native = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Tabs.kt"
 core_native = Path("android/app/src/main/kotlin/com/ghostleaf/ghostleaf/Core.kt").read_text(encoding="utf-8")
 dart_api = Path("lib/services/gecko_api.dart").read_text(encoding="utf-8")
 screens_dart = Path("lib/ui/screens.dart").read_text(encoding="utf-8")
+browser_marker = "cat > lib/ui/browser_screen.dart <<'GHOSTLEAF_EOF'"
+browser_start = source.rindex(browser_marker)
+browser_source = source[browser_start:]
 checks = []
 
 def check(name, condition):
@@ -43,7 +46,7 @@ check("bottom navigation callbacks are wired",
                         "Search": "_focusSearch", "Tabs": "_showTabs",
                         "More": "_showMoreSheet"})
 
-permissions_start = source.index("class PermissionsScreen extends StatefulWidget")
+permissions_start = source.rindex("class PermissionsScreen extends StatefulWidget")
 permissions_end = source.index("class SecurityCenterScreen extends StatefulWidget", permissions_start)
 permissions_ui = source[permissions_start:permissions_end]
 check("site permission manager can allow, block and reset identity-scoped decisions",
@@ -64,18 +67,18 @@ check("phishing and Domain Lock warning routes without exposing full URLs",
       "There is no blocked destination waiting for approval" in source and
       "The blocked destination expired" in source)
 check("warning approval consumes only the exact pending HTTPS destination once",
-      "GeckoApi.approveNavigationOnce(identityId, tabId)" in source and
-      "final destination = (warning['url']" not in source and
+      "GeckoApi.approveNavigationOnce(identityId, tabId)" in browser_source and
+      "warning['url']" not in browser_source and
       "approvedOnceUrl = u" in source and "t.pendingApprovalUrl = null" in source)
 check("blocked-navigation event exposes hostnames only",
       '"from" to sourceHost' in source and '"to" to targetHost' in source and
       '"url" to request.uri' not in source)
 
 check("recent-site history is refreshed and isolated when the active identity changes",
-      "String? _homeHistoryIdentityId;" in source and
-      "if (identityId != _homeHistoryIdentityId)" in source and
-      "_homeHistory = identityId == null" in source and
-      "_homeHistoryIdentityId = id;" in source)
+      "String? _homeHistoryIdentityId;" in browser_source and
+      "if (identityId != _homeHistoryIdentityId)" in browser_source and
+      "_homeHistory = identityId == null" in browser_source and
+      "_homeHistoryIdentityId = id;" in browser_source)
 # Security and native browser integration contracts.
 check("screenshot protection defaults ON",
       'GeckoHost.flag(this, "screenshotProtection", true)' in source)
