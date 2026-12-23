@@ -992,7 +992,7 @@ class Core(private val act: FragmentActivity) {
                         // A newer foreground/background event superseded this delayed callback.
                         Reply.ok(r, null)
                     } else if (error != null) {
-                        Reply.fail(r, error)
+                        Reply.fail(r, "TAB_PERSIST_FAILED", error.message ?: "Could not save browser tabs")
                     } else {
                         ids.appBackgrounded()
                         Reply.ok(r, null)

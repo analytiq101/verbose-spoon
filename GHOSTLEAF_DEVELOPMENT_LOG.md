@@ -774,3 +774,10 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Build #213 reached the expanded UI contract step after source generation, native contracts, GeckoView pin and runtime checks passed. Dart analysis passed with one non-fatal info.
 - The verifier failed at line 446 because the new Kotlin method search used a double-escaped newline. Corrected the Python string to search for the actual newline.
 - Dart tests, native Kotlin tests and APK build did not run in #213. The next workflow is required to verify them; no APK was produced.
+
+
+## 2026-12-23 — Kotlin compile correction
+
+- Build #214 passed source generation, native/UI contracts, Flutter analysis and the four new PasswordStore Dart regression tests.
+- Kotlin compilation found that Reply.fail takes an error code and message, not an Exception. Updated the app-state persistence failure callback to return TAB_PERSIST_FAILED and the exception message.
+- Updated the verifier contract to check the actual method signature. No APK was produced by #214; the corrected source needs one more comprehensive run.

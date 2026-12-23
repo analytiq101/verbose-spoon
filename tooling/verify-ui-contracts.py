@@ -511,7 +511,7 @@ check("identity lock-time tab persistence shares the clear-data serialization lo
 check("background and explicit exit await tab persistence before locking/closing",
       "fun persistAllAwaited(done: (Exception?) -> Unit)" in source and
       "tabs.persistAllAwaited { error ->" in source and
-      "Reply.fail(r, error)" in source and
+      'Reply.fail(r, "TAB_PERSIST_FAILED", error.message" in source and
       "_toast('Could not save tabs before exit:" in source)
 
 

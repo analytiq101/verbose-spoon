@@ -304,3 +304,10 @@ GhostLeaf is complete only when:
 - Passed: source generation, LeafShield/native source contracts, GeckoView dependency pin, request-filter runtime and pull-to-refresh regression guard. Dart analysis completed with one non-fatal info.
 - Failed: expanded UI contract verifier line 446 due to a double-escaped newline in the new Kotlin method lookup. The source checks themselves were validated against the generated-source text; the Python verifier now searches for the actual newline.
 - Dart tests, native Kotlin tests and APK build did not run. No Build #213 APK exists. The next corrected workflow must pass before an artifact is offered for phone testing.
+
+
+## 2026-12-23 — Build #214 result and correction
+
+- Build #214 / run 51248592731 passed source generation, native/UI contracts, Flutter analysis and four PasswordStore Dart regression tests.
+- Kotlin compilation failed because Reply.fail was called with an Exception instead of its required error-code and message arguments.
+- Corrected the call to use TAB_PERSIST_FAILED and the exception message; updated the verifier contract. No APK was produced by #214. The next workflow is the final verification attempt for this batch.

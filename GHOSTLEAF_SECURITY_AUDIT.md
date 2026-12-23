@@ -366,3 +366,10 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - The expanded UI contract verifier then stopped at line 446 because the Kotlin method search used a double-escaped newline and searched for the literal characters backslash+n. This is a verifier defect, not an application source or compilation failure.
 - Corrected the verifier to search for the actual newline between the annotation and method declaration. The new source checks were independently checked against the generated-source text; Dart tests, native Kotlin tests and APK compilation still require the next workflow.
 - No APK was produced by Build #213. Do not treat it as a device-test artifact.
+
+
+## 2026-12-23 — Kotlin compile correction
+
+- Build #214 passed the expanded UI verifier, Flutter analysis and all four new PasswordStore Dart tests.
+- Kotlin compilation then found one method-signature mismatch in the new appState(false) persistence callback: Reply.fail requires an error code and message, not an Exception object.
+- Corrected the callback to return TAB_PERSIST_FAILED with the exception message and updated the source contract accordingly. No APK was produced by Build #214; the corrected commit requires a new full verification run.
