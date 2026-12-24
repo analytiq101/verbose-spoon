@@ -760,6 +760,7 @@ class GeckoPlatformView(
         try {
             val s = tabs.activate(identityId, tabId)
             view.setSession(s)
+            tabs.bindView(tabId, view)
             CrashDiagnostics.record("geckoview_view_attach_success")
             var downX = 0f
             var downY = 0f
@@ -864,6 +865,7 @@ class GeckoPlatformView(
     }
     override fun getView(): View = root
     override fun dispose() {
+        tabs.unbindView(tabId, view)
         try { view.releaseSession() } catch (e: Exception) {
             /* Bounded diagnostics record only the exception class. */
             CrashDiagnostics.record("geckoview_view_release_failed", e)
@@ -1172,8 +1174,10 @@ class Core(private val act: FragmentActivity) {
             clearGateStarted = true
             tabs.invalidatePersistence(id)
             tabs.closeAllOf(id)
-            // GeckoView exposes no completion callback: this submits cleanup, not proof of disk erasure.
-            runtime.storageController.clearDataForSessionContext(i.contextId)
+            // Retire this context permanently before submitting the asynchronous Gecko wipe.
+            // The new identity context cannot inherit cookies/storage even if the old wipe is interrupted.
+            val retiredContext = ids.rotateContextForClear(i)
+            runtime.storageController.clearDataForSessionContext(retiredContext)
             Reply.io(result) {
                 try {
                     tabs.withPersistenceLock(id) {
@@ -1272,6 +1276,10 @@ object SelfTest {
             a = ids.create("selftest-a", true, 0x336699, "person", "manual", 0)
             b = ids.create("selftest-b", true, 0x993366, "person", "manual", 0)
             add("Contexts never repeat", a.contextId != b.contextId && db.contextUsed(a.contextId) && db.contextUsed(b.contextId))
+            val retiredContext = a.contextId
+            val retired = ids.rotateContextForClear(a)
+            add("Clear-data rotates to a fresh identity storage context and queues old context for wipe",
+                retired == retiredContext && a.contextId != retiredContext && db.contextUsed(a.contextId) && db.pendingWipes().contains(retiredContext))
             val ta = tabs.open(a.id, null)
             var blocked = false
             try { tabs.owned(b.id, ta.id) } catch (e: NativeError) { blocked = e.code == "OWNERSHIP" }
@@ -1441,6 +1449,7 @@ val maximum = bool("maximumSecurity", true)
             .globalPrivacyControlEnabled(true)
             .aboutConfigEnabled(false)
             .remoteDebuggingEnabled(false)
+            .debugLogging(false)
             .consoleOutput(false)
             .loginAutofillEnabled(false)
             .allowInsecureConnections(
@@ -1493,7 +1502,7 @@ class Identity(
     val id: String,
     var name: String,
     val temporary: Boolean,
-    val contextId: String,
+    var contextId: String,
     var color: Int,
     var icon: String,
     var locked: Boolean,
@@ -1694,6 +1703,25 @@ class IdentityDb(ctx: Context, private val keys: KeyVault) :
     fun markContextUsed(contextId: String) {
         writableDatabase.insertWithOnConflict("used_contexts", null, ContentValues().apply { put("context_id", contextId) },
             SQLiteDatabase.CONFLICT_IGNORE)
+    }
+    /** Atomically retires an old Gecko context and assigns a never-reused context to this identity. */
+    fun rotateContext(i: Identity, newContextId: String) {
+        val database = writableDatabase
+        database.beginTransaction()
+        try {
+            if (!i.temporary) {
+                val updated = database.update("identities", ContentValues().apply { put("context_id", newContextId) },
+                    "id=?", arrayOf(i.id))
+                if (updated != 1) throw IOException("Identity storage context could not be rotated")
+            }
+            database.insertWithOnConflict("used_contexts", null,
+                ContentValues().apply { put("context_id", newContextId) }, SQLiteDatabase.CONFLICT_IGNORE)
+            database.insertWithOnConflict("pending_wipe", null,
+                ContentValues().apply { put("context_id", i.contextId) }, SQLiteDatabase.CONFLICT_IGNORE)
+            database.setTransactionSuccessful()
+        } finally {
+            database.endTransaction()
+        }
     }
     fun addPendingWipe(contextId: String) {
         writableDatabase.insertWithOnConflict("pending_wipe", null, ContentValues().apply { put("context_id", contextId) },
@@ -2026,6 +2054,15 @@ class IdentityManager(private val ctx: Context, val db: IdentityDb, val keys: Ke
             val c = "gl_" + b.joinToString("") { "%02x".format(it) }
             if (!db.contextUsed(c)) return c
         }
+    }
+    @Synchronized
+    fun rotateContextForClear(i: Identity): String {
+        if (map[i.id] !== i) throw NativeError("NO_IDENTITY", "Unknown identity")
+        val oldContext = i.contextId
+        val newContext = newContextId()
+        db.rotateContext(i, newContext)
+        i.contextId = newContext
+        return oldContext
     }
     private fun build(name: String, temporary: Boolean, color: Int, icon: String, policy: String, ttl: Int): Identity {
         val id = java.util.UUID.randomUUID().toString()
@@ -3610,6 +3647,7 @@ import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
 import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoView
 import org.mozilla.geckoview.GeckoSessionSettings
 import org.mozilla.geckoview.WebExtension
 import org.mozilla.geckoview.WebResponse
@@ -3661,6 +3699,13 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
     private val filePromptLock = Any()
     private var pendingFilePrompt: PendingFilePrompt? = null
     private val tabs = LinkedHashMap<String, TabRecord>()
+    private val attachedViews = java.util.concurrent.ConcurrentHashMap<String, java.lang.ref.WeakReference<GeckoView>>()
+    fun bindView(tabId: String, view: GeckoView) {
+        attachedViews[tabId] = java.lang.ref.WeakReference(view)
+    }
+    fun unbindView(tabId: String, view: GeckoView) {
+        attachedViews.computeIfPresent(tabId) { _, ref -> if (ref.get() === view) null else ref }
+    }
     private val selected = HashMap<String, String>()
     private val learningEvidence = HashMap<String, JSONObject>()
     private val learningLock = Any()
@@ -4189,6 +4234,24 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
         try { s.close() } catch (e: Exception) { }
         changed(t)
     }
+    private fun recoverCrashedTab(tab: TabRecord) {
+        val attached = attachedViews[tab.id]?.get()
+        suspend(tab)
+        if (attached == null) {
+            EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
+            return
+        }
+        try {
+            val restored = ensureSession(tab)
+            attached.setSession(restored)
+            changed(tab)
+            EventHub.emit("tabRecovered", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
+        } catch (e: Exception) {
+            CrashDiagnostics.record("gecko_content_process_recovery_failed", e)
+            try { suspend(tab) } catch (_: Exception) { }
+            EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
+        }
+    }
     private fun enforceCap(keep: TabRecord) {
         val live = tabs.values.filter { it.session != null }
         if (live.size <= maxLive) return
@@ -4627,14 +4690,12 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
             override fun onCrash(session: GeckoSession) {
                 /* Bounded diagnostics record the content-process crash without page data. */
                 CrashDiagnostics.record("gecko_content_process_crash")
-                suspend(tab)
-                EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
+                recoverCrashedTab(tab)
             }
             override fun onKill(session: GeckoSession) {
                 /* Bounded diagnostics record the content-process kill without page data. */
                 CrashDiagnostics.record("gecko_content_process_killed")
-                suspend(tab)
-                EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
+                recoverCrashedTab(tab)
             }
         }
         s.contentBlockingDelegate = object : ContentBlocking.Delegate {
@@ -6355,11 +6416,24 @@ class DownloadManager extends ChangeNotifier {
     _changed();
   }
   Future<void> cancelAll() async {
+    Object? failure;
     for (final t in List<DownloadTask>.of(tasks)) {
-      await cancel(t);
+      try {
+        await cancel(t);
+      } catch (e) {
+        failure ??= e;
+      }
     }
-    await NativeBridge.purgeTemp();
+    try {
+      await NativeBridge.purgeTemp();
+    } catch (e) {
+      failure ??= e;
+    }
+    if (failure != null) {
+      throw StateError('Download cleanup failed; temporary files may remain.');
+    }
   }
+
   Future<void> _run(DownloadTask t) async {
     if (t._stop) {
       await t._io.run(() async { await _discard(t); });
@@ -6441,17 +6515,25 @@ class DownloadManager extends ChangeNotifier {
     } catch (_) {
     }
     final p = t._tmpPath;
-    t._tmpPath = null;
     if (p != null) {
+      final file = File(p);
       try {
-        await File(p).delete();
+        if (await file.exists()) await file.delete();
       } catch (_) {
+        if (await file.exists()) {
+          throw FileSystemException('Could not remove plaintext download staging file', p);
+        }
       }
+      if (await file.exists()) {
+        throw FileSystemException('Plaintext download staging file still exists after cleanup', p);
+      }
+      t._tmpPath = null;
     }
     t._segs.clear();
     t._ranged = false;
     t.received = 0;
   }
+
   Future<void> _guard(Uri u) async {
     final d = SecurityShield.evaluateNavigation(
       targetUri: u,
@@ -7508,7 +7590,10 @@ class IdentityController extends ChangeNotifier {
         toast.value = 'Blocked ${(e['perm'] ?? '').toString()} request from ${Uri.tryParse((e['origin'] ?? '').toString())?.host ?? 'a site'}';
         break;
       case 'tabCrashed':
-        toast.value = 'A tab crashed and was suspended';
+        toast.value = 'A tab crashed; it will reopen when selected';
+        break;
+      case 'tabRecovered':
+        toast.value = 'A crashed tab was restored';
         break;
       case 'download':
         downloadOffer.value = e;
@@ -11575,6 +11660,7 @@ android {
     }
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
         }
@@ -15082,6 +15168,7 @@ android {
     }
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
         }
@@ -16064,9 +16151,10 @@ class _BrowserScreenState extends State<BrowserScreen> with WidgetsBindingObserv
         _urlCtl.clear();
       });
       try {
+        await _downloads.cancelAll();
         await GeckoApi.appState(foreground: false);
       } catch (e) {
-        if (mounted) _toast('Could not save tabs before exit: $e');
+        if (mounted) _toast('Could not clean downloads or save tabs before exit: $e');
         return;
       }
       if (mounted) SystemNavigator.pop();
@@ -18767,6 +18855,7 @@ android {
     }
     buildTypes {
         release {
+            isDebuggable = false
             isMinifyEnabled = false
             isShrinkResources = false
         }

@@ -575,3 +575,24 @@ The artifact `GhostLeaf-Full-Security-Audit` for run `51370658492` contains 42 M
 5. Clear-data restart/retry semantics; do not promise physical storage erasure without observable completion.
 6. Production release keystore, protected secrets, certificate fingerprint and signed APK verification.
 7. Resolve GL-SEC-026 vault ownership, GL-SEC-027 marker retention, and GL-SEC-029 missing runtime concurrency/failure-injection tests.
+
+
+## 2026-12-24 — Security Scan #15 results and additional MobSF dispositions
+
+- Build #243 (run `51492547594`) passed; Security Scan #15 (run `51492547599`) passed.
+- Semgrep SARIF: 0 results. Trivy SARIF: 0 results. MobSFScan: **38 results**, down from 42 after the four explicit app Log.e/throwable-stacktrace alerts were removed.
+- MobSF: 0 trackers detected out of 432 catalogued; cleartext traffic disallowed; minSdk 29 / targetSdk 36; package `com.ghostleaf.ghostleaf.test`, version 2.1.0 (1243). MobSF score 55 is a heuristic score, not a percentage safety rating.
+- The 38 MobSFScan results are: 27 fixed-query/bound-parameter SQLite alerts; 1 intentional mutable Sharesheet PendingIntent; 2 private PiP task-hijacking heuristics; 1 root-detection suggestion; 2 deprecated SafetyNet suggestions; 3 TLS/certificate-transparency/pinning heuristics; 2 tapjacking heuristics. The original 42 findings remain fully classified above; the four logging alerts disappeared in this scan.
+- MobSF AppSec reported two High items: (a) debug certificate — real and expected for a test artifact; production signing remains outstanding; (b) “debug configuration enabled” in `org.mozilla.geckoview.BuildConfig.java`. Mozilla's GeckoView Gradle project publishes the `debug` variant and separately defines `DEBUG_BUILD` from `MOZ_DEBUG`; this library-level marker is not proof that GhostLeaf's application manifest is debuggable. Reference: [Mozilla GeckoView build.gradle](https://github.com/mozilla/gecko-dev/blob/master/mobile/android/geckoview/build.gradle).
+- GhostLeaf's GeckoRuntime already disables remote debugging, about:config and console output; this batch also disables Gecko debug logging. The compiled app manifest is separately checked for the `application-debuggable` flag. This does not remove the test signing certificate.
+- MobSF's remaining generic warnings were reviewed: system CA trust is required for arbitrary browser sites; PiP task affinity belongs to a non-exported internal Activity; ProfileInstaller's receiver is platform-protected by DUMP; external-storage/temp-file and IP-address matches are in GeckoView library code, app-private/scoped paths or localhost/reserved-IP security probes; VaultManager has no hardcoded encryption key (AES-256-GCM key is generated in Android Keystore); clipboard writes are explicit user copy actions and reads are GeckoView paste integration.
+- The MobSF “hardcoded secrets” list contains standard cryptographic/test constants and library data; the VaultManager master key is not a literal and is stored in Android Keystore. No user password, API token or fixed vault key was found in the reviewed app source.
+- The build artifact remains DEBUG-SIGNED for testing. The certificate SHA-256 from this run is `ee5bb05a5c80840cee2baf8d4f53c31fb812af15f8dc14ad29249c1a9c00b36b`; it is not the production certificate.
+
+### Source batch now prepared for final CI
+
+- Gecko content-process crash/kill recovery now opens/restores a replacement session and reattaches the active GeckoView through weak per-tab view bindings.
+- Download cancellation verifies plaintext staging-file deletion, preserves the path on failure, aggregates cleanup failures and blocks explicit Exit until cleanup succeeds.
+- Clear Identity Data closes sessions, rotates the identity to a never-used context ID, transactionally persists the old context in pending_wipe, submits the Gecko clear and retries retired contexts on startup. An in-app SelfTest verifies the rotation and marker. Physical erasure remains unverified because GeckoView returns no completion result; private-mode clearing has a version-specific unconfirmed issue requiring device testing.
+- Release Gradle blocks explicitly set `isDebuggable=false`; the build workflow checks each release APK manifest and verifies its signature. GeckoView debug logging is explicitly disabled.
+- These source changes are not yet build-verified; the next consolidated Build + Security Scan is the final CI gate.

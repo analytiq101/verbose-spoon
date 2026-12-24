@@ -502,3 +502,15 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Current batch test status: pending one consolidated Build + Security Scan after commit. No new workflow result is claimed yet.
 - Still open: GeckoView DNS rebinding at the actual socket; crash/memory/rotation/fullscreen/PiP device tests; download and identity race tests; Gecko storage clear completion/durable retry; GL-SEC-026/027/029; production signing.
 - Hard boundary: CI cannot physically operate the Android device or create the user's private release keystore. Those are genuine acceptance gates, not items to mark passed remotely.
+
+
+## 2026-12-24 — Verified Build #243 / Security Scan #15 and final source batch
+
+- Build #243 run `51492547594`: passed (88 Flutter tests, native Kotlin policy tests, release APK build and artifact upload).
+- Security Scan #15 run `51492547599`: passed. Semgrep 0 SARIF findings; Trivy 0 SARIF findings; MobSFScan 38 results (four app logging results removed compared with the prior 42); MobSF 0 trackers/432 catalogue entries; cleartext disallowed; minSdk 29 / targetSdk 36.
+- MobSF score 55 is heuristic. Two High items: debug signing certificate (real test-only status) and GeckoView library BuildConfig debug marker (library publication variant; app manifest check added to final batch). Remaining warning dispositions are recorded in GHOSTLEAF_SECURITY_AUDIT.md.
+- Test APK certificate SHA-256: `ee5bb05a5c80840cee2baf8d4f53c31fb812af15f8dc14ad29249c1a9c00b36b`. This is not a production certificate.
+- Final source batch prepared: Gecko crash-session reattachment; verified Dart download staging cleanup and awaited Exit; identity Gecko-context rotation with pending wipe retry and an in-app self-test; explicit non-debuggable release configuration and APK verification; Gecko debug logging disabled.
+- Files changed in this batch: `tooling/generate-source.sh`, `.github/workflows/build.yml`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`, `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md`, `GHOSTLEAF_DEVELOPMENT_LOG.md`.
+- Current source batch status: staged for one commit; next CI result must be checked before marking fixes verified.
+- Still cannot be certified remotely: live Gecko DNS-rebinding/socket pinning; physical crash/memory/rotation/fullscreen/PiP/YouTube/download/identity tests; physical storage erasure; production keystore and signed production APK.

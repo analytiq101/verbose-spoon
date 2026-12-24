@@ -873,3 +873,12 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Added build source contracts for no Log.e, explicit/non-exported Sharesheet callback, MainActivity singleTop/empty task affinity and PiP source presence.
 - No new browser features or browsing behaviour were added. Current source batch is pending one consolidated Build + Security Scan; no result is claimed until GitHub reports it.
 - Unresolved external acceptance: real GeckoView DNS rebinding/socket test, physical crash/memory/rotation/fullscreen/PiP and download/identity stress tests, Gecko storage deletion completion/retry, and production release signing.
+
+
+## 2026-12-24 — Build #243 / Security Scan #15 results and final batch
+
+- Build #243 (run 51492547594) passed: 88 Flutter tests, native Kotlin security-policy tests, release APK build and artifact upload.
+- Security Scan #15 (run 51492547599) passed: Semgrep 0, Trivy 0, MobSFScan 38 (four explicit app logging alerts gone), MobSF trackers 0/432; minSdk 29 / targetSdk 36; cleartext disallowed.
+- MobSF score 55 is not a percentage safety rating. High findings are a real debug signing certificate (test-only) and a GeckoView library BuildConfig marker. Mozilla publishes GeckoView's debug variant and separately defines DEBUG_BUILD from MOZ_DEBUG; GhostLeaf also disables remote debugging/about:config/console output. This batch disables Gecko debug logging and verifies app manifest debuggable=false.
+- Final source batch prepared: replacement GeckoSession recovery/reattachment, verified plaintext download deletion and awaited Exit, transactional storage-context rotation with pending wipe and in-app self-test, explicit release non-debuggable flag and APK verification. Not build-verified until next CI completes.
+- The debug certificate SHA-256 for Build #243 is ee5bb05a5c80840cee2baf8d4f53c31fb812af15f8dc14ad29249c1a9c00b36b; production signing remains outstanding.

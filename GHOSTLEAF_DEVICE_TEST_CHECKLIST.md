@@ -210,3 +210,13 @@ Install the newest successful Build artifact on the Android 13 target phone. Rec
 
 ### Release-only gate
 - [ ] Verify a separately built release APK with the user's production keystore, apksigner and the expected certificate SHA-256. A DEBUG-SIGNED artifact is test-only and cannot pass this item.
+
+
+### Additional crash-recovery, storage-context and cleanup acceptance
+- [ ] Trigger a Gecko renderer crash and confirm the visible GeckoView is rebound to a new session and restores the previous page.
+- [ ] Trigger a renderer kill (separate from crash) and confirm the same recovery path.
+- [ ] Clear a temporary/private identity; verify cookies/localStorage do not appear in a fresh context after restart, including while another temporary identity remains open.
+- [ ] Clear a permanent identity; verify its cookies/localStorage are absent in the fresh context after restart.
+- [ ] Start a Dart-managed download, cancel it, and verify no temporary plaintext file remains; repeat while storage is nearly full.
+- [ ] Use explicit Exit during active downloads; verify the app does not close until cancellation and staging cleanup complete, and a cleanup error keeps the app open.
+- [ ] Confirm the installed APK reports a non-debuggable release manifest. Its signature remains test-only until a production keystore is configured.
