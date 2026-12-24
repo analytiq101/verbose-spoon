@@ -517,3 +517,17 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 
 
 - Build #244 (run `51494304454`) failed before app compilation because a newly added Python source-contract `if` statement in `.github/workflows/build.yml` lacked parentheses for a multiline condition. This was a CI guard syntax error, not an app-source or test failure. Corrected in the follow-up workflow commit; Build #245 is the required verification.
+
+
+## 2026-12-24 — Verified final source checkpoint
+
+- Repo/branch: `analytiq101/verbose-spoon` / `ghostleaf/security-hardening-audit`.
+- Commit: `184fc8ade413cf291eb612a6ba02c9f15ee434bb`.
+- Files changed in final source batch: `tooling/generate-source.sh`, `.github/workflows/build.yml`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`, `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md`, `GHOSTLEAF_DEVELOPMENT_LOG.md` (plus CI guard correction in build workflow and register/log).
+- Build #245 run `51494750425`: PASS; 88 Flutter tests; Kotlin security-policy tests successful; release APK manifests verified non-debuggable and signatures valid for all three ABIs.
+- Security Scan #17 run `51494750506`: PASS; Semgrep 0; Trivy 0; MobSFScan 38 classified; MobSF trackers 0/432; cleartext disallowed.
+- Latest test APK remains DEBUG-SIGNED, not for production. Certificate SHA-256 `e3dc55bc01f9b501a54e50f5a1e8f6d91e3eef60d19eaa45c919dd257d7ef41d`.
+- Verified source fixes: Gecko crash-session recovery/reattachment; download staging deletion verification and awaited Exit; identity context rotation with persistent pending wipe and in-app self-test; Gecko debug logging disabled; explicit non-debuggable release configuration and APK verification.
+- The original 42 MobSFScan findings were individually reviewed and grouped by rule; latest scan count is 38 after four explicit app logging findings disappeared. Remaining results are documented and classified, not suppressed.
+- **Remaining manual/device gates:** live DNS rebinding/socket behavior; renderer crash/kill; memory pressure; rotation/fullscreen/More sheet; YouTube filters and navigation regression; identity cross-contamination; download cancel/force-stop cleanup; storage clearing across restart; production keystore and certificate fingerprint.
+- Final checkpoint is source/CI verified, not device-acceptance complete. Do not label GhostLeaf fully security-certified or production-ready until those gates pass.

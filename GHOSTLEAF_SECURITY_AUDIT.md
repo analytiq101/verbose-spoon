@@ -596,3 +596,36 @@ The artifact `GhostLeaf-Full-Security-Audit` for run `51370658492` contains 42 M
 - Clear Identity Data closes sessions, rotates the identity to a never-used context ID, transactionally persists the old context in pending_wipe, submits the Gecko clear and retries retired contexts on startup. An in-app SelfTest verifies the rotation and marker. Physical erasure remains unverified because GeckoView returns no completion result; private-mode clearing has a version-specific unconfirmed issue requiring device testing.
 - Release Gradle blocks explicitly set `isDebuggable=false`; the build workflow checks each release APK manifest and verifies its signature. GeckoView debug logging is explicitly disabled.
 - These source changes are not yet build-verified; the next consolidated Build + Security Scan is the final CI gate.
+
+
+## 2026-12-24 — Final remote verification checkpoint (Build #245 / Security Scan #17)
+
+### CI results
+
+- Source commit: `184fc8ade413cf291eb612a6ba02c9f15ee434bb` on `ghostleaf/security-hardening-audit`.
+- Build #245: run `51494750425`, completed successfully. Flutter tests: **88 passed**. Gradle/Kotlin security-policy unit tests: **BUILD SUCCESSFUL**. Generated-source security contracts and Dart analysis passed.
+- Release variant verification: all three ABI APKs passed `aapt dump badging` non-debuggable check and `apksigner verify`: arm64-v8a, armeabi-v7a and x86_64. This confirms the app manifest is not debuggable; it does not prove production signing.
+- Security Scan #17: run `51494750506`, completed successfully. Semgrep SARIF: **0**. Trivy SARIF: **0**. MobSFScan SARIF: **38**. MobSF detected trackers: **0/432**. APK metadata: package `com.ghostleaf.ghostleaf.test`, version 2.1.0 (version code 1245), minSdk 29, targetSdk 36. Cleartext traffic is disallowed.
+- MobSF still reports two High items: debug certificate (real; test artifact only) and GeckoView library `BuildConfig` debug marker (library-level publication/build marker, not proof of app manifest debuggable state). The app's manifest is independently verified non-debuggable; GeckoRuntime remote debugging, about:config, console output and debug logging are explicitly disabled.
+- The test APK is still signed with Android Debug certificate because no production keystore is configured. Certificate SHA-256 for this build: `e3dc55bc01f9b501a54e50f5a1e8f6d91e3eef60d19eaa45c919dd257d7ef41d`. This is not a release certificate.
+- APK SHA-256: arm64-v8a `a515af8da4bf4f81d7657066ac81c40825fa65925eaddf6a5d59dbb8ae005068`; armeabi-v7a `456e11195b0050dc68895a86aa2b23d7fb3c054bdb96b37745e2acea979e6ab7`; x86_64 `078bf8715eb83b27a2649c5988dbb53fb0099877bfe95f61eb7a619cf92e6414`.
+- Build #244 failed before compilation due a malformed multiline Python CI guard; corrected in the following commit. Build #245 is the authoritative successful verification. Security Scan #17 is the authoritative scan for the final source commit.
+
+### Final source changes verified by Build #245
+
+1. Gecko content-process crash/kill: a replacement GeckoSession is opened/restored and reattached to the active GeckoView; weak view bindings are removed on PlatformView disposal.
+2. Download cleanup: plaintext staging path is retained until file absence is verified; cleanup errors propagate; cancelAll attempts all cleanup and fails closed; explicit Exit awaits cancellation before closing.
+3. Identity data clearing: all sessions close first; the identity is atomically moved to a never-used context ID; the old context is persisted in pending_wipe before the Gecko clear request; startup retries retired contexts; an in-app SelfTest checks context rotation and marker persistence.
+4. Gecko logging: remote debugging, about:config, console output and debug logging are explicitly disabled.
+5. Release configuration: all generated release Gradle blocks explicitly set `isDebuggable=false`; every produced ABI APK is checked as non-debuggable and signature-valid.
+6. App logging: the four explicit logging findings seen in the earlier 42-result scan remain absent; latest MobSFScan count remains 38.
+
+### What is not remotely certifiable — audit remains open for device acceptance
+
+- **DNS rebinding at the actual Gecko socket:** source preflight/public-address checks exist, but there is no proven final-connect IP pinning guarantee. DNS answer changes between preflight and socket resolution remain a high-priority live test/risk.
+- **Physical Gecko storage erasure:** `clearDataForSessionContext` has no completion result. Context rotation prevents a new identity from reusing the old context, but it cannot prove that all old on-disk/private-mode data has been physically erased. Pending wipe markers are deliberately retained/retried and can accumulate.
+- **Device lifecycle acceptance:** real renderer crash/kill recovery, memory pressure with multiple heavy tabs/video, Activity recreation/rotation, YouTube fullscreen/orientation/More-sheet behavior, YouTube All/Any time filters, identity isolation, download cancellation/force-stop and storage wipe after restart have not been executed on the physical phone in this session.
+- **Production signing:** no user-owned release keystore or expected certificate SHA-256 is configured. The verified APK is release-variant and non-debuggable, but DEBUG-SIGNED and test-only.
+- **MobSFScan's 38 results remain visible and classified:** 27 bound-parameter/raw-query heuristics, 1 intentional mutable Sharesheet PendingIntent, 2 PiP/task-affinity heuristics, 1 root-detection suggestion, 2 deprecated SafetyNet suggestions, 3 TLS/certificate/pinning heuristics, and 2 tapjacking heuristics. No finding was suppressed to make the count lower.
+
+**Conclusion:** source-level remediation and automated CI verification are complete for this batch. The overall security/stability audit is **not fully closed** until the listed live-device tests, DNS rebinding verification and production-signing gate are completed.

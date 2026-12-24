@@ -889,3 +889,14 @@ Build #192 stopped because the static check expected candidate API and request-p
 - Build #244 (run 51494304454) stopped before app compilation at the generated-source contract step. The new multi-line Python condition checking Gecko remote-debugging/about:config/debug-logging settings lacked enclosing parentheses.
 - No Android/Dart/Kotlin source compilation or app tests ran in that attempt. Corrected the workflow guard condition; next Build #245 must compile and run all tests.
 - Security Scan #16 for the same commit is still in progress; it must be checked separately.
+
+
+## 2026-12-24 — Final source/CI checkpoint
+
+- Build #245 run 51494750425 completed successfully: 88 Flutter tests, Gradle/Kotlin security-policy tests, generated-source contracts, Dart analysis, release APK compilation, `aapt` non-debuggable manifest checks and `apksigner verify` for arm64-v8a, armeabi-v7a and x86_64.
+- Security Scan #17 run 51494750506 completed successfully: Semgrep 0 SARIF, Trivy 0 SARIF, MobSFScan 38 (same classified categories), MobSF 0 trackers/432 catalogue entries, cleartext disallowed.
+- Build #245 release variant is non-debuggable but DEBUG-SIGNED because no production keystore is configured. Certificate SHA-256 e3dc55bc01f9b501a54e50f5a1e8f6d91e3eef60d19eaa45c919dd257d7ef41d. Test-only.
+- Final source changes compile and pass automated checks: Gecko content-process crash recovery/reattachment; verified download staging deletion and awaited Exit; identity context rotation with durable pending-wipe marker and in-app SelfTest; Gecko debug logging disabled; release debug flag explicit and APK manifest verified.
+- Original 42 MobSFScan findings fully classified; four app logging findings no longer appear. Latest 38 remain visible and classified, not suppressed.
+- Remaining: live DNS rebinding/socket test; physical renderer crash/kill, memory, rotation/fullscreen, YouTube filters, identity isolation, download interruption and storage wipe acceptance; production signing. These cannot be truthfully marked complete without device execution and the owner's keystore.
+- Final conclusion: remote source-level and CI work complete; project audit remains open for physical-device and production-signing gates.

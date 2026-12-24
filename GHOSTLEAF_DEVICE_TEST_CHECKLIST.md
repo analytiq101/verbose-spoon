@@ -220,3 +220,25 @@ Install the newest successful Build artifact on the Android 13 target phone. Rec
 - [ ] Start a Dart-managed download, cancel it, and verify no temporary plaintext file remains; repeat while storage is nearly full.
 - [ ] Use explicit Exit during active downloads; verify the app does not close until cancellation and staging cleanup complete, and a cleanup error keeps the app open.
 - [ ] Confirm the installed APK reports a non-debuggable release manifest. Its signature remains test-only until a production keystore is configured.
+
+
+## Final device acceptance — required before closing audit
+
+### DNS rebinding (basic direct-navigation check; does not prove every XHR/WebSocket path)
+1. On Android, use a local HTTP server bound only to loopback (for example Termux with Python: `python -m http.server 8000 --bind 127.0.0.1`). Keep the server log visible.
+2. Temporarily enable GhostLeaf's HTTP browsing option for this test only, then open a rebinding hostname that alternates `127.0.0.1` and a public address, such as `7f000001.01010101.rbndr.us`, on port 8000. Repeat several times to exercise DNS answer changes.
+3. **Fail** if the local server logs a request from GhostLeaf for that rebinding hostname. A block/error with no local-server request is a pass for this direct-navigation case only, not a full socket/XHR/WebSocket proof.
+4. Immediately disable HTTP browsing after the test. Do not test against other devices' private addresses.
+
+### Device tests still outstanding
+- [ ] Renderer crash: force a Gecko content-process crash using a dedicated test harness; verify the active page is restored in the existing view.
+- [ ] Renderer kill: separately kill the content process and verify the recovery path.
+- [ ] Memory pressure: several heavy tabs plus video, tab switching, background/foreground and return; verify no app crash or corrupted tab state.
+- [ ] Rotation: rotate during normal browsing and while YouTube is fullscreen; verify orientation and system/browser bars restore correctly.
+- [ ] Fullscreen: address bar and bottom navigation disappear; More sheet closes and cannot scroll while fullscreen; controls return on exit.
+- [ ] YouTube regression: All and Any time filters open and apply; video playback, tab switching, pull-to-refresh and webpage long-press remain responsive.
+- [ ] Identity isolation: sign into a test account in one identity; verify another identity has no cookies, localStorage or authenticated state.
+- [ ] Clear permanent and temporary identity data; force-stop/restart; verify the fresh context does not expose old cookies/storage.
+- [ ] Download: cancel an active download, exit during download, force-stop during download, relaunch; verify no partial plaintext staging file remains and cleanup errors prevent false success.
+- [ ] Navigation regression: back/forward/reload, bookmarks, tabs, search, More, file picker and downloads.
+- [ ] Production signing: configure the owner's release keystore and expected SHA-256, then build/sign/verify a production APK. Never ship the DEBUG-SIGNED test APK.
