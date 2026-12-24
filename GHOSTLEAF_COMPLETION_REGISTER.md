@@ -488,3 +488,17 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - MobSFScan still emits two source-only task-hijacking heuristics for the PiP activity. Its source parser does not resolve Gradle's target SDK; compiled APK metadata confirms targetSdk 36. The PiP activity is non-exported. No scanner findings were suppressed.
 - Verified checkpoint: source commit `2072ee7a9c11294029a99d84dcca2f97d3d37f2e`; generated app minSdk 29 in all Gradle app configurations; MainActivity uses singleTop with empty task affinity; PiP task behaviour is unchanged.
 - Still not verified on a physical device: DNS rebinding against GeckoView's actual sockets, process-death/crash recovery, storage-clear completion, fullscreen/orientation transitions, and PiP task behaviour. Production keystore/certificate pinning is also not configured. Static scans do not prove that no attacker can exploit the browser.
+
+
+## 2026-12-24 — Final audit continuation checkpoint
+
+- Repository / branch: `analytiq101/verbose-spoon` / `ghostleaf/security-hardening-audit`.
+- Parent checkpoint: `599153675ddf1039539a7b1494a6c6a8d5fb6645` (docs-only Build #242 / Security Scan #14 register update).
+- Latest verified baseline: Build #242 (run `51370658009`) and Security Scan #14 (run `51370658492`) both completed successfully.
+- MobSFScan classification: all 42 SARIF results reviewed. 27 raw SQL warnings are fixed-query/bound-parameter false positives; 4 log warnings receive privacy hardening in this batch; 1 mutable Sharesheet PendingIntent is intentional and constrained; 2 task-hijacking results are source-only PiP/target-SDK heuristics; root/SafetyNet, browser TLS pinning and tapjacking notes are classified in `GHOSTLEAF_SECURITY_AUDIT.md`.
+- Files changed in this batch: `tooling/generate-source.sh`, `.github/workflows/build.yml`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`, `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md`, `GHOSTLEAF_DEVELOPMENT_LOG.md`.
+- Design decisions: remove explicit exception stack-trace logging; preserve the mutable but explicit/non-exported Sharesheet callback; retain private PiP task affinity until PiP acceptance; no new browser features.
+- Tests/results before this batch: Build #242 passed; Security Scan #14 passed; Semgrep and Trivy SARIF had zero findings; MobSF found no trackers; compiled APK minSdk 29 / targetSdk 36. MobSFScan returned 42 results, now individually classified.
+- Current batch test status: pending one consolidated Build + Security Scan after commit. No new workflow result is claimed yet.
+- Still open: GeckoView DNS rebinding at the actual socket; crash/memory/rotation/fullscreen/PiP device tests; download and identity race tests; Gecko storage clear completion/durable retry; GL-SEC-026/027/029; production signing.
+- Hard boundary: CI cannot physically operate the Android device or create the user's private release keystore. Those are genuine acceptance gates, not items to mark passed remotely.

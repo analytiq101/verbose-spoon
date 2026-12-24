@@ -163,6 +163,16 @@ jobs:
           if len(seed) < 20 or len(seed) != len(set(seed)):
               raise SystemExit('LeafShield NSFW seed is too small or contains duplicate domains')
           source = Path('tooling/generate-source.sh').read_text(encoding='utf-8')
+          if 'Log.e(' in source or 'android.util.Log.e(' in source:
+              raise SystemExit('Privacy guard: generated app code must not emit exception stack traces or raw Log.e diagnostics')
+          manifest = source.split('<manifest', 1)[1].split('</manifest>', 1)[0]
+          share_receiver = manifest.split('<receiver', 1)[1].split('/>', 1)[0]
+          if ('PendingIntent.FLAG_MUTABLE' not in source or '.ShareChooserReceiver' not in share_receiver
+                  or 'android:exported="false"' not in share_receiver):
+              raise SystemExit('Web Share callback must remain explicit, mutable only as required, and non-exported')
+          if ('android:launchMode="singleTop"' not in manifest or 'android:taskAffinity=""' not in manifest
+                  or '.PictureInPictureActivity' not in manifest):
+              raise SystemExit('MainActivity task-hijacking protections or private PiP boundary regressed')
           if 'Identity database field authentication/decryption failed' not in source:
               raise SystemExit('GL-SEC-019 regression: authenticated DB decryption failures must not become empty strings')
           if 'finally { plain.fill(0) }' not in source or 'finally { cur.fill(0); nxt.fill(0) }' not in source:

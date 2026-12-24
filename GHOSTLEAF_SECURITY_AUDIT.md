@@ -527,3 +527,51 @@ The user instructed that the ongoing audit stop and implementation begin from co
 - MobSFScan still emits two source-only task-hijacking heuristics for the PiP activity. Its source parser does not resolve Gradle's target SDK; compiled APK metadata confirms targetSdk 36. The PiP activity is non-exported. No scanner findings were suppressed.
 - Verified checkpoint: source commit `2072ee7a9c11294029a99d84dcca2f97d3d37f2e`; generated app minSdk 29 in all Gradle app configurations; MainActivity uses singleTop with empty task affinity; PiP task behaviour is unchanged.
 - Still not verified on a physical device: DNS rebinding against GeckoView's actual sockets, process-death/crash recovery, storage-clear completion, fullscreen/orientation transitions, and PiP task behaviour. Production keystore/certificate pinning is also not configured. Static scans do not prove that no attacker can exploit the browser.
+
+
+## 2026-12-24 — MobSFScan 42-finding disposition and final source review
+
+### Exact 42-result classification from Security Scan #14
+
+The artifact `GhostLeaf-Full-Security-Audit` for run `51370658492` contains 42 MobSFScan SARIF results. Every result has been reviewed against generated source and compiled APK metadata:
+
+| Results | Rule / issue | Disposition | Reason / action |
+|---:|---|---|---|
+| 1–4 | `android_kotlin_logging` | Privacy hardening applied in this batch | Generic Log API notes, not proof that URLs or credentials were logged. Explicit app `Log.e` calls and throwable stack-trace logging are removed; bounded private diagnostics retain fixed event names and exception class only. |
+| 5–31 | `android_kotlin_sql_raw_query` | False positives after source review | Fixed schema SQL and fixed SELECT statements. User/identity values use SQLite bind arguments or ContentValues; no untrusted SQL concatenation was found in IdentityDb. |
+| 32 | PendingIntent missing immutable flag | Intentional mutability; constrained | Android Sharesheet chosen-target callback must be mutable on Android 12+. It targets an explicit ShareChooserReceiver declared `exported=false` and uses a one-time random token. Do not force immutable or break the callback. |
+| 33–34 | Task hijacking / StrandHogg heuristics | Source-only false positives / review notes | Compiled APK metadata is minSdk 29 / targetSdk 36. MainActivity is `singleTop` with empty task affinity. The only `singleTask` activity is the non-exported PiP activity with dedicated PiP task affinity; preserve it until PiP device tests pass. |
+| 35 | Root detection suggestion | Informational, not a confirmed vulnerability | Local integrity checks exist; root detection is bypassable and is not a security guarantee for a standalone browser without a trusted server policy. |
+| 36–37 | SafetyNet attestation suggestions | Not applicable to current architecture | SafetyNet is deprecated; GhostLeaf has no server consuming attestation. Do not add obsolete dependencies or claim device attestation. |
+| 38–40 | TLS/SSL pinning suggestions | General-browser heuristic; residual boundary documented | A browser must trust system CAs for arbitrary websites. GeckoView pinning enforcement is configured; app-wide pinning of every visited domain would break normal browsing. No GhostLeaf-owned backend endpoint is being represented as pinned. |
+| 41–42 | Tapjacking suggestions | False positives against current source controls | MainActivity sets `filterTouchesWhenObscured=true` and the app requests `HIDE_OVERLAY_WINDOWS`. Overlay/tap acceptance still needs a device test. |
+
+**Count check:** 4 + 27 + 1 + 2 + 1 + 2 + 3 + 2 = 42. No scanner result was suppressed. The two source-only task-hijacking errors are not two confirmed APK vulnerabilities. The compiled APK has no exported app Activity other than the expected launcher entry point.
+
+### Deeper source review — result
+
+- **Network:** native navigation policy rejects private/special-use literals; the WebExtension DNS preflight checks HTTP(S)/WS(S) host answers and fails closed on private/mixed/empty/error results except the narrowly recognized remote-SOCKS-DNS error. Direct Dart downloads resolve, reject private answers, and connect to the checked IP while retaining the hostname for TLS SNI/verification. **High residual risk GL-SEC-006 remains open:** Gecko browsing's preflight lookup is not proven to pin Gecko's eventual socket; DNS-rebinding TOCTOU remains until the exact GeckoView resolver/socket behaviour is proven on-device.
+- **Identity isolation:** permanent identities have distinct Gecko storage contexts and identity-scoped encrypted database fields/permissions; key cache is zeroable and lock-gated; lock/PIN updates are serialized; recent-site data is refreshed on identity switch. Runtime lock/unlock, cross-identity cookie/storage and process-death races remain tests.
+- **Permissions:** native content permissions default deny; Android camera/microphone/location requests are rejected; site-level Allow does not override Android denial. Compiled APK permissions are limited to internet, biometric, overlay defense, media foreground service, notifications, network state, wake lock and audio settings (plus generated support permissions). POST_NOTIFICATIONS is the only dangerous runtime permission reported by MobSF.
+- **Data deletion:** DB history/tab cleanup is awaited and the result says Gecko storage is `clear_requested`, not erased. GeckoView exposes no completion signal for context clear. **GL-SEC-020 remains partial**: physical erasure and durable retry after process death cannot be claimed. Pending wipe markers are retried but can accumulate (GL-SEC-027).
+- **Crash/memory:** Gecko content-process crash/kill suspends the affected tab; sessions are capped with LRU eviction and Gecko Fission/isolated content services are enabled. Automatic reload/recovery, Android low-memory behaviour and memory pressure are not proven on the target phone.
+- **Fullscreen:** native code hides system bars and requests sensor-landscape; Flutter hides browser chrome and refuses to open More while fullscreen, and closes an already-open More sheet on entry. Rotation, stale callbacks, PiP and enter/exit transitions still require physical-device acceptance.
+- **Downloads:** native stream cancellation, byte caps, identity ownership, stale plaintext staging purge and panic admission gates are implemented; cleanup waits occur off the UI thread. GL-SEC-026 (final vault import crossing identity lock) still needs an explicit ownership decision/test; cancellation and crash/restart cleanup need device stress.
+- **Release:** Security Scan #14 inspected a DEBUG-SIGNED test APK (Android Debug certificate SHA-256 `5fac93a307e571086791e534bb1865fe655a894b2b944c2ae689f99483dace4e`). Production signing is not configured and must not be claimed complete.
+
+### Source-only change in this checkpoint
+
+- Removed explicit app `Log.e` calls that could duplicate exception stack traces into logcat. Bounded private diagnostics continue to store only fixed event labels and exception class names.
+- Documented why the Android Sharesheet callback is mutable and why its receiver must remain explicit/non-exported.
+- Added build-time source contracts to prevent privacy, PendingIntent and Activity task-boundary protections from regressing.
+- This change is awaiting the consolidated CI run; it is not yet marked build-verified.
+
+### Remaining completion gates
+
+1. Real GeckoView DNS-rebinding/socket and Tor remote-DNS tests.
+2. Device crash/process-death recovery, memory pressure, rotation/fullscreen/PiP tests.
+3. Cross-identity cookies/history/permissions and lock/unlock stress tests.
+4. Download cancellation, identity-lock, crash/restart and plaintext staging cleanup tests.
+5. Clear-data restart/retry semantics; do not promise physical storage erasure without observable completion.
+6. Production release keystore, protected secrets, certificate fingerprint and signed APK verification.
+7. Resolve GL-SEC-026 vault ownership, GL-SEC-027 marker retention, and GL-SEC-029 missing runtime concurrency/failure-injection tests.

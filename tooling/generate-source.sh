@@ -491,7 +491,6 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.widget.FrameLayout
 import android.widget.ProgressBar
-import android.util.Log
 import io.flutter.plugin.common.StandardMessageCodec
 import io.flutter.plugin.platform.PlatformView
 import io.flutter.plugin.platform.PlatformViewFactory
@@ -521,7 +520,7 @@ internal object CrashDiagnostics {
                 val tail = file.readLines(Charsets.UTF_8).takeLast(500).joinToString("\n", postfix = "\n")
                 file.writeText(tail, Charsets.UTF_8)
             }
-        } catch (e: Exception) { Log.e("GhostLeafDiag", "Could not persist diagnostic event: " + event, e) }
+        } catch (_: Exception) { /* Diagnostics are best-effort; never emit exception text or stack traces. */ }
     }
     fun read(ctx: Context): String {
         val file = File(ctx.applicationContext.filesDir, FILE_NAME)
@@ -859,14 +858,14 @@ class GeckoPlatformView(
             }
             view.requestFocus()
         } catch (e: Exception) {
-            Log.e("GhostLeaf", "GeckoView attach failed", e)
+            /* Bounded diagnostics record only the exception class. */
             CrashDiagnostics.record("geckoview_view_attach_failed", e)
         }
     }
     override fun getView(): View = root
     override fun dispose() {
         try { view.releaseSession() } catch (e: Exception) {
-            Log.e("GhostLeaf", "GeckoView release failed", e)
+            /* Bounded diagnostics record only the exception class. */
             CrashDiagnostics.record("geckoview_view_release_failed", e)
         }
         root.removeAllViews()
@@ -2613,7 +2612,6 @@ package com.ghostleaf.ghostleaf
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
-import android.util.Log
 import android.view.WindowManager
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
@@ -2766,7 +2764,7 @@ class MainActivity : FlutterFragmentActivity() {
         val previousHandler = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             CrashDiagnostics.record("uncaught_exception_thread_" + thread.name, error)
-            Log.e("GhostLeaf", "Uncaught application exception", error)
+            /* The platform uncaught-exception handler remains responsible for crash reporting. */
             if (previousHandler != null) previousHandler.uncaughtException(thread, error)
             else android.os.Process.killProcess(android.os.Process.myPid())
         }
@@ -3213,6 +3211,7 @@ object SharePromptHolder {
             action = "com.ghostleaf.ghostleaf.SHARE_CHOSEN"
             putExtra("shareToken", token)
         }
+        // The Sharesheet must fill in the chosen target; this explicit, non-exported receiver therefore requires a mutable callback on Android 12+.
         val flags = PendingIntent.FLAG_UPDATE_CURRENT or
             (if (Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else 0)
         try {
@@ -4626,13 +4625,13 @@ class TabManager(private val ctx: Context, private val ids: IdentityManager, pri
                 closeTab(tab.identityId, tab.id)
             }
             override fun onCrash(session: GeckoSession) {
-                android.util.Log.e("GhostLeaf", "Gecko content process crashed")
+                /* Bounded diagnostics record the content-process crash without page data. */
                 CrashDiagnostics.record("gecko_content_process_crash")
                 suspend(tab)
                 EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))
             }
             override fun onKill(session: GeckoSession) {
-                android.util.Log.e("GhostLeaf", "Gecko content process was killed")
+                /* Bounded diagnostics record the content-process kill without page data. */
                 CrashDiagnostics.record("gecko_content_process_killed")
                 suspend(tab)
                 EventHub.emit("tabCrashed", mapOf("identityId" to tab.identityId, "tabId" to tab.id))

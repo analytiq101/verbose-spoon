@@ -176,3 +176,37 @@ CI cannot verify physical storage erasure: GeckoView exposes no completion callb
 - [ ] Trigger a safe test phishing/Domain Lock warning; verify the dialog appears using hostnames only, Stay keeps the page blocked, and Proceed once opens only the exact native-pending HTTPS URL.
 - [ ] Verify no URL path, query string or token is exposed in warning event data.
 - [ ] Re-test all previously confirmed controls: YouTube All/Any time filters, pull-to-refresh, webpage long-press, fullscreen/orientation, Home/Back/Exit and all bottom navigation actions.
+
+
+## 2026-12-24 — Final physical-device acceptance (not executed by CI)
+
+Install the newest successful Build artifact on the Android 13 target phone. Record the exact build number and date before checking any item.
+
+### Network and identity isolation
+- [ ] Use a controlled test hostname whose DNS answer changes from a public test address to a private/LAN address; verify GhostLeaf blocks the private answer and does not load the LAN service.
+- [ ] Repeat with IPv4 and IPv6, redirects, subresources, WebSockets and DNS failure.
+- [ ] Repeat in Tor mode; verify DNS is remote and there is no direct fallback.
+- [ ] Sign into a test site in Identity A; switch to Identity B and verify cookies, history, permissions and recent sites do not cross.
+- [ ] Lock Identity A during active navigation and active download; verify no later persistence or transfer exposes its data.
+
+### Storage deletion and downloads
+- [ ] Set a test cookie and localStorage value, then use Clear Identity Data; close/reopen GhostLeaf and verify the values are absent.
+- [ ] Repeat while backgrounding/force-stopping during cleanup; verify the UI never claims verified erasure and startup retries any pending cleanup request.
+- [ ] Start a large download, cancel it mid-stream, then lock/remove its identity; verify the transfer stops and no plaintext partial file remains.
+- [ ] Repeat by force-stopping during transfer and restarting; verify stale staging cleanup runs before normal browsing.
+- [ ] Corrupt a test vault copy/index and verify GhostLeaf reports an integrity failure instead of silently showing an empty vault.
+
+### Crash, memory and lifecycle
+- [ ] Force a Gecko content-process crash on a disposable test tab; verify the app remains responsive and the tab can be recovered/reloaded without losing other identities.
+- [ ] Open many heavy pages/video tabs, background/resume repeatedly, and observe memory pressure; verify LRU session eviction does not close the selected tab or leak identity state.
+- [ ] Rotate during page load, fullscreen, More-sheet display, PiP and identity switching; verify no crash, stale orientation or stuck system bars.
+- [ ] Enter/exit YouTube fullscreen repeatedly; verify address bar, bottom navigation and More sheet are absent while fullscreen and restored afterward.
+
+### Existing-feature regression
+- [ ] YouTube “All” and “Any time” filters open and apply correctly.
+- [ ] Pull-to-refresh works on normal and nested-scroll pages.
+- [ ] Webpage long-press works for text, links, images and media.
+- [ ] Home, Bookmarks, Search, Tabs, More, Back, Forward, Reload, Exit and screenshot protection behave correctly.
+
+### Release-only gate
+- [ ] Verify a separately built release APK with the user's production keystore, apksigner and the expected certificate SHA-256. A DEBUG-SIGNED artifact is test-only and cannot pass this item.

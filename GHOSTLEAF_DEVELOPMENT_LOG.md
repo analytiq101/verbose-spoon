@@ -860,3 +860,16 @@ Build #192 stopped because the static check expected candidate API and request-p
 - MobSFScan still emits two source-only task-hijacking heuristics for the PiP activity. Its source parser does not resolve Gradle's target SDK; compiled APK metadata confirms targetSdk 36. The PiP activity is non-exported. No scanner findings were suppressed.
 - Verified checkpoint: source commit `2072ee7a9c11294029a99d84dcca2f97d3d37f2e`; generated app minSdk 29 in all Gradle app configurations; MainActivity uses singleTop with empty task affinity; PiP task behaviour is unchanged.
 - Still not verified on a physical device: DNS rebinding against GeckoView's actual sockets, process-death/crash recovery, storage-clear completion, fullscreen/orientation transitions, and PiP task behaviour. Production keystore/certificate pinning is also not configured. Static scans do not prove that no attacker can exploit the browser.
+
+
+## 2026-12-24 — MobSFScan 42-result triage and privacy hardening batch
+
+- Retrieved the exact Security Scan #14 artifact (run 51370658492) and parsed all 42 MobSFScan SARIF results, rather than relying on the workflow's success status.
+- Classified 27 SQLite raw-query alerts as false positives after inspecting IdentityDb: fixed SQL statements, bound arguments and ContentValues; no untrusted SQL concatenation identified.
+- Classified the mutable PendingIntent as required by Android Sharesheet chosen-target delivery; it targets an explicit, non-exported receiver and carries a random one-time token.
+- Classified the two task-hijacking source alerts as heuristics on the non-exported PiP activity; compiled APK metadata is minSdk 29 / targetSdk 36 and MainActivity is singleTop with empty task affinity. PiP task behaviour is intentionally preserved pending device test.
+- Classified root/SafetyNet, arbitrary-web TLS pinning and tapjacking notes as informational or source-heuristic items; exact rationale is in GHOSTLEAF_SECURITY_AUDIT.md.
+- Hardened generated source by removing explicit Log.e calls that duplicated exception stack traces into logcat. Bounded private diagnostics continue to store fixed event labels and exception class names only.
+- Added build source contracts for no Log.e, explicit/non-exported Sharesheet callback, MainActivity singleTop/empty task affinity and PiP source presence.
+- No new browser features or browsing behaviour were added. Current source batch is pending one consolidated Build + Security Scan; no result is claimed until GitHub reports it.
+- Unresolved external acceptance: real GeckoView DNS rebinding/socket test, physical crash/memory/rotation/fullscreen/PiP and download/identity stress tests, Gecko storage deletion completion/retry, and production release signing.
