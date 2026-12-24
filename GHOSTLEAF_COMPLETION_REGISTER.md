@@ -514,3 +514,6 @@ Install the ARM64 Build #216 APK on the Motorola Edge 20 Fusion / Android 13 and
 - Files changed in this batch: `tooling/generate-source.sh`, `.github/workflows/build.yml`, `GHOSTLEAF_SECURITY_AUDIT.md`, `GHOSTLEAF_COMPLETION_REGISTER.md`, `GHOSTLEAF_DEVICE_TEST_CHECKLIST.md`, `GHOSTLEAF_DEVELOPMENT_LOG.md`.
 - Current source batch status: staged for one commit; next CI result must be checked before marking fixes verified.
 - Still cannot be certified remotely: live Gecko DNS-rebinding/socket pinning; physical crash/memory/rotation/fullscreen/PiP/YouTube/download/identity tests; physical storage erasure; production keystore and signed production APK.
+
+
+- Build #244 (run `51494304454`) failed before app compilation because a newly added Python source-contract `if` statement in `.github/workflows/build.yml` lacked parentheses for a multiline condition. This was a CI guard syntax error, not an app-source or test failure. Corrected in the follow-up workflow commit; Build #245 is the required verification.

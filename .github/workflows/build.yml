@@ -165,8 +165,8 @@ jobs:
           source = Path('tooling/generate-source.sh').read_text(encoding='utf-8')
           if source.count('isDebuggable = false') != 3:
               raise SystemExit('All generated Android release build configurations must explicitly disable debugging')
-          if '.remoteDebuggingEnabled(false)' not in source or '.aboutConfigEnabled(false)' not in source
-                  or '.debugLogging(false)' not in source or '.consoleOutput(false)' not in source:
+          if ('.remoteDebuggingEnabled(false)' not in source or '.aboutConfigEnabled(false)' not in source
+                  or '.debugLogging(false)' not in source or '.consoleOutput(false)' not in source):
               raise SystemExit('Gecko remote debugging, about:config and debug logging must remain disabled')
           if ('var contextId: String' not in source or 'fun rotateContextForClear(i: Identity)' not in source
                   or 'db.rotateContext(i, newContext)' not in source

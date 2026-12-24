@@ -882,3 +882,10 @@ Build #192 stopped because the static check expected candidate API and request-p
 - MobSF score 55 is not a percentage safety rating. High findings are a real debug signing certificate (test-only) and a GeckoView library BuildConfig marker. Mozilla publishes GeckoView's debug variant and separately defines DEBUG_BUILD from MOZ_DEBUG; GhostLeaf also disables remote debugging/about:config/console output. This batch disables Gecko debug logging and verifies app manifest debuggable=false.
 - Final source batch prepared: replacement GeckoSession recovery/reattachment, verified plaintext download deletion and awaited Exit, transactional storage-context rotation with pending wipe and in-app self-test, explicit release non-debuggable flag and APK verification. Not build-verified until next CI completes.
 - The debug certificate SHA-256 for Build #243 is ee5bb05a5c80840cee2baf8d4f53c31fb812af15f8dc14ad29249c1a9c00b36b; production signing remains outstanding.
+
+
+## 2026-12-24 — Build #244 CI guard syntax correction
+
+- Build #244 (run 51494304454) stopped before app compilation at the generated-source contract step. The new multi-line Python condition checking Gecko remote-debugging/about:config/debug-logging settings lacked enclosing parentheses.
+- No Android/Dart/Kotlin source compilation or app tests ran in that attempt. Corrected the workflow guard condition; next Build #245 must compile and run all tests.
+- Security Scan #16 for the same commit is still in progress; it must be checked separately.
