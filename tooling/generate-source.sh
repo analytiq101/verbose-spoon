@@ -19061,7 +19061,7 @@ class MediaResolutionPicker {
     final safeBase = fileName
         .replaceAll(RegExp(r'[\\/:*?"<>|\x00-\x1F]'), '_')
         .trim()
-        .replaceAll(RegExp(r'\.+, '');
+        .replaceAll(RegExp(r'\.+$'), '');
     final base = safeBase.isEmpty ? 'video' : safeBase;
     final outputName = base.toLowerCase().endsWith('.$extension')
         ? base
