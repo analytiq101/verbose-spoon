@@ -18910,3 +18910,249 @@ void main() {
   });
 }
 GHOSTLEAF_EOF
+
+
+# Authorized media resolution selection. This UI only consumes direct, HTTPS media
+# variants supplied by an authorized source adapter; it does not extract protected
+# streams or discover YouTube playback URLs.
+mkdir -p lib/services test
+cat > lib/services/media_resolution.dart <<'GHOSTLEAF_MEDIA_RESOLUTION_EOF'
+import 'package:flutter/material.dart';
+
+import 'download_manager.dart';
+
+/// A direct media rendition supplied by a source the user is authorized to download.
+@immutable
+class MediaVariant {
+  const MediaVariant({
+    required this.uri,
+    required this.width,
+    required this.height,
+    required this.mimeType,
+    this.contentLength = -1,
+    this.userAgent,
+  });
+
+  final Uri uri;
+  final int width;
+  final int height;
+  final String mimeType;
+  final int contentLength;
+  final String? userAgent;
+
+  String get resolutionLabel => '\${height}p';
+
+  bool get isDownloadable {
+    final mime = mimeType.split(';').first.trim().toLowerCase();
+    return uri.scheme == 'https' &&
+        uri.host.isNotEmpty &&
+        uri.userInfo.isEmpty &&
+        width > 0 &&
+        height > 0 &&
+        mime.startsWith('video/') &&
+        (contentLength >= -1);
+  }
+}
+
+/// Normalizes provider results and rejects unsafe or non-video candidates.
+class MediaVariantCatalog {
+  const MediaVariantCatalog();
+
+  List<MediaVariant> normalize(Iterable<MediaVariant> input) {
+    final unique = <String, MediaVariant>{};
+    for (final variant in input) {
+      if (!variant.isDownloadable) continue;
+      final key = '\${variant.width}x\${variant.height}|\${variant.uri}';
+      unique.putIfAbsent(key, () => variant);
+    }
+    final result = unique.values.toList()
+      ..sort((a, b) {
+        final byHeight = b.height.compareTo(a.height);
+        return byHeight != 0 ? byHeight : b.width.compareTo(a.width);
+      });
+    return List<MediaVariant>.unmodifiable(result);
+  }
+}
+
+/// Resolution-only picker backed by GhostLeaf's existing encrypted download queue.
+///
+/// The caller must obtain [variants] from an authorized source adapter. The picker
+/// intentionally performs no page scraping, stream extraction, or host bypass.
+class MediaResolutionPicker {
+  const MediaResolutionPicker._();
+
+  static Future<DownloadTask?> show({
+    required BuildContext context,
+    required DownloadManager manager,
+    required Iterable<MediaVariant> variants,
+    required String fileName,
+    String? title,
+  }) async {
+    final available = const MediaVariantCatalog().normalize(variants);
+    if (available.isEmpty) {
+      throw StateError('No authorized downloadable video resolutions are available.');
+    }
+
+    final selected = await showModalBottomSheet<MediaVariant>(
+      context: context,
+      backgroundColor: const Color(0xFF141A1C),
+      isScrollControlled: false,
+      builder: (sheetContext) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 8),
+              child: Text(
+                title == null || title.trim().isEmpty
+                    ? 'Choose video resolution'
+                    : title.trim(),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 17,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+              child: Text(
+                'Select an available resolution',
+                style: TextStyle(color: Colors.white60, fontSize: 12),
+              ),
+            ),
+            for (final variant in available)
+              ListTile(
+                key: ValueKey('media-resolution-\${variant.width}x\${variant.height}'),
+                leading: const Icon(Icons.video_file_outlined, color: Color(0xFF5EEAD4)),
+                title: Text(
+                  variant.resolutionLabel,
+                  style: const TextStyle(color: Colors.white),
+                ),
+                subtitle: Text(
+                  '\${variant.width} × \${variant.height}'
+                  '\${variant.contentLength > 0 ? '  •  \${_formatSize(variant.contentLength)}' : ''}',
+                  style: const TextStyle(color: Colors.white54, fontSize: 12),
+                ),
+                trailing: const Icon(Icons.download, color: Color(0xFF5EEAD4)),
+                onTap: () => Navigator.of(sheetContext).pop(variant),
+              ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
+
+    if (selected == null) return null;
+    if (!selected.isDownloadable) {
+      throw StateError('The selected media source is no longer valid.');
+    }
+
+    final mime = selected.mimeType.split(';').first.trim().toLowerCase();
+    final extension = switch (mime) {
+      'video/mp4' => 'mp4',
+      'video/webm' => 'webm',
+      'video/x-matroska' => 'mkv',
+      _ => 'video',
+    };
+    final safeBase = fileName
+        .replaceAll(RegExp(r'[\\\\/:*?"<>|\\p{Cc}]'), '_')
+        .trim()
+        .replaceAll(RegExp(r'\\.+$'), '');
+    final base = safeBase.isEmpty ? 'video' : safeBase;
+    final outputName = base.toLowerCase().endsWith('.$extension')
+        ? base
+        : '$base.$extension';
+
+    // DownloadManager enforces Tor-mode, risky-file, queue and vault policies.
+    return manager.enqueue(
+      url: selected.uri,
+      fileName: outputName,
+      mime: mime,
+      userAgent: selected.userAgent,
+    );
+  }
+
+  static String _formatSize(int bytes) {
+    if (bytes >= 1024 * 1024 * 1024) {
+      return '\${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(1)} GB';
+    }
+    if (bytes >= 1024 * 1024) {
+      return '\${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+    }
+    return '\${(bytes / 1024).ceil()} KB';
+  }
+}
+GHOSTLEAF_MEDIA_RESOLUTION_EOF
+
+cat > test/media_resolution_test.dart <<'GHOSTLEAF_MEDIA_RESOLUTION_TEST_EOF'
+import 'package:flutter_test/flutter_test.dart';
+import 'package:ghostleaf/services/media_resolution.dart';
+
+MediaVariant variant({
+  String url = 'https://cdn.example.test/video-720.mp4',
+  int width = 1280,
+  int height = 720,
+  String mime = 'video/mp4',
+  int size = -1,
+}) => MediaVariant(
+  uri: Uri.parse(url),
+  width: width,
+  height: height,
+  mimeType: mime,
+  contentLength: size,
+);
+
+void main() {
+  const catalog = MediaVariantCatalog();
+
+  test('orders available variants from highest resolution to lowest', () {
+    final result = catalog.normalize([
+      variant(width: 640, height: 360, url: 'https://cdn.example.test/360.mp4'),
+      variant(width: 1920, height: 1080, url: 'https://cdn.example.test/1080.mp4'),
+      variant(width: 1280, height: 720),
+    ]);
+
+    expect(result.map((item) => item.resolutionLabel), ['1080p', '720p', '360p']);
+  });
+
+  test('rejects insecure, credential-bearing and non-video sources', () {
+    final result = catalog.normalize([
+      variant(url: 'http://cdn.example.test/video.mp4'),
+      variant(url: 'https://user:pass@cdn.example.test/video.mp4'),
+      variant(mime: 'text/html'),
+      variant(width: 0),
+      variant(height: -1),
+    ]);
+
+    expect(result, isEmpty);
+  });
+
+  test('deduplicates identical rendition URLs and dimensions', () {
+    final item = variant();
+    final result = catalog.normalize([item, item]);
+
+    expect(result, hasLength(1));
+  });
+
+  test('does not mutate provider-owned input collections', () {
+    final input = [
+      variant(width: 640, height: 360, url: 'https://cdn.example.test/360.mp4'),
+      variant(width: 1280, height: 720),
+    ];
+    catalog.normalize(input);
+
+    expect(input.first.height, 360);
+    expect(input, hasLength(2));
+  });
+
+  test('returns an immutable normalized list', () {
+    final result = catalog.normalize([variant()]);
+
+    expect(() => result.add(variant()), throwsUnsupportedError);
+  });
+}
+GHOSTLEAF_MEDIA_RESOLUTION_TEST_EOF
